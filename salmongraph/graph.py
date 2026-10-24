@@ -133,8 +133,9 @@ class GraphBuilder:
         IRI layout for CURIE expansion and serialisation prefixes (default:
         ``config.current()``).
 
-    The builder is append-only. ``quads`` keeps first-insertion order;
-    every writer sorts.
+    The builder is append-only, except :meth:`discard`, which only
+    ``review.apply_decisions`` uses (a human decision replaces the agent's
+    review status). ``quads`` keeps first-insertion order; every writer sorts.
     """
 
     def __init__(self, vocab: "VocabIndex | None" = None, *, cfg: Config | None = None) -> None:
@@ -192,6 +193,19 @@ class GraphBuilder:
             if isinstance(q.graph_name, ox.DefaultGraph):
                 raise ValueError(f"quad in the default graph: {q}")
             self.add(q.subject, q.predicate, q.object, q.graph_name)
+
+    def discard(self, quads: Iterable[ox.Quad]) -> int:
+        """Remove quads; returns how many were present.
+
+        Only for review decisions (``review.apply_decisions``), which replace
+        an agent status. Vocabulary IRIs already noted stay checked.
+        """
+        removed = 0
+        for q in quads:
+            if q in self._quads:
+                del self._quads[q]
+                removed += 1
+        return removed
 
     def type(self, s: object, cls: object, graph: str) -> ox.Quad:
         """``s rdf:type cls``."""

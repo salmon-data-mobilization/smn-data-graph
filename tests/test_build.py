@@ -16,7 +16,7 @@ import pytest
 import yaml
 
 from conftest import tiny_sources
-from salmongraph import config, iri, provenance
+from salmongraph import config, iri, provenance, review
 from salmongraph.executor import AgentRun, build_dataset
 from salmongraph.spec import SpecError, load_spec
 from salmongraph.vocab import VocabIndex
@@ -366,14 +366,29 @@ def test_explicit_validation_skip_is_not_reported_as_a_pass(tmp_path, vocab):
 def test_human_decisions_are_never_silently_ignored(tmp_path, vocab, monkeypatch):
     project = tmp_path / "isolated-project"
     (project / "reviews").mkdir(parents=True)
-    (project / "reviews/decisions.csv").write_text(
+    ledger = project / "reviews/decisions.csv"
+    ledger.write_text(
         "target,decision,reviewer,reviewer_orcid,date,amended_object,note\n"
         "https://example.test/candidate,humanAccepted,Fixture reviewer,,2026-10-24,,Fictional test only\n")
     monkeypatch.setattr(config, "ROOT", project)
     spec, raw = prepare(tmp_path)
-    with pytest.raises(ValueError, match="human review decisions exist"):
+    with pytest.raises(ValueError, match="invalid review decision ledger"):
         build_dataset(spec, build_date="2026-10-24", vocab=vocab(), raw_dir=raw, out_dir=tmp_path / "not-approved")
     assert not (tmp_path / "not-approved").exists()
+
+    # A valid ledger is validated and recorded, never applied by a dataset build:
+    # the build output stays the agent-built store and its queue is unchanged.
+    ledger.unlink()
+    plain = build_dataset(spec, build_date="2026-10-24", vocab=vocab(), raw_dir=raw, out_dir=tmp_path / "plain")
+    review.append_decision(review.Decision(target="https://example.test/candidate", decision="humanAccepted",
+                                           reviewer="Fixture reviewer", date="2026-10-24",
+                                           note="Fictional test only"), ledger)
+    recorded = build_dataset(spec, build_date="2026-10-24", vocab=vocab(), raw_dir=raw, out_dir=tmp_path / "recorded")
+    manifest = json.loads((recorded.out_dir / "manifest.json").read_text())
+    assert manifest["review_decisions"] == review.ledger_state(ledger)
+    assert manifest["review_decisions"]["status"] == "recorded_not_applied"
+    for name in ("dataset.trig", "review-queue.csv", "observations.parquet"):
+        assert (plain.out_dir / name).read_bytes() == (recorded.out_dir / name).read_bytes()
 
 
 def test_unknown_licence_private_build_is_truthful_not_publication_ready(tmp_path, vocab):

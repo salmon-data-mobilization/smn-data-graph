@@ -174,18 +174,16 @@ def _raw_records(spec, raw):
 
 
 def _decision_state():
+    # A dataset build validates and records the decision ledger but never
+    # applies it: decisions are applied when views are materialised
+    # (review.apply_ledger), so a build output stays the agent-built store.
     path = _safe_path(config.ROOT / "reviews/decisions.csv")
-    if not path.exists():
-        return {"status": "none_present"}
-    if not path.is_file():
+    if path.exists() and not path.is_file():
         raise SpecError("build: review decisions path must be a regular file")
-    with path.open(newline="", encoding="utf-8-sig") as handle:
-        rows = [row for row in csv.reader(handle) if any(value for value in row)]
-    if rows and rows[0] != list(review.DECISION_COLUMNS):
-        raise SpecError("build: unrecognized review decisions file; human-decision application is not implemented")
-    if len(rows) > 1:
-        raise SpecError("build: human review decisions exist but applying them is not implemented")
-    return {"status": "no_decision_rows", "sha256": det.sha256_file(path)}
+    try:
+        return review.ledger_state(path)
+    except ValueError as exc:
+        raise SpecError(f"build: invalid review decision ledger: {exc}") from exc
 
 
 @contextmanager

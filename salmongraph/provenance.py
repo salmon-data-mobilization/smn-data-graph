@@ -29,8 +29,10 @@ What to mark (INTERFACES.md, "D6 marks"):
   :func:`mark_derived`.
 
 Write the marks into the same named graph as the statement they mark. A
-target is marked once per builder; review decisions (``review.py``) key on the
-target IRI, so build it with ``iri.stable_key`` and never from a row number.
+target is marked once per builder. Review decisions (``review.py``) key on the
+statement's content and the reifier's minting namespace (its mapping set), so
+mint reifiers for one mapping set under one ``iri.xwalk`` set name, with
+``iri.stable_key``, and never from a row number.
 
 **Corpus profile terms minted here** (checked 2026-10-23 against PROV, PAV,
 DQV, SSSOM, VoID, DCAT and schema.org; reasons in INTERFACES.md):

@@ -633,7 +633,6 @@ def test_agents_and_activity_nodes():
 # ==========================================================================
 
 STUB_MODULES = ["salmongraph.identity", "salmongraph.combine",
-                "salmongraph.review", "salmongraph.ledger",
                 "salmongraph.catalog", "salmongraph.release", "salmongraph.serve.sparql_server",
                 "salmongraph.serve.mcp_server", "salmongraph.publish.schemaorg", "salmongraph.publish.knb",
                 "salmongraph.publish.zenodo"]
@@ -642,7 +641,6 @@ STUB_MODULES = ["salmongraph.identity", "salmongraph.combine",
 # remaining placeholders instead of dropping an entire partially built module.
 IMPLEMENTED_PARTIAL_FUNCTIONS = {
     "salmongraph.combine": {"corpus_build_dir", "load_dataset_build"},
-    "salmongraph.review": {"review_queue", "write_review_queue", "status_counts"},
 }
 
 
@@ -667,7 +665,8 @@ def test_interfaces_md_lists_every_public_name():
     text = (ROOT / "salmongraph" / "INTERFACES.md").read_text(encoding="utf-8")
     missing = []
     for name in STUB_MODULES + ["salmongraph.provenance", "salmongraph.spec", "salmongraph.executor",
-                              "salmongraph.validate", "salmongraph.shapes"]:
+                              "salmongraph.validate", "salmongraph.shapes", "salmongraph.review",
+                              "salmongraph.ledger"]:
         mod = importlib.import_module(name)
         missing += [f"{name}.{n}" for n in mod.__all__ if n not in text]
     assert missing == []

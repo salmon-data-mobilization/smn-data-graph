@@ -1,66 +1,146 @@
-"""Review queues, views and human decisions (ADR-0001 D6; architecture.md 11). STUB.
+"""Review queues, human decisions and reviewed views (ADR-0001 D6; architecture.md 11).
 
-Built on the marks ``provenance.mark_derived`` writes. Three jobs:
+Built on the marks ``provenance.mark_derived`` and ``provenance.mark_statement``
+write. Six jobs:
 
 **Queue.** Every target whose ``corp:reviewStatus`` is ``awaitingReview``,
 one row each, sorted: critical first, then by how many downstream joins
 depend on it (observations whose ``review_status`` it decides, crosswalk
 links through it), then by target IRI. Written as CSV with
 :data:`REVIEW_QUEUE_COLUMNS` (``review-queue.csv`` in each dataset build and in
-each release).
+each release). The queue never suggests a decision.
 
-**Decisions as data.** A person records decisions in ``reviews/decisions.csv``
-(committed; :data:`DECISION_COLUMNS`), keyed by target IRI. A decision is
-applied at build time, so every built store holds exactly **one**
-``corp:reviewStatus`` per target: the decision replaces the agent status,
-and the decision's reviewer and date go on the target as ``pav:curatedBy``
-(a ``prov:Person``, ORCID when known) and ``pav:curatedOn`` (xsd:dateTime,
-only when a time was recorded; a date-only decision uses ``dcterms:date``
-with xsd:date rather than inventing a time), with the note as
-``skos:editorialNote``. ``humanAmended`` carries the amended statement as a
-new reifier that ``prov:wasRevisionOf`` the original. Decisions on targets
-that no longer exist are reported, never dropped silently.
+**Assertion keys** (design review E6). A decision attaches to an assertion by
+its content, never by its reifier IRI or a sequence number.
+:func:`assertion_key` is the SHA-256 of :data:`KEY_SCHEME`, the N-Triples forms
+of subject, predicate and object, and the **mapping set**. The mapping set of
+a reifier is the namespace it was minted in: its IRI up to and including the
+last ``/`` (:func:`mapping_set_of`; ``xwalk/{set}/``,
+``membership/{source}/{version}/``, the legacy ``assertion/{slug}/``). A
+rebuild that renumbers or re-hashes reifiers keeps every key, and the same
+triple proposed in two mapping sets is two review records. A node target
+(marked whole by ``mark_derived``) is keyed by its IRI (:func:`node_key`). A
+statement with a blank node has no stable key and cannot be decided.
 
-**Views.** The reviewed view keeps statements with no marks (stated by a
-source) plus targets whose status is in ``provenance.REVIEWED_STATUSES``; an
-asserted triple whose reifier is ``awaitingReview`` or ``rejected`` is
-excluded too. The full view keeps everything, with status shown. Every
-query surface (MCP, SPARQL endpoint, release) offers both.
+**Decision ledger.** A person records decisions in ``reviews/decisions.csv``
+(committed; :data:`DECISION_COLUMNS`), keyed by assertion key. The ledger is
+append-only: rows are never edited or removed, and :func:`load_decisions`
+accepts only the canonical bytes that :func:`append_decision` writes. A key
+has at most one effective decision; a later row for the same key must name
+the :func:`decision_id` of the row it replaces in ``supersedes``, so a change
+of mind is explicit and two conflicting rows fail. ``target`` records the IRI
+the person saw, for audit; matching uses the key. :func:`record_decision` is
+the tool a person uses. Agents never write decision rows, and nothing here
+infers, suggests or defaults a decision.
+
+**Applying decisions.** :func:`apply_ledger` turns an agent-built store into
+the decided store, deterministically. Every target keeps exactly **one**
+``corp:reviewStatus``: the decision replaces the agent status in the graphs
+that held it. In the review graph the target gets ``pav:curatedBy`` (a
+``prov:Person``, ORCID when known) and ``pav:curatedOn`` (xsd:dateTime, only
+when a time was recorded; a date-only decision uses ``dcterms:date`` with
+xsd:date rather than inventing a time), the note as ``skos:editorialNote``,
+``sssom:reviewer_id`` on SSSOM mappings, and a ``prov:Activity`` at
+``activity/review/{decision_id}`` that ``prov:used`` it. Then, by decision:
+
+* ``humanAccepted``: the reified triple is asserted in the reifier's graphs;
+* ``rejected``: nothing is asserted (an agent-accepted triple is withdrawn);
+* ``humanAmended``: the original stays statement-only, and the amended triple
+  is asserted with its own reifier at ``xwalk/review-amendment/{key}``, which
+  ``prov:wasRevisionOf`` and ``prov:wasDerivedFrom`` the original and carries
+  ``sssom:mapping_justification semapv:ManualMappingCuration`` (a person made it).
+
+Criticality and confidence are never changed, and no decision asserts a
+triple whose subject is an smn, gcdfo or PSC term. Pending assertions with no
+decision stay statement-only. Decisions whose key matches nothing are
+reported in :attr:`LedgerApplication.missing`, never dropped silently.
+Re-applying the same ledger to a decided store changes nothing; a store
+decided with another ledger is refused (apply to the agent-built store). The
+dataset build does not apply decisions; it records the ledger state
+(:func:`ledger_state`) and a release applies a snapshot of the ledger
+(:func:`snapshot_decisions`) when it materialises its views.
+
+**Views.** In a decided store both views keep pending and rejected assertions
+**statement-only**: their reifiers, marks and evidence remain, their triples
+are not asserted (:func:`apply_ledger` guarantees it). The reviewed view
+(:func:`view_quads`, :func:`view_store`) enforces it for any store: it keeps a
+live triple only when a source states it or a reviewed status supports it
+(``agentAccepted``, ``humanAccepted``, or an amendment), removes any live
+triple whose only support is pending, rejected or amended away, refuses a
+triple that is both, and strips a pending or rejected node target to its D6
+record. The full view is the store as given, with status shown.
+:func:`materialise_views` applies a ledger and returns both.
+
+The dependent facts an acceptance implies are asserted only for the year
+basis (an observation's canonical year, as the compiler does for a live
+binding). Observation Parquet is not rewritten: its ``review_status`` has no
+target IRI to decide it by.
+
+**Legacy statements.** The legacy NuSEDS pipeline writes candidates as RDF 1.1
+``rdf:Statement`` nodes with ``dcterms:source`` evidence and an
+``rdfs:comment`` holding the source pairing context.
+:func:`convert_legacy_statements` rewrites them as RDF 1.2 reifiers (same
+IRI, same graph), keeps every original property, adds ``prov:wasDerivedFrom``
+for each cited source and the context as a ``prov:Entity`` value, and maps a
+legacy profile namespace onto the current one. Applying decisions and building
+views refuse unconverted legacy targets.
+
+No function here establishes scientific correctness, reviewer identity or
+publication readiness; a recorded decision is the reviewer's claim.
 """
 
 from __future__ import annotations
 
 from collections import Counter, defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import csv
 import datetime as _dt
+import hashlib
+import io
+import math
+import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Iterable, Sequence
+from typing import TYPE_CHECKING, Iterable, Mapping, Sequence
 
 import pyoxigraph as ox
 
-from . import config, provenance
-from ._stub import not_yet
+from . import config, iri, provenance
 from .config import ROOT
-from .graph import N
+from .graph import RDF_REIFIES, GraphBuilder, N, expand
 from .io import det
 
 if TYPE_CHECKING:  # pragma: no cover
-    import pyoxigraph as ox
+    from .vocab import VocabIndex
 
-    from .graph import GraphBuilder
-
-__all__ = ["REVIEW_QUEUE_COLUMNS", "DECISION_COLUMNS", "DECISIONS_PATH", "VIEWS", "ReviewItem",
-           "Decision", "review_queue", "write_review_queue", "load_decisions", "apply_decisions",
-           "view_store", "status_counts"]
+__all__ = ["REVIEW_QUEUE_COLUMNS", "DECISION_COLUMNS", "DECISION_TOKENS", "DECISIONS_PATH", "VIEWS",
+           "KEY_SCHEME", "AMENDMENT_MAPPING_SET", "LedgerError", "ReviewItem", "Decision",
+           "LedgerApplication", "MaterialisedViews", "LegacyConversion", "review_queue",
+           "write_review_queue", "assertion_key", "node_key", "mapping_set_of", "review_keys",
+           "decision_id", "load_decisions", "effective_decisions", "append_decision",
+           "record_decision", "ledger_state", "snapshot_decisions", "verify_decisions_snapshot",
+           "apply_ledger", "apply_decisions", "view_quads", "view_store", "materialise_views",
+           "convert_legacy_statements", "status_counts"]
 
 REVIEW_QUEUE_COLUMNS = ("target", "status", "criticality", "confidence", "statement", "graph",
                         "agent", "activity", "date", "evidence", "suggested_decision",
                         "downstream_joins")
-DECISION_COLUMNS = ("target", "decision", "reviewer", "reviewer_orcid", "date",
-                    "amended_object", "note")
+#: Columns of ``reviews/decisions.csv``, in file order.
+DECISION_COLUMNS = ("key", "target", "subject", "predicate", "object", "mapping_set", "decision",
+                    "reviewer", "reviewer_orcid", "date", "amended_object", "note",
+                    "review_minutes", "supersedes")
+#: The decisions a person can record (``provenance.REVIEW_STATUSES`` minus the agent ones).
+DECISION_TOKENS = ("humanAccepted", "humanAmended", "rejected")
 #: ``reviews/decisions.csv`` at the repository root (committed).
 DECISIONS_PATH = ROOT / "reviews" / "decisions.csv"
 VIEWS = ("reviewed", "full")
+#: Version tag hashed into every assertion key; change it only with a key migration.
+KEY_SCHEME = "salmongraph-assertion-key/1"
+#: Mapping-set name of the reifiers that carry human-amended statements.
+AMENDMENT_MAPPING_SET = "review-amendment"
+
+
+class LedgerError(ValueError):
+    """A decision, the decision ledger or its application breaks the review contract."""
 
 
 @dataclass(frozen=True)
@@ -83,15 +163,28 @@ class ReviewItem:
 
 @dataclass(frozen=True)
 class Decision:
-    """One row of ``reviews/decisions.csv``."""
+    """One row of ``reviews/decisions.csv``; fields match :data:`DECISION_COLUMNS`.
+
+    ``subject``, ``predicate``, ``object`` and ``amended_object`` are canonical
+    N-Triples terms; all four and ``mapping_set`` are empty for a node target.
+    ``key`` may be left empty when building a row: :func:`append_decision`
+    computes it from the content (and refuses a key that disagrees).
+    """
 
     target: str
     decision: str           # humanAccepted | humanAmended | rejected
     reviewer: str
-    date: str
+    date: str               # YYYY-MM-DD, or an ISO date-time with a zone
     reviewer_orcid: str | None = None
     amended_object: str | None = None
     note: str | None = None
+    key: str = ""
+    subject: str = ""
+    predicate: str = ""
+    object: str = ""
+    mapping_set: str = ""
+    review_minutes: float | None = None
+    supersedes: str | None = None
 
 
 def review_queue(data: "ox.Store | Iterable[ox.Quad]", *, graphs: Sequence[str] | None = None) -> list[ReviewItem]:
@@ -161,19 +254,500 @@ def write_review_queue(items: Sequence[ReviewItem], path: Path) -> Path:
                           for item in sorted(items, key=_review_order)))
 
 
+# --------------------------------------------------------------------------
+# Assertion keys (E6)
+# --------------------------------------------------------------------------
+
+def assertion_key(subject: object, predicate: object, obj: object, mapping_set: str) -> str:
+    """Content key of a statement: SHA-256 hex of the scheme, the three terms and the mapping set.
+
+    Terms are RDF terms, absolute IRIs, CURIEs or N-Triples text (``'"x"@en'``).
+    The subject and predicate must be IRIs and no term may contain a blank
+    node: blank-node labels are re-scoped when builds are combined, so such a
+    statement has no stable key. ``mapping_set`` is :func:`mapping_set_of` the
+    reifier (an absolute IRI ending in ``/`` or ``:``).
+    """
+    s, p, o = (_term(value, what) for value, what in ((subject, "subject"), (predicate, "predicate"),
+                                                       (obj, "object")))
+    if not isinstance(s, ox.NamedNode) or not isinstance(p, ox.NamedNode):
+        raise LedgerError("assertion keys need an IRI subject and predicate")
+    if _has_blank(o):
+        raise LedgerError("a statement with a blank node has no stable assertion key")
+    payload = "\n".join((KEY_SCHEME, "statement", det.term_key(s), det.term_key(p), det.term_key(o),
+                         _mapping_set(mapping_set)))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def node_key(target: object) -> str:
+    """Content key of a node target (one ``mark_derived`` marked as a whole): its IRI, hashed."""
+    payload = "\n".join((KEY_SCHEME, "node", _absolute_iri(target, "target")))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def mapping_set_of(target: object) -> str:
+    """The namespace a reifier was minted in: its IRI up to and including the last ``/``.
+
+    ``.../xwalk/sasap-psc-fraser/7`` gives ``.../xwalk/sasap-psc-fraser/``. A
+    ``urn:`` IRI uses its last ``:``. An IRI with no path segment is refused.
+    """
+    value = _absolute_iri(target, "reifier")
+    scheme, _, rest = value.partition(":")
+    if rest.startswith("//"):
+        start = rest.find("/", 2)
+        cut = value.rfind("/")
+        if start < 0 or cut < len(scheme) + 1 + start:
+            raise LedgerError(f"reifier {value!r} has no path, so it has no mapping set")
+        return value[:cut + 1]
+    cut = value.rfind(":")
+    if cut <= len(scheme):
+        raise LedgerError(f"reifier {value!r} has no namespace, so it has no mapping set")
+    return value[:cut + 1]
+
+
+def review_keys(data: "ox.Store | Iterable[ox.Quad]") -> dict[str, str | None]:
+    """``{target IRI: assertion key}`` for every review target (``None`` when it has no stable key)."""
+    return {t.node.value: t.key for t in _targets(_ReviewIndex(_unique_quads(data))).values()}
+
+
+# --------------------------------------------------------------------------
+# The decision ledger (reviews/decisions.csv)
+# --------------------------------------------------------------------------
+
+def decision_id(decision: Decision) -> str:
+    """Short stable id of one ledger row: 16 hex digits of SHA-256 over its canonical values."""
+    values = _row_values(_check_decision(decision))
+    return hashlib.sha256("\x1f".join(values).encode("utf-8")).hexdigest()[:16]
+
+
 def load_decisions(path: Path = DECISIONS_PATH) -> list[Decision]:
-    """Read and validate decisions (known decision tokens, dates, one decision per target)."""
-    raise not_yet("review.load_decisions")
+    """Every row of the ledger, in file order, validated; ``[]`` when the file does not exist.
+
+    Refuses an unknown header, a non-canonical value or byte form (write rows
+    with :func:`append_decision` / :func:`record_decision`), an unknown decision
+    token, an invalid date or ORCID, a key that disagrees with its content, an
+    amendment without an amended object, and a second row for a key that does
+    not name the row it supersedes.
+    """
+    path = Path(path)
+    if not path.exists():
+        return []
+    if not path.is_file():
+        raise LedgerError("the decision ledger must be a regular file")
+    decisions = _parse_ledger(path.read_bytes())
+    effective_decisions(decisions)
+    return decisions
+
+
+def effective_decisions(decisions: Sequence[Decision]) -> dict[str, Decision]:
+    """``{key: decision}`` after supersession, sorted by key; validates the supersession chains."""
+    current: dict[str, Decision] = {}
+    seen = set()
+    for raw in decisions:
+        d = _check_decision(raw)
+        did = decision_id(d)
+        if did in seen:
+            raise LedgerError(f"duplicate decision row {did}")
+        seen.add(did)
+        prior = current.get(d.key)
+        if prior is None:
+            if d.supersedes:
+                raise LedgerError(f"decision {did} supersedes {d.supersedes}, which is not an earlier "
+                                  "decision on the same key")
+        else:
+            if d.supersedes != decision_id(prior):
+                raise LedgerError(f"key {d.key} is already decided by {decision_id(prior)}; a later row "
+                                  "must name it in 'supersedes'")
+            if _date_part(d.date) < _date_part(prior.date):
+                raise LedgerError(f"decision {did} is dated before the decision it supersedes")
+        current[d.key] = d
+    return dict(sorted(current.items()))
+
+
+def append_decision(decision: Decision, path: Path = DECISIONS_PATH) -> Decision:
+    """Validate ``decision`` against the ledger and append it; returns the stored (keyed) row.
+
+    Creates the file with its header when missing. The existing bytes are
+    kept exactly (the new file starts with them), so a release snapshot stays
+    a prefix of every later ledger. Single writer: do not append concurrently.
+    """
+    path = Path(path)
+    header = det.csv_bytes(DECISION_COLUMNS, [])
+    if path.exists() and not path.is_file():
+        raise LedgerError("the decision ledger must be a regular file")
+    before = path.read_bytes() if path.exists() else header
+    existing = _parse_ledger(before)
+    d = _check_decision(decision)
+    effective_decisions([*existing, d])
+    row = det.csv_bytes(DECISION_COLUMNS, [_row_values(d)])[len(header):]
+    if path.exists() and path.read_bytes() != before:
+        raise LedgerError("the decision ledger changed while appending; retry")
+    det.write_bytes(path, before + row, gzip=False)
+    return d
+
+
+def record_decision(data: "ox.Store | Iterable[ox.Quad]", target: str, decision: str, *,
+                    reviewer: str, date: str, reviewer_orcid: str | None = None,
+                    amended_object: str | None = None, note: str | None = None,
+                    review_minutes: float | None = None, supersedes: str | None = None,
+                    path: Path = DECISIONS_PATH) -> Decision:
+    """Record a person's decision on ``target`` (a review target in ``data``); returns the row.
+
+    The key, statement and mapping set are taken from ``data``, so the row
+    names exactly the assertion the person reviewed. ``amended_object`` is an
+    IRI, CURIE or N-Triples literal. Changing an earlier decision needs
+    ``supersedes=decision_id(earlier)``. This is a tool for people; agents and
+    pipelines never call it.
+    """
+    targets = _targets(_ReviewIndex(_unique_quads(data)))
+    t = targets.get(N(target))
+    if t is None:
+        raise LedgerError(f"{target!r} is not a review target in the supplied data")
+    _refuse_legacy([t])
+    if t.key is None:
+        raise LedgerError(f"{target!r} reifies a statement with a blank node; it has no stable key")
+    fields = {}
+    if t.statement is not None:
+        fields = {"subject": det.term_key(t.statement.subject), "predicate": det.term_key(t.statement.predicate),
+                  "object": det.term_key(t.statement.object), "mapping_set": mapping_set_of(t.node)}
+    amended = det.term_key(_term(amended_object, "amended_object")) if amended_object else None
+    row = Decision(target=t.node.value, decision=decision, reviewer=reviewer, date=date,
+                   reviewer_orcid=reviewer_orcid or None, amended_object=amended, note=note or None,
+                   key=t.key, review_minutes=review_minutes, supersedes=supersedes, **fields)
+    return append_decision(row, path)
+
+
+def ledger_state(path: Path = DECISIONS_PATH) -> dict:
+    """What a dataset build records about the ledger: presence, sha256 and row counts.
+
+    The dataset build validates the ledger but does not apply it: decisions
+    are applied when views are materialised (:func:`apply_ledger`).
+    """
+    path = Path(path)
+    if not path.exists():
+        return {"status": "none_present"}
+    if not path.is_file():
+        raise LedgerError("the decision ledger must be a regular file")
+    data = path.read_bytes()
+    decisions = _parse_ledger(data)
+    effective = effective_decisions(decisions)
+    if not decisions:
+        return {"status": "no_decision_rows", "sha256": det.sha256_bytes(data)}
+    return {"status": "recorded_not_applied", "sha256": det.sha256_bytes(data), "rows": len(decisions),
+            "effective": len(effective), "applied_by": "salmongraph.review.apply_ledger"}
+
+
+def snapshot_decisions(dest: Path, path: Path = DECISIONS_PATH) -> dict:
+    """Copy the ledger byte for byte to ``dest`` (a release's ``decisions.csv``); returns its record.
+
+    A missing ledger is snapshotted as its header alone, an explicit "no
+    decisions". The record (portable paths, bytes, sha256, row and effective
+    counts, key scheme) belongs in the release manifest.
+    """
+    path, dest = Path(path), Path(dest)
+    present = path.exists()
+    data = path.read_bytes() if present else det.csv_bytes(DECISION_COLUMNS, [])
+    decisions = _parse_ledger(data)
+    effective = effective_decisions(decisions)
+    det.write_bytes(dest, data, gzip=False)
+    return {"path": det.portable_path(dest), "source": det.portable_path(path), "present": present,
+            "bytes": len(data), "sha256": det.sha256_bytes(data), "rows": len(decisions),
+            "effective": len(effective), "key_scheme": KEY_SCHEME}
+
+
+def verify_decisions_snapshot(snapshot: Path, path: Path = DECISIONS_PATH) -> list[str]:
+    """Problems (``[]`` = none): both ledgers must be valid, and ``path`` must extend ``snapshot``."""
+    problems = []
+    try:
+        old = Path(snapshot).read_bytes()
+        effective_decisions(_parse_ledger(old))
+    except (OSError, ValueError) as exc:
+        return [f"snapshot is unreadable or invalid: {exc}"]
+    path = Path(path)
+    current = path.read_bytes() if path.exists() else det.csv_bytes(DECISION_COLUMNS, [])
+    try:
+        effective_decisions(_parse_ledger(current))
+    except ValueError as exc:
+        problems.append(f"current ledger is invalid: {exc}")
+    if not current.startswith(old):
+        problems.append("the ledger was edited or truncated after the snapshot; it is append-only")
+    return problems
+
+
+# --------------------------------------------------------------------------
+# Applying decisions and building views
+# --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class LedgerApplication:
+    """Result of :func:`apply_ledger`."""
+
+    quads: tuple[ox.Quad, ...]                         # the decided store, sorted
+    applied: tuple[tuple[str, str, tuple[str, ...]], ...]   # (key, decision, targets), by key
+    missing: tuple[Decision, ...]                      # effective decisions that matched nothing
+    retargeted: tuple[tuple[str, str, tuple[str, ...]], ...]  # (key, recorded target, actual targets)
+
+    def missing_targets(self) -> list[str]:
+        """Recorded target IRIs of the decisions that matched nothing, sorted."""
+        return sorted(d.target for d in self.missing)
+
+    def report(self) -> dict:
+        """JSON-ready summary for a manifest or report."""
+        return {"applied": [{"key": k, "decision": d, "targets": list(t)} for k, d, t in self.applied],
+                "missing": [{"key": d.key, "decision": d.decision, "target": d.target} for d in self.missing],
+                "retargeted": [{"key": k, "recorded_target": r, "targets": list(t)} for k, r, t in self.retargeted]}
+
+
+@dataclass(frozen=True)
+class MaterialisedViews:
+    """Result of :func:`materialise_views`: both views of one decided store."""
+
+    full: tuple[ox.Quad, ...]
+    reviewed: tuple[ox.Quad, ...]
+    application: LedgerApplication
+
+
+def apply_ledger(data: "ox.Store | Iterable[ox.Quad]", decisions: Sequence[Decision], *,
+                 review_graph: str, vocab: "VocabIndex | None" = None) -> LedgerApplication:
+    """The decided store: ``data`` with every effective decision applied (module docstring).
+
+    ``review_graph`` (normally ``iri.corpus_graph("review", cv)``) receives the
+    decision records. With ``vocab``, amended objects and every other new IRI
+    are checked against the pinned vocabularies. Raises :class:`LedgerError`
+    on unconverted legacy statements, a store decided with another ledger,
+    curation marks that a decision would duplicate, an amendment of a node
+    target, or any pending, rejected or amended-away triple left asserted.
+    """
+    quads = _unique_quads(data)
+    present = set(quads)
+    review = N(review_graph)
+    effective = effective_decisions(decisions)
+    index = _ReviewIndex(quads)
+    targets = _targets(index)
+    _refuse_legacy(targets.values())
+    by_key = defaultdict(list)
+    for t in targets.values():
+        if t.key is not None:
+            by_key[t.key].append(t)
+    for t in targets.values():
+        if t.status in DECISION_TOKENS and t.key not in effective:
+            raise LedgerError(f"{t.node.value} carries a human decision ({t.status}) that the ledger does "
+                              "not record; apply the ledger to the agent-built store")
+    remove, add, final = set(), set(), {}
+    applied, missing, retargeted = [], [], []
+    for key, d in effective.items():
+        matched = sorted(by_key.get(key, ()), key=lambda t: t.node.value)
+        if not matched:
+            missing.append(d)
+            continue
+        names = tuple(t.node.value for t in matched)
+        if names != (d.target,):
+            retargeted.append((key, d.target, names))
+        for t in matched:
+            final[t.node] = d.decision
+            gone, new = _decision_effects(index, t, d, review)
+            if t.status in DECISION_TOKENS:
+                marks = {(p, o) for p in _CURATION for o in index.objects(t.node, p)}
+                expected = {(q.predicate.value, q.object) for q in new
+                            if q.subject == t.node and q.predicate.value in _CURATION}
+                if t.status != d.decision or not new <= present or marks != expected:
+                    raise LedgerError(f"{t.node.value} was decided with a different ledger; apply the "
+                                      "ledger to the agent-built store")
+                continue
+            if any(index.objects(t.node, predicate) for predicate in _CURATION):
+                raise LedgerError(f"{t.node.value} already carries curation marks; refusing to add a "
+                                  "second decision record")
+            remove |= gone
+            add |= new
+        applied.append((key, d.decision, names))
+    about_terms = sorted({q.subject.value for q in add - present if _vocabulary_term(q.subject)})
+    if about_terms:
+        raise LedgerError(f"a decision would assert a triple about the vocabulary term {about_terms[0]}; "
+                          "the corpus never adds statements to smn, gcdfo or PSC terms")
+    result = det.sorted_quads((present - (remove - add)) | add)
+    if vocab is not None:
+        bad = vocab.check({term.value for q in add for term in _named(q)})
+        if bad:
+            from .vocab import UndeclaredIRIError
+            raise UndeclaredIRIError(bad)
+    _check_statement_only(result, targets, final)
+    return LedgerApplication(tuple(result), tuple(applied), tuple(missing), tuple(retargeted))
 
 
 def apply_decisions(builder: "GraphBuilder", decisions: Sequence[Decision], *, graph: str) -> list[str]:
-    """Apply decisions to the marks in ``builder``; returns targets that were not found."""
-    raise not_yet("review.apply_decisions")
+    """Apply decisions to the marks in ``builder`` (as :func:`apply_ledger`); returns missing targets.
+
+    ``graph`` is the review graph. The decision replaces the agent status, so
+    this is the one caller of ``GraphBuilder.discard``. Returned: the recorded
+    target IRIs of decisions whose key matched nothing, sorted.
+    """
+    result = apply_ledger(builder.quads, decisions, review_graph=graph, vocab=builder.vocab)
+    new, old = set(result.quads), set(builder.quads)
+    builder.discard(old - new)
+    builder.extend(det.sorted_quads(new - old))
+    for target, token in _ReviewIndex(result.quads).statuses().items():
+        if target.value in builder.marked:
+            builder.marked[target.value] = token
+    return result.missing_targets()
 
 
-def view_store(store: "ox.Store", view: str = "reviewed") -> "ox.Store":
-    """A store holding only what ``view`` shows (``"reviewed"`` or ``"full"``)."""
-    raise not_yet("review.view_store")
+def view_quads(data: "ox.Store | Iterable[ox.Quad]", view: str = "reviewed") -> list[ox.Quad]:
+    """Sorted quads of ``view`` (``"reviewed"`` or ``"full"``); see the module docstring."""
+    if view not in VIEWS:
+        raise ValueError(f"view must be one of {VIEWS}, got {view!r}")
+    quads = _unique_quads(data)
+    if view == "full":
+        return det.sorted_quads(quads)
+    index = _ReviewIndex(quads)
+    targets = _targets(index)
+    _refuse_legacy(targets.values())
+    supported, unsupported = set(), defaultdict(list)
+    for t in targets.values():
+        if t.statement is None:
+            continue
+        spo = (t.statement.subject, t.statement.predicate, t.statement.object)
+        if t.status in _SUPPORTING:
+            supported.add(spo)
+        else:
+            unsupported[spo].append(t.node.value)
+    for q in quads:
+        if q.predicate.value == RDF_REIFIES and q.subject not in targets and isinstance(q.object, ox.Triple):
+            supported.add((q.object.subject, q.object.predicate, q.object.object))
+    clash = sorted(str(spo) for spo in set(unsupported) & supported)
+    if clash:
+        raise LedgerError("a triple is both supported by a reviewed or source reifier and proposed by a "
+                          f"pending, rejected or amended assertion; decide both: {clash[0]}")
+    hidden = {t.node for t in targets.values()
+              if t.statement is None and t.status in ("awaitingReview", "rejected")}
+    record = _record_predicates()
+    return det.sorted_quads(q for q in quads
+                            if (q.subject, q.predicate, q.object) not in unsupported
+                            and not (q.subject in hidden and q.predicate.value not in record))
+
+
+def view_store(store: "ox.Store | Iterable[ox.Quad]", view: str = "reviewed") -> "ox.Store":
+    """A new in-memory store holding only what ``view`` shows (``"reviewed"`` or ``"full"``)."""
+    result = ox.Store()
+    result.extend(view_quads(store, view))
+    return result
+
+
+def materialise_views(data: "ox.Store | Iterable[ox.Quad]", decisions: Sequence[Decision], *,
+                      review_graph: str, vocab: "VocabIndex | None" = None) -> MaterialisedViews:
+    """Apply ``decisions`` (:func:`apply_ledger`) and return the full and reviewed views."""
+    application = apply_ledger(data, decisions, review_graph=review_graph, vocab=vocab)
+    return MaterialisedViews(full=application.quads,
+                             reviewed=tuple(view_quads(application.quads, "reviewed")),
+                             application=application)
+
+
+# --------------------------------------------------------------------------
+# Legacy RDF 1.1 statements
+# --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class LegacyConversion:
+    """Result of :func:`convert_legacy_statements`."""
+
+    quads: tuple[ox.Quad, ...]      # sorted
+    converted: tuple[str, ...]      # IRIs of the converted statements, sorted
+
+
+def convert_legacy_statements(data: "ox.Store | Iterable[ox.Quad]", *,
+                              legacy_profile: str | None = None) -> LegacyConversion:
+    """Rewrite RDF 1.1 ``rdf:Statement`` review targets as RDF 1.2 reifiers, losing nothing.
+
+    A legacy target is a node with ``rdf:subject``/``rdf:predicate``/``rdf:object``
+    (or typed ``rdf:Statement``) and a review status. Each keeps its IRI and
+    every other property; ``rdf:reifies <<( s p o )>>`` replaces the four RDF
+    1.1 quads in the graphs holding its status. ``dcterms:source`` IRIs are
+    also written as ``prov:wasDerivedFrom``, and each ``rdfs:comment`` (the
+    source pairing context) as a ``prov:Entity`` evidence value, so the review
+    queue shows them. D6 marks in ``legacy_profile`` (default: the current
+    profile namespace, which is where the legacy pipeline writes them under
+    the same base) are mapped onto the current profile terms. A
+    ``rdf:Statement`` without a review status is source data and is left
+    alone. Refuses ambiguous or blank-node statements, mixed encodings,
+    another review-profile namespace, missing evidence or ordinals, and a
+    pending statement whose triple is asserted anywhere. Converting twice is
+    a no-op.
+    """
+    cfg = config.current()
+    terms = provenance.terms()
+    old = legacy_profile if legacy_profile is not None else cfg.profile_base
+    if not isinstance(old, str) or not re.match(r"^(https?://|urn:)\S+[/#:]$", old):
+        raise LedgerError("legacy_profile must be an absolute namespace IRI ending in '/', '#' or ':'")
+    mapping = {}
+    for current in (terms.confidence, terms.criticality, terms.review_status, *terms.values.values()):
+        if not current.startswith(cfg.profile_base):
+            raise LedgerError("profile terms are not under the configured profile base")
+        mapping[old + current[len(cfg.profile_base):]] = current
+    marks = {terms.confidence, terms.criticality, terms.review_status}
+    statuses = {terms.review_status, old + "reviewStatus"}
+    quads = _unique_quads(data)
+    for q in quads:
+        if q.predicate.value.endswith(("/reviewStatus", "#reviewStatus")) and q.predicate.value not in statuses:
+            raise LedgerError(f"unsupported review profile namespace: {q.predicate.value}")
+    by_subject = defaultdict(list)
+    for q in quads:
+        by_subject[q.subject].append(q)
+    parts = {_RDF + part for part in ("subject", "predicate", "object")}
+    statement_type = ox.NamedNode(_RDF + "Statement")
+
+    def encoding(q):
+        return q.predicate.value in parts or (q.predicate.value == _RDF + "type" and q.object == statement_type)
+
+    remove, add, converted = set(), set(), []
+    for subject in sorted(by_subject, key=str):
+        own = by_subject[subject]
+        if not any(encoding(q) for q in own) or not any(q.predicate.value in statuses for q in own):
+            continue
+        if not isinstance(subject, ox.NamedNode):
+            raise LedgerError("legacy review statements must have stable IRIs")
+        values = {part: {q.object for q in own if q.predicate.value == part} for part in sorted(parts)}
+        if any(len(v) != 1 for v in values.values()):
+            raise LedgerError(f"{subject.value}: incomplete or ambiguous RDF 1.1 statement")
+        s, p, o = (next(iter(values[_RDF + part])) for part in ("subject", "predicate", "object"))
+        if not isinstance(s, ox.NamedNode) or not isinstance(p, ox.NamedNode) or _has_blank(o):
+            raise LedgerError(f"{subject.value}: legacy statements need IRI subjects and no blank nodes")
+        if any(q.predicate.value == RDF_REIFIES for q in own):
+            raise LedgerError(f"{subject.value}: mixed RDF 1.1 and RDF 1.2 encodings")
+        graphs = sorted({q.graph_name for q in own if q.predicate.value in statuses}, key=str)
+        for q in own:
+            if encoding(q):
+                remove.add(q)
+                continue
+            predicate = ox.NamedNode(mapping.get(q.predicate.value, q.predicate.value))
+            obj = q.object
+            if predicate.value in marks and isinstance(obj, ox.NamedNode) and obj.value in mapping:
+                obj = ox.NamedNode(mapping[obj.value])
+            if (predicate, obj) != (q.predicate, q.object):
+                remove.add(q)
+                add.add(ox.Quad(subject, predicate, obj, q.graph_name))
+            if q.predicate.value == _DCT + "source" and isinstance(q.object, ox.NamedNode):
+                add.add(ox.Quad(subject, ox.NamedNode(_PROV + "wasDerivedFrom"), q.object, q.graph_name))
+            if (q.predicate.value == _RDFS + "comment" and isinstance(q.object, ox.Literal)
+                    and q.object.value.strip()):
+                entity = GraphBuilder.bnode(subject.value, "evidence", q.object.value)
+                add.update((ox.Quad(subject, ox.NamedNode(_PROV + "wasDerivedFrom"), entity, q.graph_name),
+                            ox.Quad(entity, ox.NamedNode(_RDF + "type"), ox.NamedNode(_PROV + "Entity"), q.graph_name),
+                            ox.Quad(entity, ox.NamedNode(_PROV + "value"), ox.Literal(q.object.value), q.graph_name)))
+        for graph in graphs:
+            add.add(ox.Quad(subject, ox.NamedNode(RDF_REIFIES), ox.Triple(s, p, o), graph))
+        converted.append(subject.value)
+    result = det.sorted_quads([q for q in quads if q not in remove] + sorted(add, key=det.quad_key))
+    index = _ReviewIndex(result)
+    found = index.statuses()
+    live = {(q.subject, q.predicate, q.object) for q in result}
+    for value in converted:
+        node = ox.NamedNode(value)
+        index.ordinal(node, terms.criticality, provenance.CRITICALITY_LEVELS)
+        index.ordinal(node, terms.confidence, provenance.CONFIDENCE_LEVELS)
+        if not index.evidence(node):
+            raise LedgerError(f"{value}: legacy statement has no source evidence")
+        triple = index.statement(node)
+        if found[node] not in provenance.REVIEWED_STATUSES and (triple.subject, triple.predicate, triple.object) in live:
+            raise LedgerError(f"{value}: pending legacy statement is also asserted (statement-only rule)")
+    return LegacyConversion(tuple(result), tuple(converted))
 
 
 def status_counts(data: "ox.Store | Iterable[ox.Quad]") -> dict[str, int]:
@@ -348,3 +922,392 @@ class _ReviewIndex:
                 endpoints.add(node)
             queue.extend(self.incoming.get(node, ()))
         return len(endpoints)
+
+
+# --------------------------------------------------------------------------
+# Internals: terms, ledger rows, decision effects, the statement-only check
+# --------------------------------------------------------------------------
+
+_NS = config.STATIC_NS
+_RDF, _RDFS, _DCT, _PROV = _NS["rdf"], _NS["rdfs"], _NS["dcterms"], _NS["prov"]
+_PAV, _SKOS, _SSSOM, _SEMAPV = _NS["pav"], _NS["skos"], _NS["sssom"], _NS["semapv"]
+_QB, _SOSA, _CSVW, _XSD = _NS["qb"], _NS["sosa"], _NS["csvw"], _NS["xsd"]
+_YEAR_BASES = frozenset({config.SMN_NS + "broodYear", config.SMN_NS + "returnYear"})
+#: What a decision writes on its target, in the review graph.
+_CURATION = frozenset({_PAV + "curatedBy", _PAV + "curatedOn", _DCT + "date", _SKOS + "editorialNote",
+                       _SSSOM + "reviewer_id"})
+#: Statuses whose reified triple may be asserted.
+_SUPPORTING = frozenset({"agentAccepted", "humanAccepted"})
+_ORCID = re.compile(r"\d{4}-\d{4}-\d{4}-\d{3}[\dX]")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_DATETIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})")
+_HEX16 = re.compile(r"[0-9a-f]{16}")
+_ABSOLUTE = re.compile(r"^(https?://|urn:)[^\s<>\"{}|\\^`]+$")
+_KEY_COLUMNS = ("key", "subject", "predicate", "object", "mapping_set")
+
+
+@dataclass(frozen=True)
+class _Target:
+    node: ox.NamedNode
+    status: str
+    statement: ox.Triple | None
+    key: str | None
+    status_graphs: frozenset
+    reifier_graphs: frozenset
+    legacy: bool
+
+
+def _unique_quads(data) -> list[ox.Quad]:
+    out = {}
+    for q in data:
+        if not isinstance(q, ox.Quad):
+            raise ValueError("review input must contain RDF quads")
+        if isinstance(q.graph_name, ox.DefaultGraph):
+            raise ValueError("review input must be in named graphs")
+        out[q] = None
+    return list(out)
+
+
+def _targets(index: _ReviewIndex) -> dict[ox.NamedNode, _Target]:
+    out = {}
+    for node, status in index.statuses().items():
+        statement = index.statement(node)
+        legacy = any(index.objects(node, _RDF + part) for part in ("subject", "predicate", "object"))
+        if statement is None:
+            key = node_key(node)
+        elif isinstance(statement.subject, ox.NamedNode) and not _has_blank(statement.object):
+            key = assertion_key(statement.subject, statement.predicate, statement.object, mapping_set_of(node))
+        else:
+            key = None
+        out[node] = _Target(node, status, statement, key,
+                            frozenset(index.graphs(node, index.terms.review_status)),
+                            frozenset(index.graphs(node, RDF_REIFIES)) if statement is not None else frozenset(),
+                            legacy)
+    return out
+
+
+def _refuse_legacy(targets: Iterable[_Target]) -> None:
+    legacy = sorted(t.node.value for t in targets if t.legacy)
+    if legacy:
+        raise LedgerError(f"unconverted RDF 1.1 review statement {legacy[0]}; run "
+                          "review.convert_legacy_statements first")
+
+
+def _has_blank(term) -> bool:
+    if isinstance(term, ox.BlankNode):
+        return True
+    if isinstance(term, ox.Triple):
+        return any(_has_blank(t) for t in (term.subject, term.predicate, term.object))
+    return False
+
+
+def _named(q: ox.Quad):
+    stack = [q.subject, q.predicate, q.object, q.graph_name]
+    while stack:
+        term = stack.pop()
+        if isinstance(term, ox.NamedNode):
+            yield term
+        elif isinstance(term, ox.Triple):
+            stack.extend((term.subject, term.predicate, term.object))
+        elif isinstance(term, ox.Literal):
+            yield term.datatype
+
+
+def _vocabulary_term(term) -> bool:
+    """An IRI in the smn, gcdfo or PSC namespaces that is not a corpus sub-tree."""
+    if not isinstance(term, ox.NamedNode):
+        return False
+    excluded = config.current().excluded_subtrees
+    return (any(term.value.startswith(ns) for ns in config.VOCAB_NAMESPACES.values())
+            and not any(term.value.startswith(prefix) for prefix in excluded))
+
+
+def _absolute_iri(value, what: str) -> str:
+    if isinstance(value, ox.NamedNode):
+        return value.value
+    if isinstance(value, str) and _ABSOLUTE.match(value):
+        return value
+    raise LedgerError(f"{what} must be an absolute IRI, got {value!r}")
+
+
+def _mapping_set(value) -> str:
+    if not isinstance(value, str) or not _ABSOLUTE.match(value) or value[-1] not in "/:":
+        raise LedgerError(f"mapping_set must be an absolute IRI ending in '/' or ':', got {value!r}")
+    return value
+
+
+def _term(value, what: str):
+    """An RDF term from a term, an absolute IRI, a CURIE or N-Triples term text."""
+    if isinstance(value, (ox.NamedNode, ox.BlankNode, ox.Literal, ox.Triple)):
+        return value
+    if not isinstance(value, str) or not value or value != value.strip():
+        raise LedgerError(f"{what}: expected an RDF term, got {value!r}")
+    if value.startswith(("<", '"', "_:")):
+        try:
+            parsed = list(ox.parse(f"<urn:salmongraph:s> <urn:salmongraph:p> {value} .",
+                                   format=ox.RdfFormat.N_TRIPLES))
+        except (SyntaxError, ValueError, OSError) as exc:
+            raise LedgerError(f"{what}: not one N-Triples term: {value!r}") from exc
+        if len(parsed) != 1:
+            raise LedgerError(f"{what}: not one N-Triples term: {value!r}")
+        return parsed[0].object
+    expanded = expand(value)
+    if not isinstance(expanded, str) or not _ABSOLUTE.match(expanded):
+        raise LedgerError(f"{what}: not an absolute IRI, a known CURIE or an N-Triples term: {value!r}")
+    return ox.NamedNode(expanded)
+
+
+def _canonical(text, what: str):
+    term = _term(text, what)
+    if not isinstance(text, str) or det.term_key(term) != text:
+        raise LedgerError(f"{what} must be a canonical N-Triples term: {det.term_key(term)}")
+    return term
+
+
+def _check_date(value) -> str:
+    if isinstance(value, str):
+        try:
+            if _DATE.fullmatch(value):
+                _dt.date.fromisoformat(value)
+                return value
+            if _DATETIME.fullmatch(value):
+                _dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+                return value
+        except ValueError:
+            pass
+    raise LedgerError(f"date must be YYYY-MM-DD or an ISO date-time with a zone, got {value!r}")
+
+
+def _date_part(value: str) -> str:
+    return value[:10]
+
+
+def _date_literal(value: str) -> ox.Literal:
+    kind = "date" if _DATE.fullmatch(value) else "dateTime"
+    return ox.Literal(value, datatype=ox.NamedNode(_XSD + kind))
+
+
+def _minutes(value) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise LedgerError("review_minutes must be a number of minutes")
+    value = float(value)
+    if not math.isfinite(value) or value < 0:
+        raise LedgerError("review_minutes must be finite and not negative")
+    return value
+
+
+def _minutes_text(value: float | None) -> str:
+    if value is None:
+        return ""
+    return str(int(value)) if value.is_integer() else repr(value)
+
+
+def _check_decision(d: Decision) -> Decision:
+    """A normalised copy of ``d`` with its computed key, or :class:`LedgerError`."""
+    if not isinstance(d, Decision):
+        raise LedgerError("expected a review.Decision")
+    if d.decision not in DECISION_TOKENS:
+        raise LedgerError(f"unknown decision {d.decision!r}; expected one of {DECISION_TOKENS}")
+    target = _absolute_iri(d.target, "target")
+    if (not isinstance(d.reviewer, str) or not d.reviewer.strip() or d.reviewer != d.reviewer.strip()
+            or any(c in d.reviewer for c in "\r\n")):
+        raise LedgerError("reviewer: the person's name is required, on one line, without surrounding spaces")
+    orcid = d.reviewer_orcid or None
+    if orcid is not None and not (isinstance(orcid, str) and _ORCID.fullmatch(orcid)):
+        raise LedgerError(f"reviewer_orcid is not an ORCID iD: {orcid!r}")
+    _check_date(d.date)
+    statement = any((d.subject, d.predicate, d.object))
+    obj = None
+    if statement:
+        if not (d.subject and d.predicate and d.object and d.mapping_set):
+            raise LedgerError("a statement decision needs subject, predicate, object and mapping_set")
+        subject, predicate, obj = (_canonical(getattr(d, f), f) for f in ("subject", "predicate", "object"))
+        key = assertion_key(subject, predicate, obj, d.mapping_set)
+    else:
+        if d.mapping_set:
+            raise LedgerError("mapping_set is only recorded for statement decisions")
+        key = node_key(target)
+    if d.key and d.key != key:
+        raise LedgerError(f"key {d.key} does not match the decision's content ({key})")
+    amended = d.amended_object or None
+    if d.decision == "humanAmended":
+        if not statement or amended is None:
+            raise LedgerError("humanAmended needs a statement target and an amended_object")
+        replacement = _canonical(amended, "amended_object")
+        if _has_blank(replacement):
+            raise LedgerError("amended_object must not contain a blank node")
+        if replacement == obj:
+            raise LedgerError("amended_object equals the original object; record humanAccepted instead")
+    elif amended is not None:
+        raise LedgerError("amended_object is only recorded with humanAmended")
+    note = d.note or None
+    if note is not None and (not isinstance(note, str) or not note.strip()):
+        raise LedgerError("note must be text")
+    supersedes = d.supersedes or None
+    if supersedes is not None and not (isinstance(supersedes, str) and _HEX16.fullmatch(supersedes)):
+        raise LedgerError(f"supersedes must be a decision_id (16 hex digits), got {supersedes!r}")
+    return replace(d, key=key, reviewer_orcid=orcid, amended_object=amended, note=note,
+                   review_minutes=_minutes(d.review_minutes), supersedes=supersedes)
+
+
+def _row_values(d: Decision) -> list[str]:
+    def text(column):
+        if column == "review_minutes":
+            return _minutes_text(d.review_minutes)
+        value = getattr(d, column)
+        return "" if value is None else str(value)
+    return [text(column) for column in DECISION_COLUMNS]
+
+
+def _parse_ledger(data: bytes) -> list[Decision]:
+    """Decisions from ledger bytes; only the canonical form :func:`append_decision` writes is accepted."""
+    if data.startswith(b"\xef\xbb\xbf"):
+        raise LedgerError("the decision ledger must be UTF-8 without a byte-order mark")
+    try:
+        text = data.decode("utf-8")
+        rows = list(csv.reader(io.StringIO(text, newline=""), strict=True))
+    except (UnicodeDecodeError, csv.Error) as exc:
+        raise LedgerError(f"the decision ledger is not valid UTF-8 CSV: {exc}") from exc
+    if not rows or tuple(rows[0]) != DECISION_COLUMNS:
+        raise LedgerError("unrecognized decision ledger header; expected review.DECISION_COLUMNS")
+    decisions = []
+    for line, row in enumerate(rows[1:], start=2):
+        if len(row) != len(DECISION_COLUMNS):
+            raise LedgerError(f"decision ledger row {line}: expected {len(DECISION_COLUMNS)} fields")
+        values = dict(zip(DECISION_COLUMNS, row))
+        minutes = values.pop("review_minutes")
+        try:
+            minutes_value = float(minutes) if minutes else None
+        except ValueError as exc:
+            raise LedgerError(f"decision ledger row {line}: review_minutes is not a number") from exc
+        fields = {k: v if v or k in _KEY_COLUMNS else None for k, v in values.items()}
+        for required in ("target", "decision", "reviewer", "date"):
+            fields[required] = values[required]
+        try:
+            decision = _check_decision(Decision(**fields, review_minutes=minutes_value))
+        except LedgerError as exc:
+            raise LedgerError(f"decision ledger row {line}: {exc}") from exc
+        if _row_values(decision) != row:
+            raise LedgerError(f"decision ledger row {line} is not in canonical form; write rows with "
+                              "review.append_decision")
+        decisions.append(decision)
+    if det.csv_bytes(DECISION_COLUMNS, [_row_values(d) for d in decisions]) != data:
+        raise LedgerError("the decision ledger is not in canonical CSV form (quoting, line ends); write "
+                          "rows with review.append_decision")
+    return decisions
+
+
+def _reviewer(d: Decision, review: ox.NamedNode) -> tuple[ox.NamedNode, set[ox.Quad]]:
+    builder = GraphBuilder()
+    person = provenance.person_agent(builder, d.reviewer, graph=review.value, orcid=d.reviewer_orcid)
+    return ox.NamedNode(person), set(builder.quads)
+
+
+def _decision_effects(index: _ReviewIndex, t: _Target, d: Decision,
+                      review: ox.NamedNode) -> tuple[set[ox.Quad], set[ox.Quad]]:
+    """The quads one decision removes and adds for one target (deterministic)."""
+    Q, Nn = ox.Quad, ox.NamedNode
+    node, terms = t.node, index.terms
+    status = Nn(terms.review_status)
+    remove = {Q(node, status, value, g) for value in index.objects(node, terms.review_status)
+              for g in t.status_graphs}
+    add = {Q(node, status, Nn(terms.values[d.decision]), g) for g in t.status_graphs}
+    person, people = _reviewer(d, review)
+    when = _date_literal(d.date)
+    stamp = Nn(_PAV + "curatedOn") if when.datatype.value.endswith("dateTime") else Nn(_DCT + "date")
+    activity = Nn(iri.activity("review", decision_id(d)))
+    add |= people | {
+        Q(node, Nn(_PAV + "curatedBy"), person, review), Q(node, stamp, when, review),
+        Q(activity, Nn(_RDF + "type"), Nn(_PROV + "Activity"), review),
+        Q(activity, Nn(_RDFS + "label"), ox.Literal("Human review decision", language="en"), review),
+        Q(activity, Nn(_DCT + "date"), when, review),
+        Q(activity, Nn(_PROV + "wasAssociatedWith"), person, review),
+        Q(activity, Nn(_PROV + "used"), node, review),
+    }
+    if d.note:
+        add.add(Q(node, Nn(_SKOS + "editorialNote"), ox.Literal(d.note), review))
+    if index.objects(node, _SSSOM + "mapping_justification"):
+        add.add(Q(node, Nn(_SSSOM + "reviewer_id"), person, review))
+    if t.statement is None:
+        if d.decision == "humanAmended":
+            raise LedgerError(f"{node.value}: humanAmended needs a statement target")
+        return remove, add
+    s, p, o = t.statement.subject, t.statement.predicate, t.statement.object
+    if d.decision == "humanAccepted":
+        add |= {Q(s, p, o, g) for g in t.reifier_graphs}
+        add |= _year_dependencies(index, node, s, p, o)
+        return remove, add
+    remove |= {Q(s, p, o, g) for g in t.reifier_graphs}   # withdraws an agent-accepted assertion
+    if d.decision == "humanAmended":
+        amended = _term(d.amended_object, "amended_object")
+        revision = Nn(iri.xwalk(AMENDMENT_MAPPING_SET, iri.stable_key(d.key, det.term_key(amended))))
+        for g in t.reifier_graphs:
+            add |= {Q(revision, Nn(RDF_REIFIES), ox.Triple(s, p, amended), g), Q(s, p, amended, g),
+                    Q(revision, Nn(_SSSOM + "mapping_justification"), Nn(_SEMAPV + "ManualMappingCuration"), g),
+                    Q(revision, Nn(_PROV + "wasDerivedFrom"), node, g),
+                    Q(revision, Nn(_PROV + "wasRevisionOf"), node, g)}
+        add |= {Q(revision, Nn(_PAV + "curatedBy"), person, review), Q(revision, stamp, when, review),
+                Q(activity, Nn(_PROV + "generated"), revision, review)}
+        add |= _year_dependencies(index, node, s, p, amended, revision=revision)
+    return remove, add
+
+
+def _year_dependencies(index: _ReviewIndex, target, s, p, o, revision=None) -> set[ox.Quad]:
+    """Canonical-year facts that follow from an accepted year-basis binding.
+
+    Mirrors the compiler's live-binding rule (``_compile.py``) and the
+    validator's year trace: an observation that ``prov:wasDerivedFrom`` the
+    year component gets ``<basis> <its source-year value>``, copied from its
+    one source year column. Anything that does not match that exact shape is
+    left to validation.
+    """
+    if p.value != _QB + "dimension" or not isinstance(o, ox.NamedNode) or o.value not in _YEAR_BASES:
+        return set()
+    column_type = ox.NamedNode(_CSVW + "Column")
+    observation_types = {ox.NamedNode(_QB + "Observation"), ox.NamedNode(_SOSA + "Observation")}
+    years = {c for c in index.objects(s, _PROV + "wasDerivedFrom")
+             if isinstance(c, ox.NamedNode) and column_type in index.objects(c, index.rdf_type)}
+    out = set()
+    for obs in index.incoming.get(s, set()):
+        if not index.objects(obs, index.rdf_type) & observation_types:
+            continue
+        candidates = years - index.objects(obs, _SOSA + "observedProperty")
+        if len(candidates) != 1:
+            continue
+        column = next(iter(candidates))
+        values = index.objects(obs, column.value)
+        if len(values) != 1:
+            continue
+        value = next(iter(values))
+        if not isinstance(value, ox.Literal) or value.datatype.value != _XSD + "gYear":
+            continue
+        for graph in index.graphs(obs, column.value):
+            out.add(ox.Quad(obs, o, value, graph))
+            if revision is not None:
+                out.add(ox.Quad(obs, ox.NamedNode(_PROV + "wasDerivedFrom"), revision, graph))
+    return out
+
+
+def _record_predicates() -> frozenset[str]:
+    """Predicates that make up a target's D6 record (kept for a pending node target)."""
+    terms = provenance.terms()
+    return frozenset({RDF_REIFIES, _PROV + "wasAttributedTo", _PROV + "wasGeneratedBy", _PROV + "wasDerivedFrom",
+                      _DCT + "created", terms.confidence, terms.criticality, terms.review_status}) | _CURATION
+
+
+def _check_statement_only(quads: Sequence[ox.Quad], targets: Mapping[ox.NamedNode, _Target],
+                          final: Mapping[ox.NamedNode, str]) -> None:
+    """Fail when any pending, rejected or amended-away triple is asserted in any graph of ``quads``.
+
+    ``targets`` are the input's review targets and ``final`` their decided
+    statuses; a decision never creates a target, so this covers the output.
+    """
+    live = {(q.subject, q.predicate, q.object) for q in quads}
+    for t in sorted(targets.values(), key=lambda t: t.node.value):
+        status = final.get(t.node, t.status)
+        if (t.statement is not None and status not in _SUPPORTING
+                and (t.statement.subject, t.statement.predicate, t.statement.object) in live):
+            raise LedgerError(f"statement-only rule: {t.node.value} is {status} but its triple is "
+                              "asserted; decide every assertion of that triple")
