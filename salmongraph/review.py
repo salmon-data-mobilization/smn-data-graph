@@ -653,7 +653,7 @@ def apply_ledger(data: "ox.Store | Iterable[ox.Quad]", decisions: Sequence[Decis
         if bad:
             from .vocab import UndeclaredIRIError
             raise UndeclaredIRIError(bad)
-    _check_statement_only(result, index, targets, final)
+    _check_statement_only(result, targets, final)
     return LedgerApplication(tuple(result), tuple(applied), tuple(missing), tuple(retargeted))
 
 
@@ -1651,29 +1651,35 @@ def _drop_orphans(kept: list[ox.Quad], dropped: Sequence[ox.Quad]) -> list[ox.Qu
     return kept
 
 
-def _check_statement_only(quads: Sequence[ox.Quad], index: _ReviewIndex, targets: Mapping[ox.NamedNode, _Target],
+def _check_statement_only(quads: Sequence[ox.Quad], targets: Mapping[ox.NamedNode, _Target],
                           final: Mapping[ox.NamedNode, str]) -> None:
     """Fail when any pending, rejected or amended-away triple is asserted in any graph of ``quads``.
 
-    ``targets`` are the input's review targets (``index`` its index) and
-    ``final`` their decided statuses; a decision never creates a target, so
-    this covers the output. An undecided ``agentAccepted`` statement that the
-    D6 rule does not allow (:func:`_agent_acceptable`) counts as pending.
+    ``targets`` are the input's review targets and ``final`` their decided
+    statuses; a decision never creates a target, so this covers the output.
+    An undecided ``agentAccepted`` statement that the D6 rule does not allow
+    (:func:`_agent_acceptable`) counts as pending.
 
     A node target's own content is asserted by definition, so a node whose
-    content (in ``quads``) holds a critical link (:func:`_node_floor`) fails
-    unless a person accepted it: pending, rejected and agent-accepted alike.
+    content holds a critical link (:func:`_node_floor`) fails unless a person
+    accepted it: pending, rejected and agent-accepted alike. Floors are read
+    from the decided store ``quads`` itself, since an accepted decision can
+    assert a property axiom or a node's canonical year.
     """
     live = {(q.subject, q.predicate, q.object) for q in quads}
-    out = None
+    built = []
+
+    def out() -> _ReviewIndex:
+        if not built:
+            built.append(_ReviewIndex(quads))
+        return built[0]
+
     for t in sorted(targets.values(), key=lambda t: t.node.value):
         status = final.get(t.node, t.status)
         if t.statement is None:
             if status == "humanAccepted":
                 continue
-            if out is None:
-                out = _ReviewIndex(quads)
-            link = _node_floor(out, t.node)
+            link = _node_floor(out(), t.node)
             if link is None:
                 continue
             triple, aspect = link
@@ -1688,11 +1694,11 @@ def _check_statement_only(quads: Sequence[ox.Quad], index: _ReviewIndex, targets
                               f"critical link ({aspect}); only a person's acceptance of the node asserts it. "
                               "Reify such links with provenance.mark_statement so they stay statement-only "
                               "until decided")
-        if (_supports(index, t, status)
-                or (t.statement.subject, t.statement.predicate, t.statement.object) not in live):
+        if ((t.statement.subject, t.statement.predicate, t.statement.object) not in live
+                or _supports(out(), t, status)):
             continue
         if status == "agentAccepted":
-            aspect = index.floor(t.statement.predicate)
+            aspect = out().floor(t.statement.predicate)
             why = (f"its predicate {t.statement.predicate.value} is always critical ({aspect})" if aspect
                    else "its marks are not high confidence and non-critical")
             raise LedgerError(f"criticality floor: {t.node.value} is agentAccepted, but {why}; an agent may "

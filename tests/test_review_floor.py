@@ -482,3 +482,22 @@ def test_a_hand_set_human_status_is_no_proof_for_the_reviewed_view(tmp_path):
     stripped = [q for q in views.full if not (q.predicate == used and q.object == N(target))]
     with pytest.raises(review.LedgerError, match="without its decision record"):
         review.view_quads(stripped, "reviewed")
+
+
+def test_an_accepted_axiom_that_puts_an_agent_acceptance_under_the_floor_is_refused(tmp_path):
+    """apply_ledger reads floors from the decided store, as the reviewed view of that store does."""
+    b = GraphBuilder()
+    axiom = iri.xwalk("fixture-axiom", "1")
+    provenance.mark_statement(b, axiom, LOCAL + "relation", "rdfs:subPropertyOf", "skos:broader", graph=GRAPH,
+                              agent=iri.model_agent("m"), activity=iri.activity("agent-run", "r"),
+                              evidence="fixture", confidence="low", criticality="critical")
+    _, target, triple, status = marked(LOCAL + "relation", builder=b)
+    assert status == "agentAccepted" and live(review.apply_ledger(b.quads, [], review_graph=REVIEW_GRAPH).quads,
+                                              triple)
+    ledger = tmp_path / "decisions.csv"
+    review.record_decision(b, axiom, "humanAccepted", reviewer=REVIEWER, date=DAY, path=ledger)
+    with pytest.raises(review.LedgerError, match=f"criticality floor: {target} is agentAccepted.*always critical"):
+        review.apply_ledger(b.quads, review.load_decisions(ledger), review_graph=REVIEW_GRAPH)
+    review.record_decision(b, target, "humanAccepted", reviewer=REVIEWER, date=DAY, path=ledger)
+    views = review.materialise_views(b.quads, review.load_decisions(ledger), review_graph=REVIEW_GRAPH)
+    assert live(views.reviewed, triple)
