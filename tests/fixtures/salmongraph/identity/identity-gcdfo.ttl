@@ -1,0 +1,19 @@
+# Test fixture: identity terms standing in for gcdfo (not real gcdfo content).
+# gcdfo:hasConservationUnit is declared here on purpose: the identity module
+# must refuse it although the guard would accept it (design review S2).
+@prefix gcdfo: <https://w3id.org/gcdfo/salmon#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix smn: <https://w3id.org/smn/> .
+
+<https://w3id.org/gcdfo/salmon> a owl:Ontology ;
+    owl:versionInfo "identity-fixture" .
+
+gcdfo:ConservationUnit a owl:Class ; rdfs:subClassOf smn:ReportingOrManagementStratum .
+gcdfo:StockManagementUnit a owl:Class ; rdfs:subClassOf smn:ReportingOrManagementStratum .
+
+gcdfo:conservationUnitOf a owl:ObjectProperty ;
+    rdfs:domain gcdfo:ConservationUnit ; rdfs:range gcdfo:StockManagementUnit ;
+    owl:inverseOf gcdfo:hasConservationUnit .
+gcdfo:hasConservationUnit a owl:ObjectProperty ;
+    rdfs:domain gcdfo:StockManagementUnit ; rdfs:range gcdfo:ConservationUnit .
