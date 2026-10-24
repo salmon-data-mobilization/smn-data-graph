@@ -4,11 +4,22 @@ Built on the marks ``provenance.mark_derived`` and ``provenance.mark_statement``
 write. Six jobs:
 
 **Queue.** Every target whose ``corp:reviewStatus`` is ``awaitingReview``,
+and every ``agentAccepted`` target the D6 rule does not allow (below),
 one row each, sorted: critical first, then by how many downstream joins
 depend on it (observations whose ``review_status`` it decides, crosswalk
 links through it), then by target IRI. Written as CSV with
 :data:`REVIEW_QUEUE_COLUMNS` (``review-queue.csv`` in each dataset build and in
 each release). The queue never suggests a decision.
+
+**Criticality floor** (design review S6a). An agent may raise criticality,
+never lower it. A statement whose predicate is in
+``provenance.CRITICAL_PREDICATES`` (identity and membership links, I-ADOPT
+decomposition, measure concept, unit, cube dimension, method, licence) is
+critical whatever its mark says, so ``agentAccepted`` on it is pending in
+effect, as is ``agentAccepted`` on any target whose own marks are not high
+confidence and non-critical. Such a target is queued with its recorded status
+and its effective criticality, the reviewed view leaves it out, and applying a
+ledger refuses it while its triple is asserted, until a person decides it.
 
 **Assertion keys** (design review E6). A decision attaches to an assertion by
 its content, never by its reifier IRI or a sequence number.
@@ -75,10 +86,12 @@ dataset build does not apply decisions; it records the ledger state
 are not asserted (:func:`apply_ledger` guarantees it). The reviewed view
 (:func:`view_quads`, :func:`view_store`) enforces it for any store: it keeps a
 live triple only when a source states it or a reviewed status supports it
-(``agentAccepted``, ``humanAccepted``, or an amendment), removes any live
-triple whose only support is pending, rejected or amended away, refuses a
-triple that is both, and strips a pending or rejected node target to its D6
-record. The full view is the store as given, with status shown.
+(``humanAccepted``, an amendment, or an ``agentAccepted`` the D6 rule and the
+criticality floor allow), removes any live triple whose only support is
+pending, rejected or amended away, refuses a triple that is both, and strips a
+pending or rejected node target to its D6 record (with the blank-node
+structure only its stripped content reached). The full view is the store as
+given, with status shown.
 :func:`materialise_views` applies a ledger and returns both.
 
 The dependent facts an acceptance implies are asserted only for the year
@@ -94,7 +107,12 @@ IRI, same graph), keeps every original property, adds ``prov:wasDerivedFrom``
 for each cited source and the context as a ``prov:Entity`` value, and maps a
 legacy profile namespace onto the current one. A statement node under the smn,
 gcdfo or PSC namespaces is refused, since converting writes triples about it.
-Applying decisions and building views refuse unconverted legacy targets.
+Applying decisions and building views refuse unconverted legacy targets. Every
+reader of review marks (queue, counts, keys, node content, decisions,
+application, the reviewed view) also refuses a ``reviewStatus`` predicate in
+another profile namespace: when the base moves, the legacy NuSEDS graph keeps
+its original profile IRIs, and its candidates would otherwise not be targets at
+all (convert them with ``legacy_profile=`` first).
 
 No function here establishes scientific correctness, reviewer identity or
 publication readiness; a recorded decision is the reviewer's claim.
@@ -206,6 +224,13 @@ class Decision:
 def review_queue(data: "ox.Store | Iterable[ox.Quad]", *, graphs: Sequence[str] | None = None) -> list[ReviewItem]:
     """Actual pending records, critical first, then recorded dependencies, then IRI.
 
+    A record is pending when it awaits review, or when it is ``agentAccepted``
+    although its marks or its predicate do not allow that (low or medium
+    confidence, a critical label, or a predicate with a criticality floor,
+    :func:`provenance.criticality_floor`): such a row keeps its recorded
+    status, so the mislabel stays visible. ``criticality`` is the effective
+    one: the recorded label, raised to ``critical`` by the predicate's floor
+    (an agent may raise criticality, never lower it; design review S6a).
     ``graphs`` selects targets by the graphs containing their pending status.
     The full supplied data still determines consistency, evidence, dates and
     dependency counts; counts are not limited to the selected target graphs.
@@ -218,12 +243,14 @@ def review_queue(data: "ox.Store | Iterable[ox.Quad]", *, graphs: Sequence[str] 
     selected = None if graphs is None else {N(graph) for graph in graphs}
     rows = []
     for target, status in statuses.items():
-        if status != "awaitingReview":
+        if status not in ("awaitingReview", "agentAccepted"):
+            continue
+        statement = index.statement(target)
+        if status == "agentAccepted" and _agent_acceptable(index, target, statement):
             continue
         status_graphs = index.graphs(target, index.terms.review_status)
-        criticality = index.ordinal(target, index.terms.criticality, provenance.CRITICALITY_LEVELS)
+        criticality = _effective_criticality(index, target, statement)
         confidence = index.ordinal(target, index.terms.confidence, provenance.CONFIDENCE_LEVELS)
-        statement = index.statement(target)
         agents = index.iris(target, index.ns["prov"] + "wasAttributedTo")
         activities = index.iris(target, index.ns["prov"] + "wasGeneratedBy")
         dates = index.dates(target, index.ns["dcterms"] + "created")
@@ -249,7 +276,9 @@ def write_review_queue(items: Sequence[ReviewItem], path: Path) -> Path:
     """CSV with :data:`REVIEW_QUEUE_COLUMNS` via ``io.det.write_csv``."""
     seen = set()
     for item in items:
-        if not isinstance(item, ReviewItem) or item.status != "awaitingReview":
+        if not isinstance(item, ReviewItem) or not (
+                item.status == "awaitingReview"
+                or (item.status == "agentAccepted" and (item.criticality, item.confidence) != ("non-critical", "high"))):
             raise ValueError("review queue contains a non-pending record")
         if item.target in seen:
             raise ValueError(f"duplicate review target {item.target!r}")
@@ -399,7 +428,7 @@ def effective_decisions(decisions: Sequence[Decision]) -> dict[str, Decision]:
             if d.supersedes != decision_id(prior):
                 raise LedgerError(f"key {d.key} is already decided by {decision_id(prior)}; a later row "
                                   "must name it in 'supersedes'")
-            if _date_part(d.date) < _date_part(prior.date):
+            if _dated_before(d.date, prior.date):
                 raise LedgerError(f"decision {did} is dated before the decision it supersedes")
         current[d.key] = d
     return dict(sorted(current.items()))
@@ -612,7 +641,7 @@ def apply_ledger(data: "ox.Store | Iterable[ox.Quad]", decisions: Sequence[Decis
         if bad:
             from .vocab import UndeclaredIRIError
             raise UndeclaredIRIError(bad)
-    _check_statement_only(result, targets, final)
+    _check_statement_only(result, index, targets, final)
     return LedgerApplication(tuple(result), tuple(applied), tuple(missing), tuple(retargeted))
 
 
@@ -648,7 +677,7 @@ def view_quads(data: "ox.Store | Iterable[ox.Quad]", view: str = "reviewed") -> 
         if t.statement is None:
             continue
         spo = (t.statement.subject, t.statement.predicate, t.statement.object)
-        if t.status in _SUPPORTING:
+        if _supports(index, t, t.status):
             supported.add(spo)
         else:
             unsupported[spo].append(t.node.value)
@@ -660,11 +689,18 @@ def view_quads(data: "ox.Store | Iterable[ox.Quad]", view: str = "reviewed") -> 
         raise LedgerError("a triple is both supported by a reviewed or source reifier and proposed by a "
                           f"pending, rejected or amended assertion; decide both: {clash[0]}")
     hidden = {t.node for t in targets.values()
-              if t.statement is None and t.status in ("awaitingReview", "rejected")}
+              if t.statement is None and (t.status in ("awaitingReview", "rejected")
+                                          or (t.status == "agentAccepted"
+                                              and not _agent_acceptable(index, t.node, None)))}
     record = _record_predicates()
-    return det.sorted_quads(q for q in quads
-                            if (q.subject, q.predicate, q.object) not in unsupported
-                            and not (q.subject in hidden and q.predicate.value not in record))
+    kept, dropped = [], []
+    for q in quads:
+        if ((q.subject, q.predicate, q.object) in unsupported
+                or (q.subject in hidden and q.predicate.value not in record)):
+            dropped.append(q)
+        else:
+            kept.append(q)
+    return det.sorted_quads(_drop_orphans(kept, dropped))
 
 
 def view_store(store: "ox.Store | Iterable[ox.Quad]", view: str = "reviewed") -> "ox.Store":
@@ -776,7 +812,7 @@ def convert_legacy_statements(data: "ox.Store | Iterable[ox.Quad]", *,
                 entity = GraphBuilder.bnode(subject.value, "evidence", q.object.value)
                 add.update((ox.Quad(subject, ox.NamedNode(_PROV + "wasDerivedFrom"), entity, q.graph_name),
                             ox.Quad(entity, ox.NamedNode(_RDF + "type"), ox.NamedNode(_PROV + "Entity"), q.graph_name),
-                            ox.Quad(entity, ox.NamedNode(_PROV + "value"), ox.Literal(q.object.value), q.graph_name)))
+                            ox.Quad(entity, ox.NamedNode(_PROV + "value"), q.object, q.graph_name)))
         for graph in graphs:
             add.add(ox.Quad(subject, ox.NamedNode(RDF_REIFIES), ox.Triple(s, p, o), graph))
         converted.append(subject.value)
@@ -826,6 +862,14 @@ class _ReviewIndex:
         for quad in data:
             if not isinstance(quad, ox.Quad):
                 raise ValueError("review input must contain RDF quads")
+            if (quad.predicate.value.endswith(("/reviewStatus", "#reviewStatus"))
+                    and quad.predicate.value != self.terms.review_status):
+                # Another profile's review marks (the legacy NuSEDS graph keeps
+                # its original namespace when the base moves) would otherwise
+                # be invisible here: no target, no queue row, no protection.
+                raise LedgerError(f"review status in another profile namespace: {quad.predicate.value}; "
+                                  "convert it with review.convert_legacy_statements(data, legacy_profile=...) "
+                                  "first")
             self.by_sp[quad.subject, quad.predicate.value].add(quad.object)
             self.by_sp_graph[quad.subject, quad.predicate.value].add(quad.graph_name)
             self.predicates[quad.subject].add(quad.predicate.value)
@@ -866,11 +910,11 @@ class _ReviewIndex:
     def ordinal(self, target, predicate, allowed):
         values = self.objects(target, predicate)
         if len(values) != 1:
-            raise ValueError(f"pending target {target.value}: missing or conflicting {predicate}")
+            raise ValueError(f"review target {target.value}: missing or conflicting {predicate}")
         value = next(iter(values))
         token = provenance.token_of(value.value) if isinstance(value, ox.NamedNode) else None
         if token not in allowed:
-            raise ValueError(f"pending target {target.value}: unknown ordinal {predicate}")
+            raise ValueError(f"review target {target.value}: unknown ordinal {predicate}")
         return token
 
     def iris(self, target, predicate):
@@ -986,8 +1030,6 @@ _YEAR_BASES = frozenset({config.SMN_NS + "broodYear", config.SMN_NS + "returnYea
 #: What a decision writes on its target, in the review graph.
 _CURATION = frozenset({_PAV + "curatedBy", _PAV + "curatedOn", _DCT + "date", _SKOS + "editorialNote",
                        _SSSOM + "reviewer_id"})
-#: Statuses whose reified triple may be asserted.
-_SUPPORTING = frozenset({"agentAccepted", "humanAccepted"})
 _ORCID = re.compile(r"\d{4}-\d{4}-\d{4}-\d{3}[\dX]")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _DATETIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})")
@@ -1176,8 +1218,18 @@ def _check_date(value) -> str:
     raise LedgerError(f"date must be YYYY-MM-DD or an ISO date-time with a zone, got {value!r}")
 
 
-def _date_part(value: str) -> str:
-    return value[:10]
+def _dated_before(later: str, earlier: str) -> bool:
+    """Whether ``later`` (a superseding row's date) is before ``earlier``.
+
+    Two date-times compare as instants, so a zone offset cannot make a later
+    decision look earlier. A date-only value has no zone, so any comparison
+    with one uses the calendar dates as written.
+    """
+    if _DATETIME.fullmatch(later) and _DATETIME.fullmatch(earlier):
+        def instant(value):
+            return _dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return instant(later) < instant(earlier)
+    return later[:10] < earlier[:10]
 
 
 def _date_literal(value: str) -> ox.Literal:
@@ -1401,17 +1453,87 @@ def _record_predicates() -> frozenset[str]:
                       _DCT + "created", terms.confidence, terms.criticality, terms.review_status}) | _CURATION
 
 
-def _check_statement_only(quads: Sequence[ox.Quad], targets: Mapping[ox.NamedNode, _Target],
+def _agent_acceptable(index: _ReviewIndex, node: ox.NamedNode, statement: ox.Triple | None) -> bool:
+    """Whether an ``agentAccepted`` status on ``node`` is one the D6 rule allows.
+
+    Only high-confidence, non-critical assertions are agent-accepted, and the
+    criticality is the effective one: a statement whose predicate has a floor
+    (:func:`provenance.criticality_floor`) is critical whatever its mark says,
+    because an agent may raise criticality, never lower it (design review
+    S6a). Missing or conflicting marks fail (an unmarked acceptance is no
+    proof).
+    """
+    if statement is not None and provenance.criticality_floor(statement.predicate) is not None:
+        return False
+    confidence = index.ordinal(node, index.terms.confidence, provenance.CONFIDENCE_LEVELS)
+    criticality = index.ordinal(node, index.terms.criticality, provenance.CRITICALITY_LEVELS)
+    return provenance.review_status(confidence, criticality) == "agentAccepted"
+
+
+def _effective_criticality(index: _ReviewIndex, node: ox.NamedNode, statement: ox.Triple | None) -> str:
+    """The recorded criticality, raised to ``critical`` by the predicate's floor."""
+    declared = index.ordinal(node, index.terms.criticality, provenance.CRITICALITY_LEVELS)
+    if statement is not None and provenance.criticality_floor(statement.predicate) is not None:
+        return "critical"
+    return declared
+
+
+def _supports(index: _ReviewIndex, t: _Target, status: str) -> bool:
+    """Whether ``status`` on statement target ``t`` lets its reified triple be asserted."""
+    if status == "humanAccepted":
+        return True
+    return status == "agentAccepted" and _agent_acceptable(index, t.node, t.statement)
+
+
+def _blank_terms(term):
+    """Blank nodes that ``term`` refers to, inside triple terms too."""
+    if isinstance(term, ox.BlankNode):
+        yield term
+    elif isinstance(term, ox.Triple):
+        yield from _blank_terms(term.subject)
+        yield from _blank_terms(term.object)
+
+
+def _drop_orphans(kept: list[ox.Quad], dropped: Sequence[ox.Quad]) -> list[ox.Quad]:
+    """``kept`` minus the blank-node structure that only ``dropped`` quads reached.
+
+    Stripping a pending node target's content (or an unsupported triple)
+    would otherwise leave the blank nodes it pointed to, and their triples,
+    behind as orphans. A blank node any kept quad still refers to stays.
+    """
+    candidates = {b for q in dropped for b in _blank_terms(q.object)}
+    while candidates:
+        referenced = {b for q in kept for b in _blank_terms(q.object)}
+        orphans = candidates - referenced
+        if not orphans:
+            break
+        removed = [q for q in kept if q.subject in orphans]
+        kept = [q for q in kept if q.subject not in orphans]
+        candidates = {b for q in removed for b in _blank_terms(q.object)}
+    return kept
+
+
+def _check_statement_only(quads: Sequence[ox.Quad], index: _ReviewIndex, targets: Mapping[ox.NamedNode, _Target],
                           final: Mapping[ox.NamedNode, str]) -> None:
     """Fail when any pending, rejected or amended-away triple is asserted in any graph of ``quads``.
 
-    ``targets`` are the input's review targets and ``final`` their decided
-    statuses; a decision never creates a target, so this covers the output.
+    ``targets`` are the input's review targets (``index`` its index) and
+    ``final`` their decided statuses; a decision never creates a target, so
+    this covers the output. An undecided ``agentAccepted`` statement that the
+    D6 rule does not allow (:func:`_agent_acceptable`) counts as pending.
     """
     live = {(q.subject, q.predicate, q.object) for q in quads}
     for t in sorted(targets.values(), key=lambda t: t.node.value):
         status = final.get(t.node, t.status)
-        if (t.statement is not None and status not in _SUPPORTING
-                and (t.statement.subject, t.statement.predicate, t.statement.object) in live):
-            raise LedgerError(f"statement-only rule: {t.node.value} is {status} but its triple is "
-                              "asserted; decide every assertion of that triple")
+        if (t.statement is None or _supports(index, t, status)
+                or (t.statement.subject, t.statement.predicate, t.statement.object) not in live):
+            continue
+        if status == "agentAccepted":
+            aspect = provenance.criticality_floor(t.statement.predicate)
+            why = (f"its predicate {t.statement.predicate.value} is always critical ({aspect})" if aspect
+                   else "its marks are not high confidence and non-critical")
+            raise LedgerError(f"criticality floor: {t.node.value} is agentAccepted, but {why}; an agent may "
+                              "raise criticality, never lower it, so a person must decide it "
+                              "(review.record_decision) before its triple is asserted")
+        raise LedgerError(f"statement-only rule: {t.node.value} is {status} but its triple is "
+                          "asserted; decide every assertion of that triple")

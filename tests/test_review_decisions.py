@@ -42,7 +42,7 @@ def graphs():
 
 
 def build(pairs, *, order=None, mapping_set="fixture", numbered=False, criticality="critical",
-          confidence="high", builder=None):
+          confidence="high", builder=None, predicate="skos:closeMatch"):
     """A builder with one pending (or agent-accepted) mapping per (subject, object) pair.
 
     ``numbered`` mints reifier IRIs from a sequence number in ``order``, as a
@@ -57,9 +57,9 @@ def build(pairs, *, order=None, mapping_set="fixture", numbered=False, criticali
     targets = {}
     for n, index in enumerate(order or range(len(pairs)), start=1):
         s, o = (iri.ident("stock", "source-a", pairs[index][0]), iri.ident("stock", "source-b", pairs[index][1]))
-        key = n if numbered else iri.stable_key(s, "skos:closeMatch", o)
+        key = n if numbered else iri.stable_key(s, predicate, o)
         target = iri.xwalk(mapping_set, key)
-        provenance.mark_statement(b, target, s, "skos:closeMatch", o, graph=graph, agent=agent,
+        provenance.mark_statement(b, target, s, predicate, o, graph=graph, agent=agent,
                                   activity=activity, evidence=f"Fixture pairing {pairs[index]}",
                                   confidence=confidence, criticality=criticality)
         targets[pairs[index]] = target
@@ -79,12 +79,14 @@ def statuses(quads):
 
 
 def assert_statement_only(quads):
-    """No awaitingReview, rejected or amended-away triple is asserted in any graph."""
+    """No awaitingReview, rejected or amended-away triple (nor a floor-critical agentAccepted one) is asserted."""
     index = review._ReviewIndex(quads)
     asserted = {(q.subject, q.predicate, q.object) for q in quads}
     for target, status in index.statuses().items():
         statement = index.statement(target)
-        if statement is not None and status not in ("agentAccepted", "humanAccepted"):
+        floor = statement is not None and provenance.criticality_floor(statement.predicate) is not None
+        if statement is not None and (status not in ("agentAccepted", "humanAccepted")
+                                      or (status == "agentAccepted" and floor)):
             assert (statement.subject, statement.predicate, statement.object) not in asserted, (target, status)
 
 
@@ -399,13 +401,15 @@ def test_accepting_one_of_two_proposals_of_the_same_triple_needs_both_decided(tm
 
 
 def test_rejecting_an_agent_accepted_statement_withdraws_its_triple(ledger):
-    b, targets = build([("1", "1")], criticality="non-critical", confidence="high")
-    assert live(b.quads, triple_of(("1", "1")))                        # agentAccepted is asserted
+    # A documentation link has no criticality floor, so agentAccepted is a legitimate status here
+    # (an identity crosswalk labelled non-critical is not: see test_review_floor.py).
+    b, targets = build([("1", "1")], criticality="non-critical", confidence="high", predicate="rdfs:seeAlso")
+    assert live(b.quads, triple_of(("1", "1"), "rdfs:seeAlso"))         # agentAccepted is asserted
     review.record_decision(b, targets[("1", "1")], "rejected", reviewer=REVIEWER, date=DAY, path=ledger)
     _, review_graph = graphs()
     result = review.apply_ledger(b.quads, review.load_decisions(ledger), review_graph=review_graph)
     assert statuses(result.quads) == {targets[("1", "1")]: "rejected"}
-    assert not live(result.quads, triple_of(("1", "1")))
+    assert not live(result.quads, triple_of(("1", "1"), "rdfs:seeAlso"))
     assert validate(list(result.quads)).conforms
 
 

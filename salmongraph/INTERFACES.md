@@ -224,9 +224,12 @@ provenance.CRITICALITY_LEVELS = ("critical", "non-critical")
 provenance.REVIEW_STATUSES = ("agentAccepted", "awaitingReview", "humanAccepted", "humanAmended", "rejected")
 provenance.REVIEWED_STATUSES = {"agentAccepted", "humanAccepted", "humanAmended"}
 provenance.CRITICAL_ASPECTS      # identity-equivalence, membership, measure-counts, unit-scale,
-                                 # year-basis, age-notation, estimate-type, licence
+                                 # year-basis, age-notation, estimate-type, licence,
+                                 # method, statistical-modifier
 provenance.NON_CRITICAL_ASPECTS  # label, description, keyword, documentation-link
+provenance.CRITICAL_PREDICATES   # {predicate IRI: critical aspect}: the criticality floor (6.3)
 provenance.criticality_of(aspect) -> "critical" | "non-critical"
+provenance.criticality_floor(predicate) -> aspect | None
 provenance.review_status(confidence, criticality) -> "agentAccepted" | "awaitingReview"
 provenance.terms(cfg=None) -> ProfileTerms(confidence, criticality, review_status, schemes, values)
 provenance.token_of(concept_iri, cfg=None) -> str | None
@@ -255,7 +258,26 @@ This does not create human decisions or certify the underlying semantics.
 Critical means it can change a number or a join: identity equivalence or
 membership; what a measure counts (sex, the effective adjustment, origin,
 life stage, jacks); unit or scale; year basis; age notation; estimate type;
-licence or access. Use `criticality_of(aspect)` instead of choosing by hand.
+licence or access; and, from design review S6(b), method and statistical
+modifier (the Spec gate already required critical marks for both; ADR-0001 D6
+does not list them yet, see section 10). Use `criticality_of(aspect)` instead
+of choosing by hand.
+
+**Floor (design review S6a).** `CRITICAL_PREDICATES` maps each predicate that
+always makes a statement critical to its aspect: the SKOS mapping predicates,
+`owl:sameAs`/`equivalentClass`/`equivalentProperty`, the pinned membership
+pairs (`gcdfo:conservationUnitOf`/`hasConservationUnit`,
+`smn:populationOf`/`hasPopulation`, `smn:demeOf`/`hasDeme`), `skos:broader`
+and its family, `skos:member`, `prov:hadMember`, the I-ADOPT decomposition
+properties, `qb:concept`, `qb:measureType`, `sosa:observedProperty`,
+`qudt:unit`/`hasUnit`, `qb:dimension`, `smn:broodYear`/`returnYear`,
+`sosa:usedProcedure` and `dcterms:license`/`accessRights`/`rights`. An agent
+may raise criticality, never lower it: a statement with one of these
+predicates is critical whatever its mark says. `mark_statement` still records
+the agent's label as given (so a mislabel stays visible); `review` treats such
+an `agentAccepted` statement as pending (section 9). Age notation and estimate
+type have no RDF predicate in this version (3.2), so only the Spec gate covers
+them, and node targets (`mark_derived`) have no floor.
 
 ### 6.4 Corpus profile terms minted, and why
 
@@ -533,6 +555,16 @@ Queues prioritize critical targets, then explicit downstream dependency count
 and IRI. They leave the suggested decision blank. Conflicting statuses and
 invalid review proof fail rather than supplying an approval.
 
+**Criticality floor (design review S6a).** `agentAccepted` holds only for a
+target whose marks are high confidence and non-critical and, for a statement,
+whose predicate has no floor (`provenance.criticality_floor`, 6.3). Any other
+`agentAccepted` target is pending in effect: the queue lists it with its
+recorded status and its effective criticality (`critical` for a floor
+predicate), `write_review_queue` accepts such a row, the reviewed view leaves
+its triple out (or strips the node), and `apply_ledger` refuses it while its
+triple is asserted, until a person decides it. An `agentAccepted` target
+without marks fails.
+
 **Keys (design review E6).** A decision attaches to an assertion by content:
 `assertion_key` hashes `KEY_SCHEME`, the N-Triples forms of subject, predicate
 and object, and the mapping set. The mapping set of a reifier is its minting
@@ -575,15 +607,19 @@ same ledger is a no-op; a store decided with another ledger, a human status the
 ledger lacks, pre-existing curation marks, unconverted legacy targets, a triple
 whose subject is any IRI under smn, gcdfo or the PSC CV (no sub-tree exempt:
 `smn/data/` and `smn/profile/corpus/` are refused too), and any pending,
-rejected or amended-away triple left asserted all fail. The dataset
+rejected or amended-away triple, or floor-violating `agentAccepted` triple, left
+asserted all fail. A later decision on a key may not be dated before the one it
+supersedes; two date-times compare as instants, a date-only value by its
+calendar text. The dataset
 build does not apply decisions; a release applies its snapshot of the ledger.
 
 **Views.** In a store `apply_ledger` has decided, both keep pending and rejected
 assertions statement-only (`apply_ledger` refuses any left asserted). `reviewed`
 enforces it for any store: it keeps a live triple only when a source states it or
-`agentAccepted`, `humanAccepted` or an amendment supports it, and strips pending
-or rejected node targets to their D6 record; a triple both supported and pending
-fails. `full` is the store as given, so for an undecided agent-built store it
+`humanAccepted`, an amendment or an `agentAccepted` the floor allows supports it,
+and strips pending or rejected node targets to their D6 record, with the
+blank-node structure only the stripped content reached; a triple both supported
+and pending fails. `full` is the store as given, so for an undecided agent-built store it
 shows whatever that store holds, leaks included.
 
 **Legacy.** `convert_legacy_statements` rewrites RDF 1.1 `rdf:Statement` review
@@ -593,7 +629,14 @@ other property, adds `prov:wasDerivedFrom` for `dcterms:source` IRIs and the
 onto the current profile. Ambiguous, blank-node, mixed-encoding, evidence-less or
 asserted pending statements, statement nodes under smn, gcdfo or the PSC CV, and
 other review namespaces fail; unmarked
-`rdf:Statement` source data is untouched.
+`rdf:Statement` source data is untouched. The `rdfs:comment` literal is copied
+as is (language tag included). Every other reader of review marks (queue,
+counts, keys, node content, `record_decision`, `apply_ledger`, the reviewed
+view) refuses a `reviewStatus` predicate outside the current profile, as
+`combine` does: when the base moves to `https://w3id.org/smn-data-graph/`, the
+legacy NuSEDS graph keeps its `salmon-demo-corpus/profile/` marks, and without
+the refusal its candidates would not be targets at all. Convert them with
+`legacy_profile=` first.
 
 A recorded decision is the reviewer's claim; nothing here verifies science,
 reviewer identity or publication readiness.
@@ -668,11 +711,47 @@ Nothing here uploads; Brett runs uploads.
   whose bytes match the cache (GitHub API); offline and with no `.pin.json`
   it is `unknown`.
 - `iri.parse()` is for debugging; it does not round-trip multi-segment keys exactly.
-- Review decisions do not carry across versions. Dataset subject IRIs and
-  membership mapping sets carry the release version, so applying an earlier
-  ledger to a new release reports every earlier decision as `missing` (safe,
-  never silent). Carrying a decision forward needs an explicit, recorded
-  migration tool, which does not exist yet.
+- Whether a decision carries to a new release depends on what its key covers,
+  and that needs Brett's ruling. A decision on a dataset binding (its subject is
+  a versioned column or variable IRI) or a membership (`membership/{source}/{version}/`)
+  does not carry: applying an earlier ledger to a new release reports it
+  `missing`. A crosswalk decision does carry: `iri.xwalk(set, stable_key(s, p, o))`
+  between unversioned `id/` subjects keys on the triple and the mapping set
+  alone, so an earlier acceptance applies to the new release's candidate even
+  when its evidence or confidence changed (reviewer probe P1). Legacy NuSEDS
+  `assertion/{slug}/` candidates behave the same. The E6 key design permits
+  either answer; the other one is a versioned mapping set (`xwalk/{set}/{version}/`).
+  Until the ruling, a release must not rely on `missing` to send crosswalks
+  back for review. No tool migrates a decision forward.
+- Design review S6, by part. (a) The floor is enforced in `review` (section 9).
+  Still open: `provenance.mark_statement` records a lowered label as given
+  (refusing it at marking time is `provenance`'s call; foundation fixtures label
+  `skos:closeMatch` non-critical), and the SHACL gate (`validate`) does not check
+  the floor. (b) `method` and `statistical-modifier` are critical aspects and
+  floor predicates; ADR-0001 D6's list and the `corp:critical` definition text
+  still omit them, which is Brett's to amend. (c) Done: the statement-only rule.
+  (d) `validate` already checks pending SPOs on the original quads rather than
+  through pyshacl; requiring a reifier on every crosswalk or membership edge
+  (design review E2) is also `validate`'s. (e) One confidence scale (`sssom:confidence` 0 to 1,
+  with the high/medium/low band derived from it) is not done; it needs band cut
+  points ruled, then `provenance` and `identity.add_crosswalk`. (f) `serve`
+  defaults to the reviewed view, but no document says which view the PICES demo
+  shows, or that the reviewed view holds little of the agents' semantics until
+  people decide them (architecture.md 11; Brett).
+- An amendment reifier always carries `sssom:mapping_justification
+  semapv:ManualMappingCuration`, a year-basis amendment too, and no review
+  status, so views count it as a person's source assertion. The validator's
+  `SourceAssertion` shape requires exactly one justification on an unmarked
+  reifier; a review status would make it a target that a re-application refuses
+  ("a human status the ledger lacks").
+- `combine.load_dataset_build` requires every queue row to be `awaitingReview`.
+  `review_queue` also lists a floor-violating `agentAccepted` target, so a build
+  holding one fails to load ("review queue disagrees"). The Spec gate keeps the
+  executor from building one; the loader's check should still accept what
+  `review_queue` lists.
+- A release gate must call `verify_decisions_snapshot` against the previous
+  release's snapshot (deleting a ledger row that nothing supersedes still loads
+  cleanly), and validate both the decided store and its reviewed view.
 - Rejecting a required slot of a measure column (its `qb:concept`, unit or year
   basis) gives a decided store the validator refuses, so a release with such a
   rejection cannot pass its gate. Needs a ruling: refuse `rejected` there and ask

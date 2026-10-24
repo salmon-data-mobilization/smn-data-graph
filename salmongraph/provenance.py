@@ -53,17 +53,19 @@ from __future__ import annotations
 import datetime as _dt
 import re
 from dataclasses import dataclass
-from typing import Iterable, Sequence, Union
+from types import MappingProxyType
+from typing import Iterable, Mapping, Sequence, Union
 
 import pyoxigraph as ox
 
 from . import iri as _iri
-from .config import Config
+from .config import GCDFO_NS as _GCDFO_NS, SMN_NS as _SMN_NS, STATIC_NS as _STATIC_NS, Config
 from .graph import GraphBuilder, L
 
 __all__ = [
     "CONFIDENCE_LEVELS", "CRITICALITY_LEVELS", "REVIEW_STATUSES", "REVIEWED_STATUSES",
-    "CRITICAL_ASPECTS", "NON_CRITICAL_ASPECTS", "ProfileTerms", "terms", "criticality_of",
+    "CRITICAL_ASPECTS", "NON_CRITICAL_ASPECTS", "CRITICAL_PREDICATES", "ProfileTerms", "terms",
+    "criticality_of", "criticality_floor",
     "review_status", "token_of", "profile_vocabulary", "mark_derived", "mark_statement",
     "software_agent", "ai_agent", "person_agent", "activity_node",
 ]
@@ -86,9 +88,54 @@ CRITICAL_ASPECTS = frozenset({
     "age-notation",           # Gilbert-Rich vs European
     "estimate-type",
     "licence",                # licence or access terms
+    "method",                 # enumeration or estimate method (design review S6b)
+    "statistical-modifier",   # maximum vs total vs mean (design review S6b)
 })
 #: Examples of non-critical content.
 NON_CRITICAL_ASPECTS = frozenset({"label", "description", "keyword", "documentation-link"})
+
+_S, _O, _D, _P = (_STATIC_NS[k] for k in ("skos", "owl", "dcterms", "prov"))
+_IOP, _QB, _SOSA, _QUDT = (_STATIC_NS[k] for k in ("iop", "qb", "sosa", "qudt"))
+#: The criticality floor (design review S6a): predicate IRI -> the critical
+#: aspect of every statement that uses it, whatever the asserting agent labels
+#: it. An agent may raise criticality, never lower it, so a statement with one
+#: of these predicates is critical even when its mark says ``non-critical``;
+#: ``review.py`` enforces this on queues, application and views. Membership
+#: names both directions of each pinned ``owl:inverseOf`` pair (the identity
+#: module refuses the wrong-domain ones, but a refused link is still critical).
+#: Age notation and estimate type have no RDF predicate in this version
+#: (INTERFACES.md 3.2), so only the Spec gate covers them.
+CRITICAL_PREDICATES: Mapping[str, str] = MappingProxyType({
+    **{_S + p: "identity-equivalence" for p in ("exactMatch", "closeMatch", "broadMatch", "narrowMatch",
+                                                "relatedMatch")},
+    **{_O + p: "identity-equivalence" for p in ("sameAs", "equivalentClass", "equivalentProperty")},
+    **{_GCDFO_NS + p: "membership" for p in ("conservationUnitOf", "hasConservationUnit")},
+    **{_SMN_NS + p: "membership" for p in ("populationOf", "hasPopulation", "demeOf", "hasDeme")},
+    **{_S + p: "membership" for p in ("broader", "narrower", "broaderTransitive", "narrowerTransitive",
+                                      "member")},
+    _P + "hadMember": "membership",           # selection-set entries
+    **{_IOP + p: "measure-counts" for p in ("hasProperty", "hasObjectOfInterest", "hasConstraint",
+                                            "hasMatrix", "hasContextObject")},
+    _IOP + "hasStatisticalModifier": "statistical-modifier",
+    _QB + "concept": "measure-counts", _QB + "measureType": "measure-counts",
+    _SOSA + "observedProperty": "measure-counts",
+    _QUDT + "unit": "unit-scale", _QUDT + "hasUnit": "unit-scale",
+    _QB + "dimension": "year-basis",          # the year component's basis (and any other cube key)
+    _SMN_NS + "broodYear": "year-basis", _SMN_NS + "returnYear": "year-basis",
+    _SOSA + "usedProcedure": "method",
+    **{_D + p: "licence" for p in ("license", "accessRights", "rights")},
+})
+
+
+def criticality_floor(predicate: str | ox.NamedNode) -> str | None:
+    """The critical aspect a statement with ``predicate`` always has, or ``None`` when it has no floor.
+
+    A statement whose predicate has a floor is critical whatever criticality
+    its mark records (design review S6a): such a statement is never
+    ``agentAccepted`` in effect, however it was labelled.
+    """
+    value = predicate.value if isinstance(predicate, ox.NamedNode) else predicate
+    return CRITICAL_PREDICATES.get(value)
 
 _VALUE_LOCAL = {
     "high": "highConfidence", "medium": "mediumConfidence", "low": "lowConfidence",

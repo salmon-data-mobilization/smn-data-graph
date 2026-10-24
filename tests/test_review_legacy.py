@@ -146,6 +146,55 @@ def test_a_legacy_profile_namespace_is_mapped_explicitly_never_silently():
                        if q.subject.value in made.values())
 
 
+def test_under_the_binding_base_unconverted_candidates_are_refused_everywhere_not_hidden(tmp_path):
+    """The legacy graph keeps its original profile IRIs when the base moves (reviewer probe P3).
+
+    Its marks are then in another profile namespace. Every reader of review
+    marks refuses them instead of seeing no targets at all, so nothing builds a
+    reviewed graph, a queue or counts that silently leave the candidates out.
+    """
+    quads, made, _ = candidates()
+    assert nuseds.PROFILE.startswith("https://w3id.org/salmon-demo-corpus/")
+    ledger = tmp_path / "d.csv"
+    with config.override(base="https://w3id.org/smn-data-graph/"):
+        assert not provenance.terms().review_status.startswith(nuseds.PROFILE)
+        calls = {
+            "reviewed view": lambda: review.view_quads(quads, "reviewed"),
+            "view store": lambda: review.view_store(quads, "reviewed"),
+            "apply": lambda: review.apply_ledger(quads, [], review_graph=iri.corpus_graph("review", "x")),
+            "materialise": lambda: review.materialise_views(quads, [], review_graph=iri.corpus_graph("review", "x")),
+            "queue": lambda: review.review_queue(quads),
+            "counts": lambda: review.status_counts(quads),
+            "keys": lambda: review.review_keys(quads),
+            "node content": lambda: review.node_content(quads, made["crosswalk"]),
+            "record": lambda: review.record_decision(quads, made["crosswalk"], "rejected", reviewer="Fixture Reviewer",
+                                                     date="2026-10-24", path=ledger),
+        }
+        for name, call in calls.items():
+            with pytest.raises(review.LedgerError, match="another profile namespace.*legacy_profile"):
+                call()
+        assert not ledger.exists()
+        assert set(review.view_quads(quads, "full")) == set(quads)            # the store as given
+        converted = review.convert_legacy_statements(quads, legacy_profile=nuseds.PROFILE).quads
+        assert {row.target for row in review.review_queue(converted)} == set(made.values())
+        assert review.status_counts(converted) == {"awaitingReview": 3}
+        decided = review.apply_ledger(converted, [], review_graph=iri.corpus_graph("review", "x"))
+        reviewed = review.view_quads(decided.quads, "reviewed")
+        for target in made.values():
+            t = statement(converted, target)
+            assert not any((q.subject, q.predicate, q.object) == (t.subject, t.predicate, t.object) for q in reviewed)
+
+
+def test_conversion_keeps_the_pairing_context_with_its_language_tag():
+    quads, made, _ = candidates()
+    out = review.convert_legacy_statements(quads).quads
+    node = N(made["crosswalk"])
+    comment = next(q.object for q in out if q.subject == node and q.predicate == N("rdfs:comment"))
+    values = [q.object for q in out if q.predicate == N("prov:value")
+              and any(e.subject == node and e.object == q.subject for e in out)]
+    assert comment.language == "en" and values == [comment]                  # same literal, tag kept
+
+
 @pytest.mark.parametrize("fault", ["two-objects", "mixed-encoding", "blank-subject", "asserted", "no-evidence"])
 def test_ambiguous_or_unsafe_legacy_statements_fail_closed(fault):
     quads, made, _ = candidates()
