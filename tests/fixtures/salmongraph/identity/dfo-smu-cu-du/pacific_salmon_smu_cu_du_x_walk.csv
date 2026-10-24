@@ -1,0 +1,6 @@
+"DFO_Area","Species_Name","SMU_Name","SMU_Full_Index","SMU_Life_History_Type","CU_Name","CU_Common_Name","CU_Full_Index","CU_Life_History_Type","CU_Type","DU_Name","DU_Number","DU_Full_Index","DU_Acronym"
+"FRASER AND INTERIOR","Sockeye","TEST SOCKEYE SMU A","SEL-FIA-T1","Lake Type","TEST LAKE A","Test Lake A","SEL-T-01","Lake Type","Current","Test Lake A DU","101","SEL-DU-101","TLA"
+"FRASER AND INTERIOR","Sockeye","TEST SOCKEYE SMU A","SEL-FIA-T1","Lake Type","TEST LAKE B","","SEL-T-02","Lake Type","Current","Test DU 102; Test DU 103","102; 103","SEL-DU-102; SEL-DU-103",""
+"NORTH COAST","Sockeye","TEST SPLIT SMU","SEL/SER-NC-T1","Lake Type; River Type","TEST RIVER C","Test River C ","SER-T-03","River Type","Current","Test DU 103","103","SEL-DU-103",""
+"SOUTH COAST","Chinook","","","","TEST BIN","Test Bin","CK-T-9000","","Bin","","","",""
+"SOUTH COAST","Chinook","TEST CHINOOK SMU","CK-SC-T1","","TEST CHINOOK D","Test Chinook D","CK-T-04","","VREQ[Current]","Test Chinook DU 9","9","CK-DU-09","TCD"
