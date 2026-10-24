@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import socket
+from dataclasses import replace
 
 import pyoxigraph as ox
 import pytest
@@ -104,8 +105,18 @@ def test_assertion_key_is_pinned_content_hash_not_the_reifier_iri():
                 review.assertion_key(o, "skos:closeMatch", s, "https://example.test/xwalk/set/"),
                 review.assertion_key(s, "rdfs:label", '"b"@en', "https://example.test/xwalk/set/"),
                 review.assertion_key(s, "rdfs:label", '"b"', "https://example.test/xwalk/set/"),
-                review.node_key(s)}
+                review.node_key(s, det.sha256_bytes(b""))}
     assert key not in variants and len(variants) == 6
+
+
+def test_node_key_is_pinned_over_the_iri_and_the_content_digest():
+    s, content = "https://example.test/id/a", det.sha256_bytes(b"<https://example.test/id/a> <p> <o> .")
+    payload = "\n".join([review.KEY_SCHEME, "node", s, content])
+    assert review.node_key(s, content) == det.sha256_bytes(payload.encode())
+    assert review.node_key(s, content) != review.node_key(s, det.sha256_bytes(b""))
+    for bad in ("", "abc", content.upper(), content + "0"):
+        with pytest.raises(review.LedgerError, match="digest"):
+            review.node_key(s, bad)
 
 
 def test_mapping_set_is_the_minting_namespace_and_survives_renumbering():
@@ -266,6 +277,9 @@ def test_accepted_rejected_and_amended_assertions_materialise_as_specified(ledge
     assert ox.Quad(accepted, N("dcterms:date"), L(DAY, "xsd:date"), N(review_graph)) in quads
     assert ox.Quad(accepted, N("skos:editorialNote"), L("Totals agree."), N(review_graph)) in quads
     assert ox.Quad(person, N("rdf:type"), N("prov:Person"), N(review_graph)) in quads
+    activity = N(iri.activity("review", review.decision_id(decisions[0])))
+    assert {q.object for q in quads if q.subject == activity and q.predicate == N("rdf:type")} == \
+        {N("prov:Activity")}                     # not an SSSOM mapping, so not a semapv:MappingReview
     for target in targets.values():                                   # criticality/confidence never change
         assert {q.object for q in quads if q.subject == N(target) and q.predicate == N(provenance.terms().criticality)} \
             == {N(provenance.terms().values["critical"])}
@@ -436,7 +450,10 @@ def test_node_targets_are_decided_and_pending_nodes_reduce_to_their_record(ledge
         review.record_decision(b, concept, "humanAmended", reviewer=REVIEWER, date=DAY,
                                amended_object="<https://example.test/x>", path=ledger)
     row = review.record_decision(b, concept, "humanAccepted", reviewer=REVIEWER, date=DAY, path=ledger)
-    assert row.key == review.node_key(concept) and row.subject == row.mapping_set == ""
+    content = review.node_content(b, concept)
+    assert row.node_content == content and row.key == review.node_key(concept, content)
+    assert row.subject == row.mapping_set == ""
+    assert review.load_decisions(ledger) == [row]
     views = review.materialise_views(b.quads, [row], review_graph=graphs()[1])
     assert ox.Quad(N(concept), N("skos:broader"), N("https://example.test/vocabulary/parent"), N(graph)) in views.reviewed
 
@@ -462,10 +479,12 @@ def test_accepting_never_adds_a_statement_about_a_vocabulary_term(ledger):
     review.record_decision(b, target, "humanAccepted", reviewer=REVIEWER, date=DAY, path=ledger)
     with pytest.raises(review.LedgerError, match="vocabulary term"):
         review.apply_ledger(b.quads, review.load_decisions(ledger), review_graph=graphs()[1])
-    with config.override(base=config.SMN_DATA_SUBTREE):                # the D10 sub-tree is corpus, not a term
-        corpus_subject = iri.ident("stock", "source-a", "1")
-        assert corpus_subject.startswith(config.SMN_NS) and not review._vocabulary_term(N(corpus_subject))
-    assert review._vocabulary_term(N(efs)) and review._vocabulary_term(N(config.GCDFO_NS + "X"))
+    # No sub-tree of smn is exempt: the corpus has its own root and mints nothing under smn.
+    for iri_ in (efs, config.GCDFO_NS + "X", config.SMN_NS + "Abundance", config.SMN_DATA_SUBTREE + "stock/x",
+                 config.SMN_PROFILE_CORPUS_SUBTREE + "concept/x", config.PSC_SCHEME_NS + "x"):
+        assert review._vocabulary_term(N(iri_)), iri_
+    assert not review._vocabulary_term(N(iri.ident("stock", "source-a", "1")))
+    assert not review._vocabulary_term(N("https://w3id.org/smn-data-graph/id/stock/a/1"))   # a separate root
 
 
 def test_invented_vocabulary_iri_in_an_amendment_is_refused(ledger, tiny_vocab):
@@ -475,6 +494,141 @@ def test_invented_vocabulary_iri_in_an_amendment_is_refused(ledger, tiny_vocab):
                            amended_object=impossible, path=ledger)
     with pytest.raises(UndeclaredIRIError):
         review.apply_ledger(b.quads, review.load_decisions(ledger), review_graph=graphs()[1], vocab=tiny_vocab)
+
+
+def mark_pending(b, target, s, p, o, graph, *, evidence="fixture", criticality="critical"):
+    provenance.mark_statement(b, target, s, p, o, graph=graph, agent=iri.model_agent("m"),
+                              activity=iri.activity("agent-run", "r"), evidence=evidence, confidence="high",
+                              criticality=criticality)
+
+
+@pytest.mark.parametrize("subject", [config.SMN_DATA_SUBTREE + "stock/x",
+                                     config.SMN_PROFILE_CORPUS_SUBTREE + "concept/x"])
+@pytest.mark.parametrize("decision", ["humanAccepted", "humanAmended"])
+def test_no_decision_asserts_a_triple_about_the_smn_data_or_profile_sub_trees(ledger, tiny_vocab, subject,
+                                                                              decision):
+    """The base is a separate root: the D10 sub-trees get no exemption, under the default layout too."""
+    assert config.current().base == config.DEFAULT_BASE
+    b, graph = GraphBuilder(), graphs()[0]
+    target = iri.xwalk("fixture", "smn-subject")
+    mark_pending(b, target, subject, "skos:closeMatch", "https://example.test/id/b", graph)
+    extra = {"amended_object": "<https://example.test/id/c>"} if decision == "humanAmended" else {}
+    review.record_decision(b, target, decision, reviewer=REVIEWER, date=DAY, path=ledger, **extra)
+    for vocab in (None, tiny_vocab):
+        with pytest.raises(review.LedgerError, match="vocabulary term"):
+            review.apply_ledger(b.quads, review.load_decisions(ledger), review_graph=graphs()[1], vocab=vocab)
+    # A rejection asserts nothing about the IRI, so it is recorded and the statement stays a reifier.
+    rejected = ledger.parent / "rejected.csv"
+    review.record_decision(b, target, "rejected", reviewer=REVIEWER, date=DAY, path=rejected)
+    result = review.apply_ledger(b.quads, review.load_decisions(rejected), review_graph=graphs()[1], vocab=tiny_vocab)
+    assert statuses(result.quads) == {target: "rejected"}
+    assert not [q for q in result.quads if q.subject == N(subject)]
+
+
+def test_a_base_under_smn_still_cannot_make_a_decision_write_there(tmp_path):
+    """config still accepts the D10 base; the review guard refuses every statement it would add."""
+    with config.override(base=config.SMN_DATA_SUBTREE, profile_base=config.SMN_PROFILE_CORPUS_SUBTREE):
+        b, targets = build([("1", "1")])
+        ledger = tmp_path / "decisions.csv"
+        review.record_decision(b, targets[("1", "1")], "humanAccepted", reviewer=REVIEWER, date=DAY, path=ledger)
+        with pytest.raises(review.LedgerError, match="vocabulary term"):
+            review.apply_ledger(b.quads, review.load_decisions(ledger), review_graph=graphs()[1])
+
+
+# ==========================================================================
+# Node targets are keyed by their content (E6)
+# ==========================================================================
+
+PARENT = "https://example.test/vocabulary/parent-reviewed"
+
+
+def proposed_concept(parent=PARENT, *, extra=(), evidence="fixture", graph=None):
+    b, graph = GraphBuilder(), graph or graphs()[0]
+    concept = iri.profile_concept("fixture-scheme", "proposed")
+    b.type(concept, "skos:Concept", graph)
+    b.add(concept, "skos:broader", parent, graph)
+    for p, o in extra:
+        b.add(concept, p, o, graph)
+    provenance.mark_derived(b, concept, agent=iri.model_agent("m"), activity=iri.activity("agent-run", "r"),
+                            evidence=evidence, confidence="medium", criticality="critical", graph=graph)
+    return b, concept
+
+
+def test_a_node_decision_does_not_follow_changed_content_after_a_rebuild(ledger):
+    first, concept = proposed_concept()
+    review.record_decision(first, concept, "humanAccepted", reviewer=REVIEWER, date=DAY, path=ledger)
+    decisions = review.load_decisions(ledger)
+    _, review_graph = graphs()
+    # A rebuild with the same content, other evidence and another graph keeps the key.
+    same, _ = proposed_concept(evidence="other fixture evidence", graph=iri.corpus_graph("crosswalk", "fixture-2"))
+    kept = review.apply_ledger(same.quads, decisions, review_graph=review_graph)
+    assert kept.missing == () and statuses(kept.quads) == {concept: "humanAccepted"}
+    # The same IRI with content nobody reviewed: reported missing, still pending, stripped from the view.
+    for changed in (proposed_concept("https://example.test/vocabulary/parent-NOT-reviewed")[0],
+                    proposed_concept(extra=[("skos:definition", L("A fixture concept.", lang="en"))])[0]):
+        result = review.apply_ledger(changed.quads, decisions, review_graph=review_graph)
+        assert result.missing_targets() == [concept] and result.applied == ()
+        assert statuses(result.quads) == {concept: "awaitingReview"}
+        reviewed = review.view_quads(result.quads, "reviewed")
+        assert not [q for q in reviewed if q.subject == N(concept) and q.predicate == N("skos:broader")]
+        assert review.node_content(changed, concept) != decisions[0].node_content
+    # A hand edit of the recorded digest no longer matches the row's key.
+    ledger.write_text(ledger.read_text().replace(decisions[0].node_content, "0" * 64))
+    with pytest.raises(review.LedgerError, match="does not match"):
+        review.load_decisions(ledger)
+
+
+def test_node_content_ignores_marks_decisions_and_the_statements_they_govern(ledger):
+    """A selection set (a node) whose entries are statements: deciding entries keeps the set's key."""
+    b, graph = GraphBuilder(), graphs()[0]
+    the_set = iri.selection("fixture-set", "v1")
+    b.type(the_set, "prov:Collection", graph)
+    b.label(the_set, "Fixture selection", graph)
+    provenance.mark_derived(b, the_set, agent=iri.model_agent("m"), activity=iri.activity("agent-run", "r"),
+                            evidence="fixture", confidence="medium", criticality="non-critical", graph=graph)
+    units = {n: iri.ident("stock", "source-a", n) for n in ("1", "2", "3")}
+    entries = {}
+    for n in ("1", "2"):
+        entries[n] = f"{the_set}/include/{iri.stable_key(the_set, 'prov:hadMember', units[n])}"
+        mark_pending(b, entries[n], the_set, "prov:hadMember", units[n], graph, evidence=f"entry {n}")
+    before = review.review_keys(b)[the_set]
+    assert before == review.node_key(the_set, review.node_content(b, the_set))
+    review.record_decision(b, the_set, "humanAccepted", reviewer=REVIEWER, date=DAY, note="Set reviewed.", path=ledger)
+    review.record_decision(b, entries["1"], "humanAccepted", reviewer=REVIEWER, date=DAY, path=ledger)
+    review.record_decision(b, entries["2"], "humanAmended", reviewer=REVIEWER, date=DAY,
+                           amended_object=f"<{units['3']}>", path=ledger)
+    decisions = review.load_decisions(ledger)
+    _, review_graph = graphs()
+    once = review.apply_ledger(b.quads, decisions, review_graph=review_graph)
+    member = lambda n: (N(the_set), N("prov:hadMember"), N(units[n]))  # noqa: E731
+    assert live(once.quads, member("1")) and live(once.quads, member("3")) and not live(once.quads, member("2"))
+    assert review.review_keys(once.quads)[the_set] == before and once.missing == ()
+    twice = review.apply_ledger(once.quads, decisions, review_graph=review_graph)
+    assert twice.quads == once.quads and twice.missing == () and len(twice.applied) == 3
+    doubled = list(b.quads) + [ox.Quad(q.subject, q.predicate, q.object, N(iri.corpus_graph("crosswalk", "copy")))
+                               for q in b.quads]
+    assert review.node_content(doubled, the_set) == review.node_content(b, the_set)
+
+
+def test_a_node_whose_content_has_a_blank_node_cannot_be_decided(ledger):
+    b, concept = proposed_concept(extra=[("dcterms:relation", GraphBuilder.bnode("fixture", "anonymous"))])
+    assert review.review_keys(b) == {concept: None} and review.node_content(b, concept) is None
+    with pytest.raises(review.LedgerError, match="stable key"):
+        review.record_decision(b, concept, "humanAccepted", reviewer=REVIEWER, date=DAY, path=ledger)
+    assert not ledger.exists()
+
+
+def test_node_rows_need_their_content_digest_and_statement_rows_refuse_one(ledger, tmp_path):
+    b, concept = proposed_concept()
+    row = review.record_decision(b, concept, "humanAccepted", reviewer=REVIEWER, date=DAY, path=ledger)
+    with pytest.raises(review.LedgerError, match="node_content"):
+        review.decision_id(replace(row, node_content="", key=""))
+    s, targets = build([("1", "1")])
+    statement_row = review.record_decision(s, targets[("1", "1")], "humanAccepted", reviewer=REVIEWER, date=DAY,
+                                           path=tmp_path / "other.csv")
+    assert statement_row.node_content == ""
+    with pytest.raises(review.LedgerError, match="node_content"):
+        review.decision_id(replace(statement_row, node_content=row.node_content))
 
 
 # ==========================================================================

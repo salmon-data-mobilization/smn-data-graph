@@ -273,8 +273,8 @@ schema.org. Every term below is declared by `profile_vocabulary()`.
 Reused instead of minted: evidence (`prov:wasDerivedFrom`, `prov:value`),
 agent (`prov:wasAttributedTo`), activity (`prov:wasGeneratedBy`), dates
 (`dcterms:date`, `dcterms:created`), reviewer and decision time
-(`pav:curatedBy`, `pav:curatedOn`), the SSSOM reviewer (`sssom:reviewer_id`), an
-amended statement (`prov:wasRevisionOf`, `semapv:ManualMappingCuration`),
+(`pav:curatedBy`, `pav:curatedOn`), the SSSOM reviewer (`sssom:reviewer_id`), the
+human review of a mapping (`semapv:MappingReview`), an amended statement (`prov:wasRevisionOf`, `semapv:ManualMappingCuration`),
 validity periods of memberships
 (`schema:validFrom`, `schema:validThrough`), selection-set inclusion
 (`prov:Collection`, `prov:hadMember`). The architecture's placeholders
@@ -509,10 +509,11 @@ marker; confirmed redistribution still requires a real licence IRI.
 
 ```python
 REVIEW_QUEUE_COLUMNS, DECISION_COLUMNS, DECISION_TOKENS, DECISIONS_PATH, VIEWS
-KEY_SCHEME = "salmongraph-assertion-key/1"; AMENDMENT_MAPPING_SET = "review-amendment"
+KEY_SCHEME = "salmongraph-assertion-key/2"; AMENDMENT_MAPPING_SET = "review-amendment"
 LedgerError(ValueError); ReviewItem; Decision; LedgerApplication; MaterialisedViews; LegacyConversion
 review_queue(data, *, graphs=None) -> list[ReviewItem]; write_review_queue(items, path); status_counts(data)
-assertion_key(s, p, o, mapping_set) -> hex; node_key(target) -> hex; mapping_set_of(reifier) -> str
+assertion_key(s, p, o, mapping_set) -> hex; node_key(target, content) -> hex; mapping_set_of(reifier) -> str
+node_content(data, target) -> hex | None
 review_keys(data) -> {target: key | None}
 decision_id(decision) -> 16 hex; load_decisions(path=DECISIONS_PATH) -> list[Decision]
 effective_decisions(decisions) -> {key: Decision}
@@ -538,11 +539,18 @@ and object, and the mapping set. The mapping set of a reifier is its minting
 namespace, the IRI up to and including the last `/` (`xwalk/{set}/`,
 `membership/{source}/{version}/`, legacy `assertion/{slug}/`). Renumbered or
 re-hashed reifiers keep their keys; the same triple in two mapping sets is two
-records. Node targets are keyed by IRI. Statements with blank nodes have no key.
+records. A node target is keyed by its IRI and `node_content`: the SHA-256 of
+the sorted canonical N-Triples of every triple with the node as subject (any
+graph), minus its D6 record and curation marks, the triples a review target or
+amendment reifies (their own decisions govern them) and the canonical year a
+year-basis decision derives. The same IRI with other content is another key,
+so a rebuild cannot carry an acceptance onto unreviewed content (E6).
+Statements, or node content, with blank nodes have no key. Scheme `/2`
+(2026-10-24) added the node content; no row was ever written under `/1`.
 
 **Ledger.** `reviews/decisions.csv` has `DECISION_COLUMNS` = key, target,
 subject, predicate, object, mapping_set (canonical N-Triples; empty for a node
-target), decision (`humanAccepted` | `humanAmended` | `rejected`), reviewer,
+target), node_content (64 hex; only for a node target), decision (`humanAccepted` | `humanAmended` | `rejected`), reviewer,
 reviewer_orcid, date (YYYY-MM-DD, or ISO date-time with zone), amended_object,
 note, review_minutes, supersedes. It is append-only and only canonical bytes
 load. One effective decision per key; a later row must name the `decision_id`
@@ -554,7 +562,8 @@ the graphs holding it (one status per target; criticality and confidence never
 change). In `review_graph`: `pav:curatedBy` (`prov:Person`, ORCID when known),
 `pav:curatedOn` (xsd:dateTime) or `dcterms:date` (xsd:date), `skos:editorialNote`,
 `sssom:reviewer_id` on SSSOM mappings, and `activity/review/{decision_id}`
-(`prov:used` the target). `humanAccepted` asserts the reified triple in the
+(`prov:used` the target; also `a semapv:MappingReview` for an SSSOM mapping,
+SEMAPV's class for a human checking a mapping candidate, design review S11). `humanAccepted` asserts the reified triple in the
 reifier's graphs and, for an accepted year basis, the observations' canonical
 year (the compiler's live rule). `rejected` asserts nothing and withdraws an
 agent-accepted triple. `humanAmended` keeps the original statement-only and
@@ -564,22 +573,26 @@ asserts the amended triple with a reifier at `xwalk/review-amendment/{key}`
 are reported (`missing`), renamed targets too (`retargeted`). Re-applying the
 same ledger is a no-op; a store decided with another ledger, a human status the
 ledger lacks, pre-existing curation marks, unconverted legacy targets, a triple
-about an smn, gcdfo or PSC term, and any pending, rejected or amended-away
-triple left asserted all fail. The dataset
+whose subject is any IRI under smn, gcdfo or the PSC CV (no sub-tree exempt:
+`smn/data/` and `smn/profile/corpus/` are refused too), and any pending,
+rejected or amended-away triple left asserted all fail. The dataset
 build does not apply decisions; a release applies its snapshot of the ledger.
 
-**Views.** Both keep pending and rejected assertions statement-only. `reviewed`
-keeps a live triple only when a source states it or `agentAccepted`,
-`humanAccepted` or an amendment supports it, and strips pending or rejected node
-targets to their D6 record; a triple both supported and pending fails. `full` is
-the store as given.
+**Views.** In a store `apply_ledger` has decided, both keep pending and rejected
+assertions statement-only (`apply_ledger` refuses any left asserted). `reviewed`
+enforces it for any store: it keeps a live triple only when a source states it or
+`agentAccepted`, `humanAccepted` or an amendment supports it, and strips pending
+or rejected node targets to their D6 record; a triple both supported and pending
+fails. `full` is the store as given, so for an undecided agent-built store it
+shows whatever that store holds, leaks included.
 
 **Legacy.** `convert_legacy_statements` rewrites RDF 1.1 `rdf:Statement` review
 targets as RDF 1.2 reifiers (same IRI, the graphs of their status), keeps every
 other property, adds `prov:wasDerivedFrom` for `dcterms:source` IRIs and the
 `rdfs:comment` context as a `prov:Entity` value, and maps `legacy_profile` marks
 onto the current profile. Ambiguous, blank-node, mixed-encoding, evidence-less or
-asserted pending statements and other review namespaces fail; unmarked
+asserted pending statements, statement nodes under smn, gcdfo or the PSC CV, and
+other review namespaces fail; unmarked
 `rdf:Statement` source data is untouched.
 
 A recorded decision is the reviewer's claim; nothing here verifies science,
@@ -655,3 +668,20 @@ Nothing here uploads; Brett runs uploads.
   whose bytes match the cache (GitHub API); offline and with no `.pin.json`
   it is `unknown`.
 - `iri.parse()` is for debugging; it does not round-trip multi-segment keys exactly.
+- Review decisions do not carry across versions. Dataset subject IRIs and
+  membership mapping sets carry the release version, so applying an earlier
+  ledger to a new release reports every earlier decision as `missing` (safe,
+  never silent). Carrying a decision forward needs an explicit, recorded
+  migration tool, which does not exist yet.
+- Rejecting a required slot of a measure column (its `qb:concept`, unit or year
+  basis) gives a decided store the validator refuses, so a release with such a
+  rejection cannot pass its gate. Needs a ruling: refuse `rejected` there and ask
+  for `humanAmended`, or teach the validator to leave the affected observations
+  out of the reviewed view.
+- Rejecting or amending an `agentAccepted` statement withdraws its triple from
+  the reifier's graphs, including a source's identical plain triple in the same
+  graph (the two are the same quad). The compiler does not produce that overlap.
+- `config.excluded_subtrees` still exempts `smn/data/` and `smn/profile/corpus/`
+  from the vocabulary guard, and `Config` still accepts a base under smn (the D10
+  proposal). The binding base is the separate root `https://w3id.org/smn-data-graph/`,
+  so both belong to `config` to remove; `review` no longer consults the exemption.

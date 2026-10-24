@@ -125,6 +125,9 @@ def test_a_converted_candidate_is_decided_by_content_and_keeps_its_pairing(tmp_p
                for q in views.reviewed)
     reviewer = N(iri.person_agent("Fixture Reviewer"))
     assert ox.Quad(N(made["crosswalk"]), N("sssom:reviewer_id"), reviewer, N(review_graph)) in views.full
+    activity = N(iri.activity("review", review.decision_id(row)))
+    assert {q.object for q in views.full if q.subject == activity and q.predicate == N("rdf:type")} == \
+        {N("prov:Activity"), N("semapv:MappingReview")}                 # SEMAPV's human review of a mapping
     assert ox.Quad(N(made["crosswalk"]), N("sssom:mapping_justification"), N(nuseds.SEMAPV_AGENT),
                    N(nuseds.GRAPHS["crosswalk"])) in views.full          # how the mapping was made is kept
 
@@ -163,3 +166,15 @@ def test_ambiguous_or_unsafe_legacy_statements_fail_closed(fault):
                                           (config.STATIC_NS["dcterms"] + "source", config.STATIC_NS["rdfs"] + "comment"))]
     with pytest.raises(review.LedgerError):
         review.convert_legacy_statements(quads)
+
+
+@pytest.mark.parametrize("namespace", [config.SMN_DATA_SUBTREE, config.SMN_PROFILE_CORPUS_SUBTREE,
+                                       config.PSC_CONCEPT_NS, config.GCDFO_NS])
+def test_a_legacy_statement_named_under_a_vocabulary_namespace_is_not_converted(namespace):
+    """Converting writes triples about the statement node, so its IRI may not be smn, gcdfo or PSC."""
+    quads, made, _ = candidates()
+    node, moved = N(made["crosswalk"]), N(namespace + "assertion-fixture")
+    renamed = [ox.Quad(moved if q.subject == node else q.subject, q.predicate, q.object, q.graph_name)
+               for q in quads]
+    with pytest.raises(review.LedgerError, match="smn, gcdfo or PSC"):
+        review.convert_legacy_statements(renamed)

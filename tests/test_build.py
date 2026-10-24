@@ -382,6 +382,7 @@ def test_human_decisions_are_never_silently_ignored(tmp_path, vocab, monkeypatch
     plain = build_dataset(spec, build_date="2026-10-24", vocab=vocab(), raw_dir=raw, out_dir=tmp_path / "plain")
     review.append_decision(review.Decision(target="https://example.test/candidate", decision="humanAccepted",
                                            reviewer="Fixture reviewer", date="2026-10-24",
+                                           node_content="0" * 64,          # a fictional node's digest
                                            note="Fictional test only"), ledger)
     recorded = build_dataset(spec, build_date="2026-10-24", vocab=vocab(), raw_dir=raw, out_dir=tmp_path / "recorded")
     manifest = json.loads((recorded.out_dir / "manifest.json").read_text())

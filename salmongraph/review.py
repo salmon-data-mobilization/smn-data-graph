@@ -19,8 +19,13 @@ last ``/`` (:func:`mapping_set_of`; ``xwalk/{set}/``,
 ``membership/{source}/{version}/``, the legacy ``assertion/{slug}/``). A
 rebuild that renumbers or re-hashes reifiers keeps every key, and the same
 triple proposed in two mapping sets is two review records. A node target
-(marked whole by ``mark_derived``) is keyed by its IRI (:func:`node_key`). A
-statement with a blank node has no stable key and cannot be decided.
+(marked whole by ``mark_derived``) is keyed by its IRI **and its content**
+(:func:`node_key` over :func:`node_content`, which the ledger row records), so
+a rebuild that gives the IRI other content reports the decision missing
+instead of approving content nobody reviewed. Statements about the node that
+have their own review records, its D6 record and curation marks are not part
+of its content. A statement, or a node's content, with a blank node has no
+stable key and cannot be decided.
 
 **Decision ledger.** A person records decisions in ``reviews/decisions.csv``
 (committed; :data:`DECISION_COLUMNS`), keyed by assertion key. The ledger is
@@ -41,7 +46,9 @@ that held it. In the review graph the target gets ``pav:curatedBy`` (a
 when a time was recorded; a date-only decision uses ``dcterms:date`` with
 xsd:date rather than inventing a time), the note as ``skos:editorialNote``,
 ``sssom:reviewer_id`` on SSSOM mappings, and a ``prov:Activity`` at
-``activity/review/{decision_id}`` that ``prov:used`` it. Then, by decision:
+``activity/review/{decision_id}`` that ``prov:used`` it (also typed
+``semapv:MappingReview`` when the target is an SSSOM mapping, one with a
+``sssom:mapping_justification``). Then, by decision:
 
 * ``humanAccepted``: the reified triple is asserted in the reifier's graphs;
 * ``rejected``: nothing is asserted (an agent-accepted triple is withdrawn);
@@ -51,7 +58,10 @@ xsd:date rather than inventing a time), the note as ``skos:editorialNote``,
   ``sssom:mapping_justification semapv:ManualMappingCuration`` (a person made it).
 
 Criticality and confidence are never changed, and no decision asserts a
-triple whose subject is an smn, gcdfo or PSC term. Pending assertions with no
+triple whose subject is an IRI under the smn, gcdfo or PSC namespaces. No
+sub-tree is exempt: the corpus has its own root and mints nothing under
+``https://w3id.org/smn/``, so ``smn/data/`` and ``smn/profile/corpus/`` (the
+D10 proposal) are refused like any smn IRI. Pending assertions with no
 decision stay statement-only. Decisions whose key matches nothing are
 reported in :attr:`LedgerApplication.missing`, never dropped silently.
 Re-applying the same ledger to a decided store changes nothing; a store
@@ -82,8 +92,9 @@ target IRI to decide it by.
 :func:`convert_legacy_statements` rewrites them as RDF 1.2 reifiers (same
 IRI, same graph), keeps every original property, adds ``prov:wasDerivedFrom``
 for each cited source and the context as a ``prov:Entity`` value, and maps a
-legacy profile namespace onto the current one. Applying decisions and building
-views refuse unconverted legacy targets.
+legacy profile namespace onto the current one. A statement node under the smn,
+gcdfo or PSC namespaces is refused, since converting writes triples about it.
+Applying decisions and building views refuse unconverted legacy targets.
 
 No function here establishes scientific correctness, reviewer identity or
 publication readiness; a recorded decision is the reviewer's claim.
@@ -115,7 +126,7 @@ if TYPE_CHECKING:  # pragma: no cover
 __all__ = ["REVIEW_QUEUE_COLUMNS", "DECISION_COLUMNS", "DECISION_TOKENS", "DECISIONS_PATH", "VIEWS",
            "KEY_SCHEME", "AMENDMENT_MAPPING_SET", "LedgerError", "ReviewItem", "Decision",
            "LedgerApplication", "MaterialisedViews", "LegacyConversion", "review_queue",
-           "write_review_queue", "assertion_key", "node_key", "mapping_set_of", "review_keys",
+           "write_review_queue", "assertion_key", "node_key", "node_content", "mapping_set_of", "review_keys",
            "decision_id", "load_decisions", "effective_decisions", "append_decision",
            "record_decision", "ledger_state", "snapshot_decisions", "verify_decisions_snapshot",
            "apply_ledger", "apply_decisions", "view_quads", "view_store", "materialise_views",
@@ -125,8 +136,8 @@ REVIEW_QUEUE_COLUMNS = ("target", "status", "criticality", "confidence", "statem
                         "agent", "activity", "date", "evidence", "suggested_decision",
                         "downstream_joins")
 #: Columns of ``reviews/decisions.csv``, in file order.
-DECISION_COLUMNS = ("key", "target", "subject", "predicate", "object", "mapping_set", "decision",
-                    "reviewer", "reviewer_orcid", "date", "amended_object", "note",
+DECISION_COLUMNS = ("key", "target", "subject", "predicate", "object", "mapping_set", "node_content",
+                    "decision", "reviewer", "reviewer_orcid", "date", "amended_object", "note",
                     "review_minutes", "supersedes")
 #: The decisions a person can record (``provenance.REVIEW_STATUSES`` minus the agent ones).
 DECISION_TOKENS = ("humanAccepted", "humanAmended", "rejected")
@@ -134,7 +145,9 @@ DECISION_TOKENS = ("humanAccepted", "humanAmended", "rejected")
 DECISIONS_PATH = ROOT / "reviews" / "decisions.csv"
 VIEWS = ("reviewed", "full")
 #: Version tag hashed into every assertion key; change it only with a key migration.
-KEY_SCHEME = "salmongraph-assertion-key/1"
+#: ``/2`` (2026-10-24) keys a node target by its content as well as its IRI; no
+#: ledger row was ever written under ``/1``, so there was nothing to migrate.
+KEY_SCHEME = "salmongraph-assertion-key/2"
 #: Mapping-set name of the reifiers that carry human-amended statements.
 AMENDMENT_MAPPING_SET = "review-amendment"
 
@@ -167,8 +180,10 @@ class Decision:
 
     ``subject``, ``predicate``, ``object`` and ``amended_object`` are canonical
     N-Triples terms; all four and ``mapping_set`` are empty for a node target.
-    ``key`` may be left empty when building a row: :func:`append_decision`
-    computes it from the content (and refuses a key that disagrees).
+    ``node_content`` is :func:`node_content` of a node target (the SHA-256 of
+    the content the person reviewed) and empty for a statement. ``key`` may be
+    left empty when building a row: :func:`append_decision` computes it from
+    the content (and refuses a key that disagrees).
     """
 
     target: str
@@ -183,6 +198,7 @@ class Decision:
     predicate: str = ""
     object: str = ""
     mapping_set: str = ""
+    node_content: str = ""
     review_minutes: float | None = None
     supersedes: str | None = None
 
@@ -278,10 +294,36 @@ def assertion_key(subject: object, predicate: object, obj: object, mapping_set: 
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def node_key(target: object) -> str:
-    """Content key of a node target (one ``mark_derived`` marked as a whole): its IRI, hashed."""
-    payload = "\n".join((KEY_SCHEME, "node", _absolute_iri(target, "target")))
+def node_key(target: object, content: str) -> str:
+    """Content key of a node target (one ``mark_derived`` marked as a whole).
+
+    SHA-256 hex of the scheme, the node's IRI and ``content``, the
+    :func:`node_content` digest of what the node says. A rebuild that keeps
+    the IRI but changes the content changes the key, so an earlier decision
+    is reported missing instead of approving content nobody reviewed.
+    """
+    if not isinstance(content, str) or not _HEX64.fullmatch(content):
+        raise LedgerError(f"node content must be a SHA-256 hex digest, got {content!r}")
+    payload = "\n".join((KEY_SCHEME, "node", _absolute_iri(target, "target"), content))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def node_content(data: "ox.Store | Iterable[ox.Quad]", target: object) -> str | None:
+    """SHA-256 hex of a node target's own content in ``data``; ``None`` when it has no stable form.
+
+    The content is every triple with the node as subject, in any graph, as
+    sorted canonical N-Triples lines, leaving out: its D6 record and the
+    curation marks a decision writes (:func:`_record_predicates`); triples
+    that a review target or a review amendment reifies, which their own
+    decisions govern (a selection set's entries, say); and the canonical
+    year (``smn:broodYear`` / ``smn:returnYear``) that a year-basis decision
+    derives. Graph names do not count, so a duplicate copy of a graph keeps
+    the digest. A blank node in the content has no stable label across
+    combined builds, so such a node has no key and cannot be decided.
+    """
+    node = N(_absolute_iri(target, "target"))
+    index = _ReviewIndex(_unique_quads(data))
+    return _node_content(index, node, _governed_statements(index, index.statuses()))
 
 
 def mapping_set_of(target: object) -> str:
@@ -404,8 +446,9 @@ def record_decision(data: "ox.Store | Iterable[ox.Quad]", target: str, decision:
         raise LedgerError(f"{target!r} is not a review target in the supplied data")
     _refuse_legacy([t])
     if t.key is None:
-        raise LedgerError(f"{target!r} reifies a statement with a blank node; it has no stable key")
-    fields = {}
+        what = "reifies a statement with" if t.statement is not None else "has content with"
+        raise LedgerError(f"{target!r} {what} a blank node; it has no stable key")
+    fields = {"node_content": t.content}
     if t.statement is not None:
         fields = {"subject": det.term_key(t.statement.subject), "predicate": det.term_key(t.statement.predicate),
                   "object": det.term_key(t.statement.object), "mapping_set": mapping_set_of(t.node)}
@@ -562,7 +605,7 @@ def apply_ledger(data: "ox.Store | Iterable[ox.Quad]", decisions: Sequence[Decis
     about_terms = sorted({q.subject.value for q in add - present if _vocabulary_term(q.subject)})
     if about_terms:
         raise LedgerError(f"a decision would assert a triple about the vocabulary term {about_terms[0]}; "
-                          "the corpus never adds statements to smn, gcdfo or PSC terms")
+                          "the corpus never adds statements whose subject is an smn, gcdfo or PSC IRI")
     result = det.sorted_quads((present - (remove - add)) | add)
     if vocab is not None:
         bad = vocab.check({term.value for q in add for term in _named(q)})
@@ -703,6 +746,9 @@ def convert_legacy_statements(data: "ox.Store | Iterable[ox.Quad]", *,
             continue
         if not isinstance(subject, ox.NamedNode):
             raise LedgerError("legacy review statements must have stable IRIs")
+        if _vocabulary_term(subject):
+            raise LedgerError(f"{subject.value}: converting would add statements about an smn, gcdfo or PSC "
+                              "IRI; the corpus never writes triples with such a subject")
         values = {part: {q.object for q in own if q.predicate.value == part} for part in sorted(parts)}
         if any(len(v) != 1 for v in values.values()):
             raise LedgerError(f"{subject.value}: incomplete or ambiguous RDF 1.1 statement")
@@ -773,6 +819,7 @@ class _ReviewIndex:
         self.ns = config.current().ns
         self.terms = provenance.terms()
         self.by_sp, self.by_sp_graph, self.incoming = defaultdict(set), defaultdict(set), defaultdict(set)
+        self.predicates, self.reified = defaultdict(set), defaultdict(set)
         self.subjects = set()
         self.derived = self.ns["prov"] + "wasDerivedFrom"
         self.rdf_type = self.ns["rdf"] + "type"
@@ -781,7 +828,10 @@ class _ReviewIndex:
                 raise ValueError("review input must contain RDF quads")
             self.by_sp[quad.subject, quad.predicate.value].add(quad.object)
             self.by_sp_graph[quad.subject, quad.predicate.value].add(quad.graph_name)
+            self.predicates[quad.subject].add(quad.predicate.value)
             self.subjects.add(quad.subject)
+            if quad.predicate.value == RDF_REIFIES and isinstance(quad.object, ox.Triple):
+                self.reified[quad.subject].add(quad.object)
             if quad.predicate.value == self.derived:
                 if not isinstance(quad.object, (ox.NamedNode, ox.BlankNode)):
                     raise ValueError("prov:wasDerivedFrom must refer to an entity, not a literal/triple")
@@ -942,8 +992,9 @@ _ORCID = re.compile(r"\d{4}-\d{4}-\d{4}-\d{3}[\dX]")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _DATETIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})")
 _HEX16 = re.compile(r"[0-9a-f]{16}")
+_HEX64 = re.compile(r"[0-9a-f]{64}")
 _ABSOLUTE = re.compile(r"^(https?://|urn:)[^\s<>\"{}|\\^`]+$")
-_KEY_COLUMNS = ("key", "subject", "predicate", "object", "mapping_set")
+_KEY_COLUMNS = ("key", "subject", "predicate", "object", "mapping_set", "node_content")
 
 
 @dataclass(frozen=True)
@@ -955,6 +1006,7 @@ class _Target:
     status_graphs: frozenset
     reifier_graphs: frozenset
     legacy: bool
+    content: str | None = None      # node_content of a node target; None for a statement
 
 
 def _unique_quads(data) -> list[ox.Quad]:
@@ -968,13 +1020,55 @@ def _unique_quads(data) -> list[ox.Quad]:
     return list(out)
 
 
+def _governed_statements(index: _ReviewIndex, statuses: Mapping[ox.NamedNode, str]) -> set[tuple]:
+    """SPOs whose assertion a decision on their own reifier governs: review targets and amendments.
+
+    A node target's content leaves these out, so accepting (or amending) a
+    statement about the node never changes the node's key.
+    """
+    governed = set()
+    for node in statuses:
+        statement = index.statement(node)
+        if statement is not None:
+            governed.add((statement.subject, statement.predicate, statement.object))
+    amendments = mapping_set_of(iri.xwalk(AMENDMENT_MAPPING_SET, "0"))
+    for reifier, triples in index.reified.items():
+        if isinstance(reifier, ox.NamedNode) and reifier.value.startswith(amendments):
+            governed.update((t.subject, t.predicate, t.object) for t in triples)
+    return governed
+
+
+def _node_content(index: _ReviewIndex, node: ox.NamedNode, governed: set,
+                  skipped: frozenset[str] | None = None) -> str | None:
+    """:func:`node_content` over an index; ``governed`` from :func:`_governed_statements`."""
+    if skipped is None:
+        skipped = _record_predicates() | _YEAR_BASES
+    lines = set()
+    for predicate in index.predicates.get(node, ()):
+        if predicate in skipped:
+            continue
+        p = ox.NamedNode(predicate)
+        for obj in index.objects(node, predicate):
+            if (node, p, obj) in governed:
+                continue
+            if _has_blank(obj):
+                return None
+            lines.add(f"{det.term_key(node)} {det.term_key(p)} {det.term_key(obj)} .")
+    return hashlib.sha256("\n".join(sorted(lines)).encode("utf-8")).hexdigest()
+
+
 def _targets(index: _ReviewIndex) -> dict[ox.NamedNode, _Target]:
     out = {}
-    for node, status in index.statuses().items():
+    statuses = index.statuses()
+    governed = _governed_statements(index, statuses)
+    skipped = _record_predicates() | _YEAR_BASES
+    for node, status in statuses.items():
         statement = index.statement(node)
         legacy = any(index.objects(node, _RDF + part) for part in ("subject", "predicate", "object"))
+        content = None
         if statement is None:
-            key = node_key(node)
+            content = _node_content(index, node, governed, skipped)
+            key = None if content is None else node_key(node, content)
         elif isinstance(statement.subject, ox.NamedNode) and not _has_blank(statement.object):
             key = assertion_key(statement.subject, statement.predicate, statement.object, mapping_set_of(node))
         else:
@@ -982,7 +1076,7 @@ def _targets(index: _ReviewIndex) -> dict[ox.NamedNode, _Target]:
         out[node] = _Target(node, status, statement, key,
                             frozenset(index.graphs(node, index.terms.review_status)),
                             frozenset(index.graphs(node, RDF_REIFIES)) if statement is not None else frozenset(),
-                            legacy)
+                            legacy, content)
     return out
 
 
@@ -1014,12 +1108,16 @@ def _named(q: ox.Quad):
 
 
 def _vocabulary_term(term) -> bool:
-    """An IRI in the smn, gcdfo or PSC namespaces that is not a corpus sub-tree."""
-    if not isinstance(term, ox.NamedNode):
-        return False
-    excluded = config.current().excluded_subtrees
-    return (any(term.value.startswith(ns) for ns in config.VOCAB_NAMESPACES.values())
-            and not any(term.value.startswith(prefix) for prefix in excluded))
+    """Any IRI under the smn, gcdfo or PSC namespaces, with no sub-tree exemption.
+
+    The corpus has its own root and mints nothing under ``https://w3id.org/smn/``,
+    so ``smn/data/`` and ``smn/profile/corpus/`` (the D10 proposal) are smn's
+    space like any other smn IRI. ``config.excluded_subtrees`` is not consulted:
+    it tells the vocabulary guard what is not a declared term, which is no
+    licence to write statements there.
+    """
+    return isinstance(term, ox.NamedNode) and any(term.value.startswith(ns)
+                                                  for ns in config.VOCAB_NAMESPACES.values())
 
 
 def _absolute_iri(value, what: str) -> str:
@@ -1123,12 +1221,17 @@ def _check_decision(d: Decision) -> Decision:
     if statement:
         if not (d.subject and d.predicate and d.object and d.mapping_set):
             raise LedgerError("a statement decision needs subject, predicate, object and mapping_set")
+        if d.node_content:
+            raise LedgerError("node_content is only recorded for node decisions")
         subject, predicate, obj = (_canonical(getattr(d, f), f) for f in ("subject", "predicate", "object"))
         key = assertion_key(subject, predicate, obj, d.mapping_set)
     else:
         if d.mapping_set:
             raise LedgerError("mapping_set is only recorded for statement decisions")
-        key = node_key(target)
+        if not d.node_content:
+            raise LedgerError("a node decision needs node_content, the digest of the content reviewed "
+                              "(review.node_content)")
+        key = node_key(target, d.node_content)
     if d.key and d.key != key:
         raise LedgerError(f"key {d.key} does not match the decision's content ({key})")
     amended = d.amended_object or None
@@ -1228,8 +1331,9 @@ def _decision_effects(index: _ReviewIndex, t: _Target, d: Decision,
     }
     if d.note:
         add.add(Q(node, Nn(_SKOS + "editorialNote"), ox.Literal(d.note), review))
-    if index.objects(node, _SSSOM + "mapping_justification"):
-        add.add(Q(node, Nn(_SSSOM + "reviewer_id"), person, review))
+    if index.objects(node, _SSSOM + "mapping_justification"):           # an SSSOM mapping: SEMAPV's review
+        add |= {Q(node, Nn(_SSSOM + "reviewer_id"), person, review),
+                Q(activity, Nn(_RDF + "type"), Nn(_SEMAPV + "MappingReview"), review)}
     if t.statement is None:
         if d.decision == "humanAmended":
             raise LedgerError(f"{node.value}: humanAmended needs a statement target")
