@@ -86,7 +86,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from .vocab import VocabIndex
 
 __all__ = ["CORPUS_BUILD_DIR", "CORPUS_FILES", "CHECK_ALGORITHM", "EXPLANATIONS",
-           "CombineResult", "CrosswalkProposal", "corpus_build_dir", "load_dataset_build",
+           "CombineResult", "CrosswalkProposal", "corpus_build_dir", "load_dataset_build", "load_build",
            "assertion_key", "combine", "run_cross_source_checks"]
 
 #: ``build/corpus/`` at the repository root.
@@ -201,6 +201,34 @@ def load_dataset_build(store: "ox.Store", build_dir: Path) -> dict:
         raise ValueError("combine: dataset build changed during verification")
     store.extend(staged)
     return manifest
+
+
+def load_build(store: "ox.Store", build_dir: Path, *,
+               legacy_expected_files: "Mapping[str, str] | None" = None) -> dict:
+    """Admit a current build or the explicitly pinned legacy NuSEDS export.
+
+    A present ``manifest.json`` always selects the strict current loader;
+    malformed, unsupported or mutated current artifacts never fall back to
+    legacy admission. Without it only the legacy adapter's known 38 export
+    paths and external reviewed hash pins are recognized. A legacy report
+    retains its distinct schema and numeric-ineligibility flags.
+
+    This dispatch does not broaden :func:`combine`, remint original IRIs,
+    convert review profiles, materialize candidates or certify semantics.
+    Each selected loader checks the combined caller/input union before its
+    single transaction. Unsupported mixed review profiles still fail closed.
+    """
+    if not isinstance(store, ox.Store):
+        raise ValueError("combine: caller must supply a pyoxigraph Store")
+    root = _build_root(build_dir)
+    try:
+        (root / "manifest.json").lstat()
+    except FileNotFoundError:
+        from .legacy_manifest import load_legacy_nuseds_build
+        return load_legacy_nuseds_build(store, root, expected_files=legacy_expected_files)
+    if legacy_expected_files is not None:
+        raise ValueError("combine: legacy hash overrides do not apply to a current-format build")
+    return load_dataset_build(store, root)
 
 
 _FORMAT = "salmongraph-build/1"

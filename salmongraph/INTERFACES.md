@@ -632,6 +632,7 @@ is asserted, an agent proposal never is.
 `executor.AgentRun`), `confidence`, `evidence`, `confidence_score=None`),
 `corpus_build_dir(corpus_version)`,
 `load_dataset_build(store, build_dir) -> manifest`,
+`load_build(store, build_dir, *, legacy_expected_files=None) -> manifest_or_legacy_report`,
 `assertion_key(subject, predicate, obj, mapping_set) -> sha256 hex`,
 `combine(build_dirs, *, corpus_version, build_date, vocab=None, out_dir=None, identity_sources=(), crosswalks=(), previous=None) -> CombineResult`,
 `run_cross_source_checks(store, *, corpus_version, build_date, parquet_dirs, manifests=None, previous=None) -> dict`.
