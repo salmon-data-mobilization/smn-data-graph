@@ -48,18 +48,27 @@ source, no D6 marks and no review status, and the reviewed view keeps them.
 Statements an agent makes carry the D6 marks of ``provenance.mark_statement``.
 
 Rules this module enforces before it changes a builder (each call is all or
-nothing): every subject it writes is a corpus IRI, never an smn, gcdfo or PSC
-IRI; nothing is minted under ``https://w3id.org/smn/`` (the instance base is
-its own root); every smn, gcdfo or PSC IRI it writes is declared at the pin of
-the builder's ``VocabIndex``; and the graphs are the shared corpus graphs.
-Every write then passes one gate (``_commit``) that reads all quads already
-in the builder, whoever wrote them: it never asserts an SPO that a reifier
-states awaiting review (RDF 1.2 ``rdf:reifies`` or a legacy RDF 1.1
-``rdf:Statement``), in either call order; it never records a pending
-statement beside a live copy; SKOS-equivalent forms count (symmetric
-``closeMatch``/``exactMatch``/``relatedMatch``, inverse
-``broadMatch``/``narrowMatch``); and a target is marked once and is never
-both source-stated and agent-marked.
+nothing): nothing is minted under ``https://w3id.org/smn/`` (the instance base
+is its own root), and the graphs are the shared corpus graphs. Every write
+then passes one gate (``_commit``) that reads all quads already in the
+builder, whoever wrote them, and refuses:
+
+* a subject in the smn, gcdfo or PSC namespace, and any smn, gcdfo or PSC IRI
+  it would write (types, predicates, evidence, sources) that the pins of the
+  builder's ``VocabIndex`` do not declare;
+* asserting an SPO that a reifier states awaiting review (RDF 1.2
+  ``rdf:reifies`` or a legacy RDF 1.1 ``rdf:Statement``, with its review mark
+  under any profile base), in either call order, and recording a pending
+  statement beside a live one. Forms one RDFS/OWL step apart count: the
+  symmetric ``closeMatch``/``exactMatch``/``relatedMatch``, inverse pairs
+  (``broadMatch``/``narrowMatch`` and every ``owl:inverseOf`` the pins
+  declare) and ``exactMatch`` as a sub-property of ``closeMatch``. Chains of
+  ``exactMatch`` are not followed; ``validate`` remains the backstop;
+* a legacy statement awaiting review without exactly one subject, predicate
+  and object (it fails closed);
+* a reifier that would reify a second statement, and an identity node that
+  would carry a second label, source or key;
+* marking a target twice, or making one both source-stated and agent-marked.
 
 The first published identity source is the DFO SMU-CU-DU crosswalk
 (``pacific_salmon_smu_cu_du_x_walk.csv`` with ``DataDictionary.schema.yaml``,
@@ -386,14 +395,31 @@ def _justification(builder: GraphBuilder, value: object | None, *, agent: bool) 
 _RDF = _config.STATIC_NS["rdf"]
 _SKOS = _config.STATIC_NS["skos"]
 _REIFIES = ox.NamedNode(RDF_REIFIES)
+_OWL_INVERSE_OF = ox.NamedNode(_config.STATIC_NS["owl"] + "inverseOf")
 #: RDF 1.1 statement parts (Codex's legacy NuSEDS candidates use them).
 _LEGACY_PARTS = tuple(ox.NamedNode(_RDF + part) for part in ("subject", "predicate", "object"))
 _DCT_SOURCE = ox.NamedNode(_config.STATIC_NS["dcterms"] + "source")
-#: SKOS Reference S43-S44: closeMatch, exactMatch and relatedMatch are
-#: symmetric, and broadMatch is the inverse of narrowMatch. A reasoner makes
-#: every such form live when one is, so the gate compares all of them.
+#: What "minted once" compares: one label, one source and one key per identity node.
+_MINT_PREDICATES = (ox.NamedNode(_config.STATIC_NS["rdfs"] + "label"), _DCT_SOURCE,
+                    ox.NamedNode(_config.STATIC_NS["dcterms"] + "identifier"))
+#: SKOS Reference S44: closeMatch, exactMatch and relatedMatch are symmetric.
 _SYMMETRIC = frozenset(_SKOS + name for name in ("closeMatch", "exactMatch", "relatedMatch"))
-_INVERSE = {_SKOS + "broadMatch": _SKOS + "narrowMatch", _SKOS + "narrowMatch": _SKOS + "broadMatch"}
+#: SKOS Reference S43: narrowMatch is owl:inverseOf broadMatch. The pins'
+#: own owl:inverseOf pairs are added per vocabulary (:func:`_inverses`).
+_SKOS_INVERSES = {_SKOS + "broadMatch": frozenset({_SKOS + "narrowMatch"}),
+                  _SKOS + "narrowMatch": frozenset({_SKOS + "broadMatch"})}
+#: SKOS Reference S42: exactMatch is an rdfs:subPropertyOf closeMatch.
+_SUPER = {_SKOS + "exactMatch": _SKOS + "closeMatch"}
+_SUB = {sup: sub for sub, sup in _SUPER.items()}
+#: Review marks are read under any profile base, not only the current one,
+#: so a legacy build marked under an earlier base (for example
+#: ``https://w3id.org/salmon-demo-corpus/profile/``) still counts: the gate
+#: fails closed on marks it did not write.
+_STATUS_LOCAL, _AWAITING_LOCAL = "reviewStatus", "awaitingReview"
+
+
+def _local(term: ox.Term) -> str | None:
+    return re.split(r"[/#]", term.value)[-1] if isinstance(term, ox.NamedNode) else None
 
 
 @dataclass
@@ -402,17 +428,41 @@ class _Index:
 
     review_status: ox.NamedNode
     awaiting: ox.NamedNode
+    cfg: object
     seen: int = 0
     live: set = field(default_factory=set)       # (s, p, o) asserted in some graph
     reifies: dict = field(default_factory=dict)  # reifier -> {Triple} (RDF 1.2 rdf:reifies)
     legacy: dict = field(default_factory=dict)   # reifier -> {rdf:subject|predicate|object -> {term}}
-    status: dict = field(default_factory=dict)   # target -> {corp:reviewStatus value}
+    status: dict = field(default_factory=dict)   # target -> {review status value, any profile base}
     sourced: set = field(default_factory=set)    # targets with dcterms:source (source-stated)
-    pending: dict = field(default_factory=dict)  # (s, p, o) -> {reifier with corp:awaitingReview}
+    pending: dict = field(default_factory=dict)  # (s, p, o) -> {reifier awaiting review}
+    malformed: set = field(default_factory=set)  # legacy reifiers awaiting review without one s, p and o
+    minted: dict = field(default_factory=dict)   # node -> {label|source|identifier -> {term}} in a shared identity graph
+    identity_graphs: dict = field(default_factory=dict)  # graph term -> is a shared identity graph
+
+    def is_status(self, p: ox.NamedNode) -> bool:
+        return p == self.review_status or (p.value.endswith(_STATUS_LOCAL) and _local(p) == _STATUS_LOCAL)
+
+    def is_awaiting(self, value: ox.Term) -> bool:
+        return value == self.awaiting or (isinstance(value, ox.NamedNode) and value.value.endswith(_AWAITING_LOCAL)
+                                          and _local(value) == _AWAITING_LOCAL)
+
+    def in_identity_graph(self, graph: ox.Term) -> bool:
+        known = self.identity_graphs.get(graph)
+        if known is None:
+            known = self.identity_graphs[graph] = _is_shared_identity_graph(graph, self.cfg)
+        return known
 
 
 #: Per builder, read incrementally: a GraphBuilder only appends, and keeps insertion order.
 _INDEX: "weakref.WeakKeyDictionary[GraphBuilder, _Index]" = weakref.WeakKeyDictionary()
+
+
+def _is_shared_identity_graph(graph: object, cfg) -> bool:
+    if not isinstance(graph, ox.NamedNode):
+        return False
+    parsed = _iri.parse(graph.value, cfg=cfg)
+    return parsed is not None and parsed.kind == "corpus_graph" and parsed.parts.get("name") == "identity"
 
 
 def _statements(idx: _Index, reifier: ox.NamedNode) -> list[tuple]:
@@ -429,7 +479,8 @@ def _index(builder: GraphBuilder) -> _Index:
     quads = builder.quads
     if idx is None or len(quads) < idx.seen:
         t = provenance.terms(builder.cfg)
-        idx = _INDEX[builder] = _Index(ox.NamedNode(t.review_status), ox.NamedNode(t.values["awaitingReview"]))
+        idx = _INDEX[builder] = _Index(ox.NamedNode(t.review_status), ox.NamedNode(t.values["awaitingReview"]),
+                                       builder.cfg)
     touched = set()
     for q in quads[idx.seen:]:
         s, p, o = q.subject, q.predicate, q.object
@@ -438,68 +489,189 @@ def _index(builder: GraphBuilder) -> _Index:
             if isinstance(o, ox.Triple):
                 idx.reifies.setdefault(s, set()).add(o)
                 touched.add(s)
-        elif p == idx.review_status:
+        elif idx.is_status(p):
             idx.status.setdefault(s, set()).add(o)
             touched.add(s)
-        elif p == _DCT_SOURCE:
-            idx.sourced.add(s)
         elif p in _LEGACY_PARTS:
             idx.legacy.setdefault(s, {}).setdefault(p, set()).add(o)
             touched.add(s)
+        if p == _DCT_SOURCE:
+            idx.sourced.add(s)
+        if p in _MINT_PREDICATES and isinstance(s, ox.NamedNode) and idx.in_identity_graph(q.graph_name):
+            idx.minted.setdefault(s, {}).setdefault(p, set()).add(o)
     idx.seen = len(quads)
     for r in touched:
-        if idx.awaiting in idx.status.get(r, ()):
+        idx.malformed.discard(r)
+        if any(idx.is_awaiting(v) for v in idx.status.get(r, ())):
             for spo in _statements(idx, r):
                 idx.pending.setdefault(spo, set()).add(r)
+            parts = idx.legacy.get(r)
+            if parts and not all(len(parts.get(part, ())) == 1 for part in _LEGACY_PARTS):
+                idx.malformed.add(r)
     return idx
 
 
-def _forms(s: ox.Term, p: ox.NamedNode, o: ox.Term) -> set[tuple]:
-    """``s p o`` and the forms SKOS makes equivalent to it (symmetric and inverse mapping predicates)."""
-    forms = {(s, p, o)}
+#: Per VocabIndex: predicate IRI -> the predicates declared its owl:inverseOf (either direction).
+_PIN_INVERSES: "weakref.WeakKeyDictionary[VocabIndex, dict[str, frozenset[str]]]" = weakref.WeakKeyDictionary()
+
+
+def _inverses(builder: GraphBuilder) -> Mapping[str, frozenset[str]]:
+    """SKOS S43 plus every ``owl:inverseOf`` pair the builder's pins declare (read once per index).
+
+    Measured 2026-10-24 in the pinned gcdfo and smn: ``gcdfo:conservationUnitOf``
+    / ``gcdfo:hasConservationUnit``, ``smn:populationOf`` / ``smn:hasPopulation``
+    and ``smn:demeOf`` / ``smn:hasDeme``. Read from the pins, not listed here.
+    """
+    vocab = builder.vocab
+    if vocab is None:
+        return _SKOS_INVERSES
+    known = _PIN_INVERSES.get(vocab)
+    if known is None:
+        pairs: dict[str, set[str]] = {p: set(q) for p, q in _SKOS_INVERSES.items()}
+        for key in sorted(vocab.pins):
+            for quad in vocab.quads(key):
+                if (quad.predicate == _OWL_INVERSE_OF and isinstance(quad.subject, ox.NamedNode)
+                        and isinstance(quad.object, ox.NamedNode)):
+                    a, b = quad.subject.value, quad.object.value
+                    pairs.setdefault(a, set()).add(b)
+                    pairs.setdefault(b, set()).add(a)
+        known = _PIN_INVERSES[vocab] = {p: frozenset(q) for p, q in pairs.items()}
+    return known
+
+
+def _one_step(spo: tuple, inverses: Mapping[str, frozenset[str]], related: Mapping[str, str]) -> set[tuple]:
+    s, p, o = spo
+    out = {spo}
     if p.value in _SYMMETRIC:
-        forms.add((o, p, s))
-    if p.value in _INVERSE:
-        forms.add((o, ox.NamedNode(_INVERSE[p.value]), s))
-    return forms
+        out.add((o, p, s))
+    for q in inverses.get(p.value, ()):
+        out.add((o, ox.NamedNode(q), s))
+    if p.value in related:
+        r = ox.NamedNode(related[p.value])
+        out.add((s, r, o))
+        if r.value in _SYMMETRIC:
+            out.add((o, r, s))
+    return out
+
+
+def _entails(spo: tuple, inverses: Mapping[str, frozenset[str]]) -> set[tuple]:
+    """``spo`` and what one RDFS/OWL step entails from it: symmetric, inverse and super-property forms."""
+    return _one_step(spo, inverses, _SUPER)
+
+
+def _entailed_by(spo: tuple, inverses: Mapping[str, frozenset[str]]) -> set[tuple]:
+    """The converse of :func:`_entails`: the forms from which one step entails ``spo``."""
+    return _one_step(spo, inverses, _SUB)
 
 
 def _spo_text(spo: tuple) -> str:
     return " ".join(str(term) for term in spo)
 
 
-def _reified_as(builder: GraphBuilder, reifier: ox.NamedNode) -> set:
-    return set(_index(builder).reifies.get(reifier, ()))
+def _iris(quads: Iterable[ox.Quad]) -> set[str]:
+    out: set[str] = set()
+
+    def walk(term: object) -> None:
+        if isinstance(term, ox.NamedNode):
+            out.add(term.value)
+        elif isinstance(term, ox.Triple):
+            walk(term.subject), walk(term.predicate), walk(term.object)
+
+    for q in quads:
+        walk(q.subject), walk(q.predicate), walk(q.object), walk(q.graph_name)
+    return out
+
+
+def _subjects(quads: Iterable[ox.Quad]) -> set[str]:
+    out: set[str] = set()
+
+    def walk(term: object) -> None:
+        if isinstance(term, ox.Triple):
+            if isinstance(term.subject, ox.NamedNode):
+                out.add(term.subject.value)
+            walk(term.subject), walk(term.object)
+
+    for q in quads:
+        if isinstance(q.subject, ox.NamedNode):
+            out.add(q.subject.value)
+        walk(q.object)
+    return out
+
+
+def _record(fields: Mapping[ox.NamedNode, set]) -> tuple[str, str, str]:
+    return tuple(" | ".join(sorted(v.value for v in fields.get(p, ()))) for p in _MINT_PREDICATES)
 
 
 def _commit(builder: GraphBuilder, staged: GraphBuilder, what: str = "this write") -> None:
     """Add ``staged`` to ``builder`` all at once, after the gate (review S4); else change nothing.
 
-    Refuses, reading every quad of both builders (so marks loaded from other
-    builds are seen, whatever ``builder.marked`` says):
+    Reads every quad of both builders (so marks loaded from other builds are
+    seen, whatever ``builder.marked`` says) and refuses:
 
-    1. asserting an SPO (or a SKOS-equivalent form) that a reifier awaiting
-       review states, in either RDF 1.2 or legacy RDF 1.1 form: a pending
-       critical assertion is asserted only when a review decision accepts it;
-    2. a pending statement whose SPO (or a SKOS-equivalent form) is live;
-    3. marking a target twice, or making one target both source-stated
+    1. a subject in the smn, gcdfo or PSC namespace, and any smn, gcdfo or
+       PSC IRI (subject, predicate, object or inside a reified triple) that
+       the builder's pins do not declare;
+    2. a legacy RDF 1.1 statement awaiting review without exactly one
+       ``rdf:subject``, ``rdf:predicate`` and ``rdf:object``: the gate cannot
+       tell what it states, so it fails closed;
+    3. asserting an SPO when a reifier awaiting review (RDF 1.2 or legacy RDF
+       1.1, marked under any profile base) states it or something one
+       RDFS/OWL step from it entails: a pending critical assertion is
+       asserted only when a review decision accepts it;
+    4. a pending statement that a live triple entails in one step;
+    5. a reifier that would reify a second, different statement;
+    6. an identity node minted with a second label, source or key in a
+       shared identity graph (review E10);
+    7. marking a target twice, or making one target both source-stated
        (``dcterms:source``) and agent-marked (``corp:reviewStatus``).
+
+    "One step" is the symmetric SKOS mapping predicates (S44), inverse pairs
+    (SKOS S43 and every ``owl:inverseOf`` at the pins) and
+    ``skos:exactMatch`` ``rdfs:subPropertyOf`` ``skos:closeMatch`` (S42). It
+    does not chain: a pending ``a closeMatch c`` beside live ``a exactMatch
+    b`` and ``b exactMatch c`` is not refused here.
     """
+    vocab_ns = tuple(_config.VOCAB_NAMESPACES.values())
+    bad_subjects = sorted(s for s in _subjects(staged.quads) if s.startswith(vocab_ns))
+    if bad_subjects:
+        raise ValueError(f"{what}: refusing triples whose subject is an smn, gcdfo or PSC IRI: "
+                         f"{', '.join(bad_subjects)}")
+    _vocab_check(staged, _iris(staged.quads))
     have, new = _index(builder), _index(staged)
+    malformed = sorted(r.value for r in have.malformed | new.malformed)
+    if malformed:
+        raise ValueError(f"{what}: {malformed[0]} awaits review but does not state one rdf:subject, "
+                         "rdf:predicate and rdf:object; refusing to write beside a candidate the gate "
+                         "cannot read")
+    inverses = _inverses(builder)
     if have.pending:
-        clashes = sorted({(_spo_text(spo), r.value) for spo in new.live for form in _forms(*spo)
+        clashes = sorted({(_spo_text(spo), r.value) for spo in new.live for form in _entails(spo, inverses)
                           for r in have.pending.get(form, ())})
         if clashes:
             spo, _ = clashes[0]
             raise ValueError(f"{what}: refusing to assert {spo}: {', '.join(r for s, r in clashes if s == spo)} "
-                             f"states it awaiting review ({len(clashes)} such clash(es) in all), and a pending "
-                             "critical assertion is asserted only when a review decision accepts it; record "
-                             "the decision first, or build without the proposal")
+                             f"states it (or a form it entails) awaiting review ({len(clashes)} such clash(es) "
+                             "in all), and a pending critical assertion is asserted only when a review "
+                             "decision accepts it; record the decision first, or build without the proposal")
     live = sorted(_spo_text(spo) for spo in new.pending
-                  if any(form in have.live or form in new.live for form in _forms(*spo)))
+                  if any(form in have.live or form in new.live for form in _entailed_by(spo, inverses)))
     if live:
-        raise ValueError(f"{what}: {live[0]} is already asserted in a graph (or a SKOS-equivalent form "
+        raise ValueError(f"{what}: {live[0]} is already asserted in a graph (or a triple entailing it "
                          "is); a pending proposal must not sit beside a live triple")
+    for r in sorted(set(new.reifies) | set(new.legacy), key=str):
+        stated = set(_statements(have, r)) | set(_statements(new, r))
+        if len(stated) > 1:
+            raise ValueError(f"{what}: {r.value} already reifies {sorted(_spo_text(x) for x in stated)}; a "
+                             "reifier states one statement (one membership per member key and version)")
+    for node in sorted(new.minted, key=str):
+        parsed = _iri.parse(node.value, cfg=builder.cfg)
+        if parsed is None or parsed.kind != "id":
+            continue
+        old, add = have.minted.get(node, {}), new.minted[node]
+        if any(len(old.get(p, set()) | add.get(p, set())) > 1 for p in _MINT_PREDICATES):
+            raise ValueError(f"{node.value} is already minted with (label, source, key) {_record(old)!r}; "
+                             f"refusing {_record(add)!r}: an identity node is minted once, by its "
+                             "authority's source")
     marked = {N(t) for t in staged.marked} | set(new.status)
     for target in sorted(marked, key=str):
         if target.value in builder.marked or target in have.status:
@@ -537,42 +709,6 @@ def _source_statement(staged: GraphBuilder, reifier: str, s: str, p: str, o: str
 # Layer 1: authority nodes
 # --------------------------------------------------------------------------
 
-#: Per builder: node IRI -> (label, source, identifier) already minted here.
-_MINTED: "weakref.WeakKeyDictionary[GraphBuilder, dict[str, tuple[str, str, str]]]" = weakref.WeakKeyDictionary()
-
-
-def _is_shared_identity_graph(graph: object, cfg) -> bool:
-    if not isinstance(graph, ox.NamedNode):
-        return False
-    parsed = _iri.parse(graph.value, cfg=cfg)
-    return parsed is not None and parsed.kind == "corpus_graph" and parsed.parts.get("name") == "identity"
-
-
-def _minted_nodes(builder: GraphBuilder) -> dict[str, tuple[str, str, str]]:
-    known = _MINTED.get(builder)
-    if known is None:
-        # First use on this builder: read the nodes already minted in a shared
-        # identity graph, once. (Labels elsewhere are restatements, which
-        # identity_restatements reports; they do not mint a node.)
-        labels, sources, ids = {}, {}, {}
-        rdfs_label, dct_source, dct_id = (_expand(builder, c) for c in
-                                          ("rdfs:label", "dcterms:source", "dcterms:identifier"))
-        for q in builder.quads:
-            if not isinstance(q.subject, ox.NamedNode) or not _is_shared_identity_graph(q.graph_name, builder.cfg):
-                continue
-            target = {rdfs_label: labels, dct_source: sources, dct_id: ids}.get(q.predicate.value)
-            if target is not None:
-                target.setdefault(q.subject.value, set()).add(q.object.value)
-        known = {}
-        for node in labels:
-            parsed = _iri.parse(node, cfg=builder.cfg)
-            if parsed is not None and parsed.kind == "id":
-                known[node] = (" | ".join(sorted(labels[node])), " | ".join(sorted(sources.get(node, ()))),
-                               " | ".join(sorted(ids.get(node, ()))))
-        _MINTED[builder] = known
-    return known
-
-
 def authority_node(builder: GraphBuilder, kind: str, authority: str, local_id: object, *,
                    graph: str, label: str, source: str, types: Sequence[str] = (),
                    species: str | None = None, region: str | None = None,
@@ -598,9 +734,10 @@ def authority_node(builder: GraphBuilder, kind: str, authority: str, local_id: o
     with the same label, source and key is a no-op; a different label,
     source or key for the same node raises, because two sources never share
     a node (ADR-0001 D5): each authority's source mints its own. The check
-    reads the builder's shared identity graphs on first use and then
-    remembers this function's own writes; nodes added later by other means
-    are not seen, so run :func:`identity_restatements` on the result. Links
+    is the gate's (``_commit``): it reads every quad in the builder's shared
+    identity graphs, including quads added after an earlier call by other
+    means (``builder.extend`` of another build), and refuses a node that
+    would carry a second label, source or key. Links
     (membership, crosswalk, ``skos:broader``, ``gcdfo:hasConservationUnit``)
     are refused as attributes; use :func:`add_membership` or
     :func:`add_crosswalk`.
@@ -641,14 +778,6 @@ def authority_node(builder: GraphBuilder, kind: str, authority: str, local_id: o
         if text == "":
             raise ValueError(f"{node}: attribute {p} has no value; skip blank cells")
         attrs.append((p, text))
-    _vocab_check(builder, type_iris)
-
-    known = _minted_nodes(builder)
-    record = (label, src, key)
-    if node in known and known[node] != record:
-        raise ValueError(f"{node} is already minted with (label, source, key) {known[node]!r}; "
-                         f"refusing {record!r}: an identity node is minted once, by its authority's source")
-
     staged = GraphBuilder(builder.vocab, cfg=cfg)
     staged.type(node, "prov:Entity", g)
     for t in type_iris:
@@ -665,7 +794,6 @@ def authority_node(builder: GraphBuilder, kind: str, authority: str, local_id: o
     for p, text in sorted(attrs):
         staged.add(node, p, L(text), g)
     _commit(builder, staged, "authority node")
-    known[node] = record
     return node
 
 
@@ -687,7 +815,11 @@ def identity_restatements(data: "ox.Store | Iterable[ox.Quad]", *, identity_grap
       version, under ``cfg``); the copy in the first home graph that holds
       it is not reported, and when no home graph holds it every copy is. A
       membership or crosswalk link stated again in a dataset graph is the
-      usual case: over the union of graphs it counts twice.
+      usual case: over the union of graphs it counts twice; or
+    * gives the node, inside ``identity_graph`` itself, a second
+      ``rdfs:label``, ``dcterms:source`` or ``dcterms:identifier``: the node
+      was minted twice (two builds' identity graphs merged), and it is
+      reported as ``(node, predicate, identity_graph)``.
 
     Referring to the node as an object, or recording that a dataset column
     mentions it (``prov:wasDerivedFrom``), is not a restatement. An empty
@@ -725,6 +857,11 @@ def identity_restatements(data: "ox.Store | Iterable[ox.Quad]", *, identity_grap
         if len(graphs_) > 1:
             home = next((h for h in homes if h in graphs_), None)
             out.update((s.value, p.value, name(x)) for x in graphs_ if x != home)
+    minted: dict[tuple, set] = {}
+    for q in quads:
+        if q.graph_name == g and q.subject in nodes and q.predicate in _MINT_PREDICATES:
+            minted.setdefault((q.subject, q.predicate), set()).add(q.object)
+    out.update((s.value, p.value, g.value) for (s, p), values in minted.items() if len(values) > 1)
     return sorted(out)
 
 
@@ -794,11 +931,6 @@ def add_membership(builder: GraphBuilder, row: MembershipRow, *, graph: str,
     src = _absolute(row.source_iri, "source_iri")
     if assert_triple is not None and not isinstance(assert_triple, bool):
         raise ValueError("assert_triple must be None, True or False")
-    existing = _reified_as(builder, N(reifier))
-    triple = ox.Triple(N(row.member), N(p), N(row.group))
-    if existing and existing != {triple}:
-        raise ValueError(f"{reifier} already reifies {existing}; one membership per member key and version")
-    _vocab_check(builder, [p])
     staged = GraphBuilder(builder.vocab, cfg=cfg)
     if agent is None:
         if any(v is not None for v in (activity, confidence, date)):
@@ -866,10 +998,12 @@ def add_crosswalk(builder: GraphBuilder, subject: str, predicate: str, obj: str,
       any graph, only the reifier. The justification must be
       :data:`AGENT_JUSTIFICATION`. Refused when the link is live.
 
-    Both checks compare the SKOS-equivalent forms too: ``closeMatch``,
-    ``exactMatch`` and ``relatedMatch`` are symmetric, and ``broadMatch`` is
-    the inverse of ``narrowMatch``, so ``o closeMatch s`` counts as ``s
-    closeMatch o``.
+    Both checks compare forms one RDFS/OWL step apart (see ``_commit``):
+    ``closeMatch``, ``exactMatch`` and ``relatedMatch`` are symmetric,
+    ``broadMatch`` is the inverse of ``narrowMatch``, and ``exactMatch`` is a
+    sub-property of ``closeMatch``, so ``o closeMatch s`` counts as ``s
+    closeMatch o`` and a live ``s exactMatch o`` makes ``s closeMatch o``
+    live.
     """
     cfg = builder.cfg
     g = _shared_graph(graph, cfg, ("crosswalk",), "a crosswalk")
@@ -917,12 +1051,8 @@ def add_crosswalk(builder: GraphBuilder, subject: str, predicate: str, obj: str,
                                   criticality=provenance.criticality_of("identity-equivalence"),
                                   assert_triple=False, date=date)
         staged.add(reifier, "sssom:mapping_justification", j, g)
-    existing = _reified_as(builder, N(reifier))
-    if existing and existing != {ox.Triple(N(s_iri), N(p), N(o_iri))}:
-        raise ValueError(f"{reifier} already reifies a different statement")
     if confidence_score is not None:
         staged.add(reifier, "sssom:confidence", L(float(confidence_score)), g)
-    _vocab_check(builder, [p])
     _commit(builder, staged, "crosswalk")
     return reifier
 
@@ -1220,6 +1350,10 @@ def load_dfo_smu_cu_du(path: Path, *, source_version: str, source_iri: str | Non
                                    schema_path=schema_path).memberships)
 
 
+#: Per builder: DFO crosswalk source_version -> sha256 of the parse ingested into it.
+_INGESTED: "weakref.WeakKeyDictionary[GraphBuilder, dict[str, str]]" = weakref.WeakKeyDictionary()
+
+
 def ingest_dfo_smu_cu_du(builder: GraphBuilder, data: DfoSmuCuDu, *, corpus_version: str) -> dict:
     """Write a parsed DFO crosswalk into the shared identity, membership and crosswalk graphs.
 
@@ -1230,15 +1364,27 @@ def ingest_dfo_smu_cu_du(builder: GraphBuilder, data: DfoSmuCuDu, *, corpus_vers
     the same parse twice changes nothing. Returns counts and the source pin
     (``source_iri``, ``source_version``, ``sha256``) for the caller's
     provenance graph.
+
+    One version is one content: a second ingest into the same builder of a
+    parse with the same ``source_version`` and a different ``sha256`` is
+    refused. That check remembers this function's own ingests on this
+    builder only; across builds the gate still refuses a changed roll-up (a
+    membership reifier that would reify a second statement) or a changed
+    name or key (a node minted twice), but not a changed attribute or an
+    added row, so the caller's provenance graph keeps the ``sha256``.
     """
     cfg = builder.cfg
     ig = _iri.corpus_graph("identity", corpus_version, cfg=cfg)
     mg = _iri.corpus_graph("membership", corpus_version, cfg=cfg)
     xg = _iri.corpus_graph("crosswalk", corpus_version, cfg=cfg)
+    ingested = _INGESTED.get(builder, {})
+    if ingested.get(data.source_version, data.sha256) != data.sha256:
+        raise ValueError(f"DFO SMU-CU-DU {data.source_version} was already ingested here with sha256 "
+                         f"{ingested[data.source_version]}; this parse has {data.sha256}: one source_version "
+                         "names one file content")
     vocab_iris = {t for s in data.nodes for t in s.types} | {_expand(builder, "gcdfo:conservationUnitOf")}
-    _vocab_check(builder, vocab_iris)       # fail before writing anything
+    _vocab_check(builder, vocab_iris)       # fail before building anything
     staged = GraphBuilder(builder.vocab, cfg=cfg)
-    _MINTED[staged] = dict(_minted_nodes(builder))
     for column, name, description in data.columns:
         _minted(column, cfg, "source column")
         staged.type(column, "rdf:Property", ig)
@@ -1261,7 +1407,7 @@ def ingest_dfo_smu_cu_du(builder: GraphBuilder, data: DfoSmuCuDu, *, corpus_vers
                       graph=xg, justification=link.justification, evidence=link.evidence,
                       published_source=link.published_source, source_version=link.source_version)
     _commit(builder, staged, "DFO SMU-CU-DU ingest")
-    _MINTED[builder] = _MINTED[staged]
+    _INGESTED.setdefault(builder, {})[data.source_version] = data.sha256
     return {"source_iri": data.source_iri, "source_version": data.source_version, "sha256": data.sha256,
             "graphs": {"identity": ig, "membership": mg, "crosswalk": xg}, "counts": dict(data.counts),
             "quads": len(staged)}

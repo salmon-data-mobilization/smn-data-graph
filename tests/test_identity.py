@@ -174,6 +174,40 @@ def test_a_node_is_minted_once_by_its_source(b):
         identity.authority_node(other, "cu", "dfo", "SEL-T-01", **node_args(label="Renamed"))
 
 
+def test_minted_once_sees_nodes_that_arrive_after_the_first_write(b):
+    """The check reads the builder's quads each time, not a cache from its first use (review E10)."""
+    g = graphs()["identity"]
+    identity.authority_node(b, "cu", "dfo", "SEL-T-01", **node_args())
+    other = GraphBuilder(b.vocab, cfg=b.cfg)                        # another build's identity graph
+    identity.authority_node(other, "cu", "dfo", "SEL-T-09", **node_args(label="OLD NAME"))
+    b.extend(other.quads)                                           # loaded after b's first write
+    before = b.nquads()
+    with pytest.raises(ValueError, match="minted once"):
+        identity.authority_node(b, "cu", "dfo", "SEL-T-09", **node_args(label="NEW NAME"))
+    assert b.nquads() == before
+    identity.authority_node(b, "cu", "dfo", "SEL-T-09", **node_args(label="OLD NAME"))   # same record: no-op
+    assert b.nquads() == before
+    # Two builds that minted one node differently, merged without the gate: the restatement check reports it.
+    third = GraphBuilder(b.vocab, cfg=b.cfg)
+    identity.authority_node(third, "cu", "dfo", "SEL-T-09", **node_args(label="NEW NAME", source=SOURCE + "/v2"))
+    merged = b.quads + third.quads
+    assert identity.identity_restatements(merged, identity_graph=g) == [
+        (cu("SEL-T-09"), DCT + "source", g), (cu("SEL-T-09"), RDFS + "label", g)]
+    assert identity.identity_restatements(b.quads, identity_graph=g) == []
+    # ... and the gate refuses any further write about that node on the merged builder.
+    m = GraphBuilder(b.vocab, cfg=b.cfg)
+    m.extend(merged)
+    with pytest.raises(ValueError, match="minted once"):
+        identity.authority_node(m, "cu", "dfo", "SEL-T-09", **node_args(label="OLD NAME"))
+    # ... and refuses to commit such a merge into a builder through the gate.
+    staged = GraphBuilder(b.vocab, cfg=b.cfg)
+    staged.extend(other.quads + third.quads)
+    fresh = GraphBuilder(b.vocab, cfg=b.cfg)
+    with pytest.raises(ValueError, match="minted once"):
+        identity._commit(fresh, staged)
+    assert len(fresh) == 0
+
+
 @pytest.mark.parametrize("graph", ["dataset-identity", "membership", "not-a-graph"])
 def test_authority_nodes_live_only_in_the_shared_identity_graph(b, graph):
     g = {"dataset-identity": iri.named_graph("some-dataset", "1", "identity"),
@@ -193,6 +227,34 @@ def test_vocabulary_iris_are_checked_before_writing(b, cfg):
     assert len(bare) == 0
     # No guarded IRI, no vocabulary needed.
     identity.authority_node(bare, "stock", "test-agency", "7", **node_args(types=[]))
+
+
+def test_every_vocabulary_iri_a_write_holds_is_checked_at_the_pins(b):
+    """Evidence, sources and published sources are checked when written, not only by assert_vocab later."""
+    never = SMN_NS + "NoSuchTermEver"                                 # a negative control no pin declares
+    g = graphs()["membership"]
+    with pytest.raises(UndeclaredIRIError) as err:
+        identity.add_membership(b, row(evidence=(never,)), graph=g)
+    assert err.value.iris == [never] and len(b) == 0
+    with pytest.raises(UndeclaredIRIError):
+        identity.add_membership(b, row(source_iri=PROBE), graph=g)
+    with pytest.raises(UndeclaredIRIError):
+        identity.add_crosswalk(b, XS(), "skos:closeMatch", XO(), mapping_set="m", graph=graphs()["crosswalk"],
+                               justification="semapv:UnspecifiedMatching", evidence=[never],
+                               published_source=SOURCE)
+    with pytest.raises(UndeclaredIRIError):
+        identity.authority_node(b, "cu", "dfo", "SEL-T-01", **node_args(source=PROBE))
+    assert len(b) == 0
+    # Positive control: a declared term as evidence is written.
+    identity.add_membership(b, row(evidence=(GCDFO_NS + "ConservationUnit",)), graph=g)
+    b.assert_vocab()
+    # And no write may make a vocabulary IRI a subject, whatever stages it.
+    staged = GraphBuilder(b.vocab, cfg=b.cfg)
+    staged.add(GCDFO_NS + "ConservationUnit", "rdfs:label", L("restated"), graphs()["identity"])
+    before = b.nquads()
+    with pytest.raises(ValueError, match="subject is an smn, gcdfo or PSC IRI"):
+        identity._commit(b, staged)
+    assert b.nquads() == before
 
 
 @pytest.mark.parametrize("predicate", ["gcdfo:hasConservationUnit", "skos:broader", "smn:populationOf",
@@ -483,6 +545,81 @@ def test_skos_equivalent_forms_count_as_the_same_link(b):
     assert pending_live(b) == set() and validate.validate(b.quads).conforms
 
 
+def test_exact_match_counts_as_the_close_match_it_entails(b):
+    """skos:exactMatch is an rdfs:subPropertyOf skos:closeMatch (SKOS S42): asserting one asserts the other."""
+    agent, act = run_nodes(b)
+    g = graphs()["crosswalk"]
+    published = dict(graph=g, justification="semapv:UnspecifiedMatching", evidence="published row 4",
+                     published_source=SOURCE)
+    proposed = dict(graph=g, justification="semapv:AgentBasedMatching", evidence="same index", agent=agent,
+                    activity=act, confidence="high")
+    s, o = XS(), XO()
+    identity.add_crosswalk(b, s, "skos:closeMatch", o, mapping_set="agent-psf-dfo", **proposed)
+    before = b.nquads()
+    for subject, obj in ((s, o), (o, s)):                           # either direction of the symmetric pair
+        with pytest.raises(ValueError, match="awaiting review"):
+            identity.add_crosswalk(b, subject, "skos:exactMatch", obj, mapping_set="psf-dfo-cu", **published)
+    assert b.nquads() == before
+    # Published first: a live exactMatch makes a later closeMatch proposal (either direction) live already.
+    b2 = GraphBuilder(b.vocab, cfg=b.cfg)
+    agent, act = run_nodes(b2)
+    proposed.update(agent=agent, activity=act)
+    identity.add_crosswalk(b2, s, "skos:exactMatch", o, mapping_set="psf-dfo-cu", **published)
+    before = b2.nquads()
+    for subject, obj in ((s, o), (o, s)):
+        with pytest.raises(ValueError, match="already asserted"):
+            identity.add_crosswalk(b2, subject, "skos:closeMatch", obj, mapping_set="agent", **proposed)
+    assert b2.nquads() == before
+    # Negative control: the entailment runs one way. A live closeMatch does not assert an exactMatch,
+    # so a legacy exactMatch candidate awaiting review does not block publishing the closeMatch.
+    b3 = GraphBuilder(b.vocab, cfg=b.cfg)
+    _legacy_candidate(b3, s, SKOS + "exactMatch", o, "awaitingReview")
+    identity.add_crosswalk(b3, s, "skos:closeMatch", o, mapping_set="psf-dfo-cu", **published)
+    assert live(b3, s, SKOS + "closeMatch", o) == {g} and live(b3, s, SKOS + "exactMatch", o) == set()
+    assert pending_live(b3) == set()
+    for builder in (b, b2):                    # (b3's fixture candidate carries no D6 evidence to validate)
+        assert pending_live(builder) == set() and validate.validate(builder.quads).conforms
+
+
+@pytest.mark.parametrize("candidate,published", [
+    ((lambda: smu("SEL-FIA-T1"), GCDFO_NS + "hasConservationUnit", lambda: cu("SEL-T-01")),
+     lambda: row()),
+    ((lambda: cu("SEL-T-01"), SMN_NS + "hasPopulation", lambda: iri.ident("population", "dfo", "P-1")),
+     lambda: row(member=iri.ident("population", "dfo", "P-1"), group=cu("SEL-T-01"), predicate="smn:populationOf",
+                 key="P-1")),
+    ((lambda: iri.ident("population", "dfo", "P-1"), SMN_NS + "hasDeme", lambda: iri.ident("deme", "dfo", "D-1")),
+     lambda: row(member=iri.ident("deme", "dfo", "D-1"), group=iri.ident("population", "dfo", "P-1"),
+                 predicate="smn:demeOf", key="D-1")),
+], ids=["conservationUnitOf", "populationOf", "demeOf"])
+def test_pinned_inverse_pairs_count_as_the_same_link(vocab, cfg, candidate, published):
+    """owl:inverseOf at the pins: a membership is the inverse a legacy candidate states awaiting review."""
+    s, p, o = candidate[0](), candidate[1], candidate[2]()
+    b = GraphBuilder(vocab, cfg=cfg)
+    _legacy_candidate(b, s, p, o, "awaitingReview")
+    before = b.nquads()
+    with pytest.raises(ValueError, match="awaiting review"):
+        identity.add_membership(b, published(), graph=graphs()["membership"])
+    assert b.nquads() == before
+    # Negative control: once a person accepts the candidate, the published membership is written.
+    b2 = GraphBuilder(vocab, cfg=cfg)
+    _legacy_candidate(b2, s, p, o, "humanAccepted")
+    identity.add_membership(b2, published(), graph=graphs()["membership"])
+    assert live(b2, published().member, N(published().predicate or "gcdfo:conservationUnitOf").value,
+                published().group) == {graphs()["membership"]}
+
+
+def test_inverse_pairs_are_read_from_the_pins(vocab, cfg, real_vocab):
+    """The gate reads owl:inverseOf from the pins rather than a list (measured 2026-10-24 in the real ones)."""
+    pairs = {(GCDFO_NS + "conservationUnitOf", GCDFO_NS + "hasConservationUnit"),
+             (SMN_NS + "populationOf", SMN_NS + "hasPopulation"), (SMN_NS + "demeOf", SMN_NS + "hasDeme")}
+    for index in (vocab, real_vocab):
+        inverses = identity._inverses(GraphBuilder(index, cfg=cfg))
+        for a, z in pairs:
+            assert z in inverses.get(a, ()) and a in inverses.get(z, ()), (index, a, z)
+        assert SKOS + "narrowMatch" in inverses[SKOS + "broadMatch"]
+    assert identity._inverses(GraphBuilder(cfg=cfg)) == identity._SKOS_INVERSES   # no pins, SKOS only
+
+
 # ==========================================================================
 # Pending critical assertions are never asserted, in either call order (S4)
 # ==========================================================================
@@ -611,6 +748,57 @@ def test_legacy_statement_candidates_are_read_from_the_quads(vocab, cfg, status,
     else:                                        # negative control: a decided candidate does not block
         identity.ingest_dfo_smu_cu_du(b, data, corpus_version=CV)
         assert live(b, s, p, o) == {graphs()["crosswalk"]}
+
+
+def test_review_marks_under_another_profile_base_count(vocab, cfg):
+    """A legacy build marked under an earlier profile base still blocks: the gate fails closed."""
+    old = "https://w3id.org/salmon-demo-corpus/profile/"
+    assert old != cfg.profile_base
+    p = GCDFO_NS + "conservationUnitOf"
+    b = GraphBuilder(vocab, cfg=cfg)
+    st = "https://w3id.org/salmon-demo-corpus/assertion/psf-nuseds-cleaned/x"
+    g = iri.named_graph("psf-nuseds-cleaned", "1", "mappings")
+    for pred, value in [("rdf:type", "rdf:Statement"), ("rdf:subject", cu("SEL-T-01")), ("rdf:predicate", p),
+                        ("rdf:object", smu("SEL-FIA-T1")), (old + "reviewStatus", old + "awaitingReview")]:
+        b.add(st, pred, value, g)
+    before = b.nquads()
+    with pytest.raises(ValueError, match="awaiting review"):
+        identity.add_membership(b, row(), graph=graphs()["membership"])
+    assert b.nquads() == before
+    # Negative control: the same candidate decided under the old base does not block.
+    b2 = GraphBuilder(vocab, cfg=cfg)
+    for q in b.quads:
+        if q.predicate.value != old + "reviewStatus":
+            b2.extend([q])
+    b2.add(st, old + "reviewStatus", old + "humanAccepted", g)
+    identity.add_membership(b2, row(), graph=graphs()["membership"])
+    assert live(b2, cu("SEL-T-01"), p, smu("SEL-FIA-T1")) == {graphs()["membership"]}
+
+
+def test_a_legacy_candidate_the_gate_cannot_read_fails_closed(vocab, cfg):
+    """An awaiting rdf:Statement with two objects (or none) blocks every write until it is fixed."""
+    p = GCDFO_NS + "conservationUnitOf"
+    b = GraphBuilder(vocab, cfg=cfg)
+    st = _legacy_candidate(b, cu("SEL-T-01"), p, smu("SEL-FIA-T1"), "awaitingReview")
+    b.add(st, "rdf:object", smu("OTHER"), iri.named_graph("psf-nuseds-cleaned", "1", "mappings"))
+    before = b.nquads()
+    with pytest.raises(ValueError, match="cannot read"):
+        identity.authority_node(b, "cu", "dfo", "CK-T-04", **node_args(label="TEST CHINOOK D"))
+    assert b.nquads() == before
+    # A candidate whose parts arrive in two loads is read once it is complete.
+    t = provenance.terms(cfg)
+    g = iri.named_graph("psf-nuseds-cleaned", "1", "mappings")
+    b2 = GraphBuilder(vocab, cfg=cfg)
+    st = SDG + "assertion/psf-nuseds-cleaned/y"
+    b2.extend([ox.Quad(N(st), N(t.review_status), N(t.values["awaitingReview"]), N(g)),
+               ox.Quad(N(st), N(STATIC_NS["rdf"] + "subject"), N(cu("SEL-T-01")), N(g))])
+    with pytest.raises(ValueError, match="cannot read"):
+        identity.authority_node(b2, "cu", "dfo", "CK-T-04", **node_args(label="TEST CHINOOK D"))
+    b2.extend([ox.Quad(N(st), N(STATIC_NS["rdf"] + "predicate"), N(p), N(g)),
+               ox.Quad(N(st), N(STATIC_NS["rdf"] + "object"), N(smu("SEL-FIA-T1")), N(g))])
+    identity.authority_node(b2, "cu", "dfo", "CK-T-04", **node_args(label="TEST CHINOOK D"))
+    with pytest.raises(ValueError, match="awaiting review"):
+        identity.add_membership(b2, row(), graph=graphs()["membership"])
 
 
 def test_a_target_is_marked_once_and_never_both_stated_and_proposed(b):
@@ -839,6 +1027,37 @@ def test_ingest_dfo_is_all_or_nothing(cfg, tmp_path):
         identity.ingest_dfo_smu_cu_du(builder, data, corpus_version=CV)
     assert err.value.iris == [GCDFO_NS + "StockManagementUnit"]
     assert builder.nquads() == before
+
+
+def test_one_source_version_is_one_content(vocab, cfg, tmp_path):
+    """Altered content under the same source_version is refused, in one builder and across builds."""
+    b, _, _ = _ingest(vocab, cfg)
+    d = tmp_path / "dfo"
+    shutil.copytree(DFO_DIR, d)
+    path = d / identity.DFO_SMU_CU_DU_FILE
+    text = path.read_text(encoding="utf-8")
+    # CU SER-T-03 moves from SMU SEL/SER-NC-T1 to SEL-FIA-T1; the version string stays the same.
+    old = '"NORTH COAST","Sockeye","TEST SPLIT SMU","SEL/SER-NC-T1","Lake Type; River Type"'
+    assert old in text
+    path.write_text(text.replace(old, '"NORTH COAST","Sockeye","TEST SOCKEYE SMU A","SEL-FIA-T1","Lake Type"'),
+                    encoding="utf-8")
+    altered = identity.read_dfo_smu_cu_du(path, source_version=COMMIT)
+    before = b.nquads()
+    with pytest.raises(ValueError, match="one source_version names one file content"):
+        identity.ingest_dfo_smu_cu_du(b, altered, corpus_version=CV)
+    assert b.nquads() == before
+    # Across builds (no record of the first ingest): the gate refuses a second statement on one reifier.
+    other = GraphBuilder(vocab, cfg=cfg)
+    other.extend(b.quads)
+    with pytest.raises(ValueError, match="already reifies"):
+        identity.ingest_dfo_smu_cu_du(other, altered, corpus_version=CV)
+    assert other.nquads() == before
+    r = N(iri.membership("dfo-smu-cu", COMMIT, "SER-T-03"))
+    assert len(reified(other, r)) == 1 and validate.validate(other.quads).conforms
+    # Negative control: the same parse again is a no-op.
+    identity.ingest_dfo_smu_cu_du(b, identity.read_dfo_smu_cu_du(DFO_CSV, source_version=COMMIT),
+                                  corpus_version=CV)
+    assert b.nquads() == before
 
 
 def test_restatements_that_change_roll_up_counts_are_reported(vocab, cfg):

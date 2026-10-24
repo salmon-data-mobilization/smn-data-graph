@@ -16,4 +16,6 @@ smn:populationOf a owl:ObjectProperty ;
     rdfs:domain smn:Population ; rdfs:range smn:ReportingOrManagementStratum ;
     owl:inverseOf smn:hasPopulation .
 smn:hasPopulation a owl:ObjectProperty .
-smn:demeOf a owl:ObjectProperty ; rdfs:domain smn:Deme ; rdfs:range smn:Population .
+smn:demeOf a owl:ObjectProperty ; rdfs:domain smn:Deme ; rdfs:range smn:Population ;
+    owl:inverseOf smn:hasDeme .
+smn:hasDeme a owl:ObjectProperty .

@@ -493,15 +493,19 @@ is asserted, an agent proposal never is.
   `dcterms:source`, `obo:RO_0002162` ("in taxon") for an NCBITaxon species,
   `dcterms:spatial` for a `region` node, `skos:altLabel`, and source-column
   attributes as literals. A repeat call with the same label, source and key
-  is a no-op; a different one raises. Dataset graphs refer to the node; they
-  must not restate its type, labels, key, source, taxon, region or
+  is a no-op; a different one raises. The check reads every quad in the
+  builder's shared identity graphs, including quads added later by other
+  means (`builder.extend` of another build). Dataset graphs refer to the
+  node; they must not restate its type, labels, key, source, taxon, region or
   source-column attributes. `identity_restatements` lists every restatement:
-  those descriptions outside the identity graph, and any triple about an
+  those descriptions outside the identity graph, any triple about an
   identity node that another graph repeats (a membership or crosswalk link
-  restated in a dataset graph counts twice over the union). The copy in the
-  identity graph, or else in the shared membership or crosswalk graph of the
-  same corpus version (`link_graphs`), is the original. It detects double
-  counting; combine still has to prevent it (review E1).
+  restated in a dataset graph counts twice over the union), and a node with a
+  second `rdfs:label`, `dcterms:source` or `dcterms:identifier` inside the
+  identity graph itself (two builds that minted it differently, merged). The
+  copy in the identity graph, or else in the shared membership or crosswalk
+  graph of the same corpus version (`link_graphs`), is the original. It
+  detects double counting; combine still has to prevent it (review E1).
 - **Membership (review S2, S5).** Only the `MEMBERSHIP_PREDICATES` (member to
   group), checked against the nodes' kinds and authorities:
   `gcdfo:conservationUnitOf` (DFO CU to DFO SMU), `smn:populationOf`
@@ -527,12 +531,25 @@ is asserted, an agent proposal never is.
   other builds count:
   - a published row, crosswalk, selection set or DFO ingest is refused when
     it would assert an SPO that any reifier states awaiting review (RDF 1.2
-    `rdf:reifies` or a legacy RDF 1.1 `rdf:Statement`); such a statement
+    `rdf:reifies` or a legacy RDF 1.1 `rdf:Statement`, its
+    `reviewStatus`/`awaitingReview` mark read under any profile base, so a
+    build marked under an earlier base still counts); such a statement
     becomes live only through a review decision;
   - a proposal is refused when its SPO is already live;
-  - both compare SKOS-equivalent forms: `closeMatch`, `exactMatch` and
-    `relatedMatch` are symmetric, and `broadMatch` is the inverse of
-    `narrowMatch`;
+  - both compare forms one RDFS/OWL step apart: `closeMatch`, `exactMatch`
+    and `relatedMatch` are symmetric (SKOS S44), `broadMatch` is the inverse
+    of `narrowMatch` (S43), every `owl:inverseOf` pair the pins declare
+    counts (in the pins measured 2026-10-24: `gcdfo:conservationUnitOf` /
+    `hasConservationUnit`, `smn:populationOf` / `hasPopulation`,
+    `smn:demeOf` / `hasDeme`), and a live `exactMatch` makes the
+    `closeMatch` it entails live (S42). Chains of `exactMatch` are not
+    followed;
+  - a legacy statement awaiting review without exactly one `rdf:subject`,
+    `rdf:predicate` and `rdf:object` blocks every write (fails closed);
+  - a reifier never reifies a second statement, and an identity node never
+    gets a second label, source or key;
+  - every smn, gcdfo or PSC IRI the write holds (types, predicates, evidence,
+    sources) is declared at the pins, and none is a subject;
   - a target is marked once and is never both source-stated
     (`dcterms:source`) and agent-marked. An agent membership that would share
     a published row's `membership(source, version, key)` reifier needs its
@@ -563,7 +580,10 @@ is asserted, an agent proposal never is.
   The default `source_iri` is the CSV on GitHub at the commit, and a dated
   version needs an explicit one. `ingest_dfo_smu_cu_du` writes into the three
   shared graphs and returns the source pin (`sha256` of the CSV) for the
-  caller's provenance graph.
+  caller's provenance graph. A second ingest into the same builder of a
+  different `sha256` under the same `source_version` is refused. Across
+  builds the gate still refuses a changed roll-up or name, but not a changed
+  attribute or an added row; the caller's provenance graph keeps the hash.
 
 ### `salmongraph.combine`
 
