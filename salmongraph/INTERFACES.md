@@ -277,7 +277,9 @@ predicates is critical whatever its mark says. `mark_statement` still records
 the agent's label as given (so a mislabel stays visible); `review` treats such
 an `agentAccepted` statement as pending (section 9). Age notation and estimate
 type have no RDF predicate in this version (3.2), so only the Spec gate covers
-them, and node targets (`mark_derived`) have no floor.
+them. A node target (`mark_derived`) is under the floor when its own content
+asserts a floor predicate that no review target of its own governs; `review`
+then refuses it unless a person accepted it (section 9).
 
 ### 6.4 Corpus profile terms minted, and why
 
@@ -563,7 +565,16 @@ recorded status and its effective criticality (`critical` for a floor
 predicate), `write_review_queue` accepts such a row, the reviewed view leaves
 its triple out (or strips the node), and `apply_ledger` refuses it while its
 triple is asserted, until a person decides it. An `agentAccepted` target
-without marks fails.
+without marks fails. A node target is under the floor when its own content
+(every triple with the node as subject, outside its D6 record and curation
+marks, and not reified by a review target or amendment of its own; the
+canonical year counts) holds a floor predicate. Its content is asserted by
+definition, so the queue lists it as `critical`, the reviewed view strips it
+unless a person accepted it, and `apply_ledger` refuses it as pending,
+rejected or `agentAccepted` alike, judged on the decided store (a year-basis
+acceptance that would add a year to a pending node is refused too). The
+producer keeps such a link statement-only by reifying it with
+`mark_statement`, as `identity` does for a selection set's entries.
 
 **Keys (design review E6).** A decision attaches to an assertion by content:
 `assertion_key` hashes `KEY_SCHEME`, the N-Triples forms of subject, predicate
@@ -608,16 +619,19 @@ ledger lacks, pre-existing curation marks, unconverted legacy targets, a triple
 whose subject is any IRI under smn, gcdfo or the PSC CV (no sub-tree exempt:
 `smn/data/` and `smn/profile/corpus/` are refused too), and any pending,
 rejected or amended-away triple, or floor-violating `agentAccepted` triple, left
-asserted all fail. A later decision on a key may not be dated before the one it
+asserted, and a node target not `humanAccepted` whose own content asserts a
+floor predicate, all fail. A later decision on a key may not be dated before the one it
 supersedes; two date-times compare as instants, a date-only value by its
 calendar text. The dataset
 build does not apply decisions; a release applies its snapshot of the ledger.
 
 **Views.** In a store `apply_ledger` has decided, both keep pending and rejected
-assertions statement-only (`apply_ledger` refuses any left asserted). `reviewed`
+statements, and the critical (floor) links of pending, rejected or floor-violating
+node targets, statement-only (`apply_ledger` refuses any left asserted); the other
+content of a pending or rejected node target stays in the full view. `reviewed`
 enforces it for any store: it keeps a live triple only when a source states it or
 `humanAccepted`, an amendment or an `agentAccepted` the floor allows supports it,
-and strips pending or rejected node targets to their D6 record, with the
+and strips pending, rejected or floor-violating node targets to their D6 record, with the
 blank-node structure only the stripped content reached; a triple both supported
 and pending fails. `full` is the store as given, so for an undecided agent-built store it
 shows whatever that store holds, leaks included.

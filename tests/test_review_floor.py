@@ -236,3 +236,152 @@ def test_supersession_compares_instants_when_both_dates_have_zones(tmp_path):
         review.record_decision(b, target, "humanAccepted", reviewer=REVIEWER, date="2026-10-23",
                                supersedes=review.decision_id(later), path=ledger)   # date-only: as written
     assert [d.decision for d in review.effective_decisions(review.load_decisions(ledger)).values()] == ["rejected"]
+
+
+# ==========================================================================
+# Node targets: a critical link in a node's own content (review of 6c0e583, B1)
+# ==========================================================================
+#
+# A node target (marked whole by provenance.mark_derived) asserts its own
+# content. When that content holds a floor predicate, the node is critical in
+# effect: it is queued, stripped from the reviewed view, and no decided store
+# keeps the link asserted unless a person accepted the node. A producer keeps
+# such a link statement-only by reifying it with mark_statement instead.
+
+CRITICAL_NODE_CONTENT = [("skos:broader", "https://example.test/id/smu/x"),               # membership
+                         ("skos:exactMatch", "https://example.test/id/cu/x"),             # identity
+                         ("iop:hasConstraint", "https://example.test/constraint/female")]  # decomposition
+
+
+def proposed_node(content, *, confidence, criticality, name="proposed"):
+    b = GraphBuilder()
+    node = iri.profile_concept("fixture-scheme", name)
+    b.type(node, "skos:Concept", GRAPH)
+    for p, o in content:
+        b.add(node, p, o, GRAPH)
+    status = provenance.mark_derived(b, node, agent=iri.model_agent("fixture-model"),
+                                     activity=iri.activity("agent-run", "fixture-run"), evidence="fixture",
+                                     confidence=confidence, criticality=criticality, graph=GRAPH)
+    return b, node, status
+
+
+def link_of(node, p, o):
+    return (N(node), N(p), N(o) if isinstance(o, str) else o)
+
+
+def node_status(quads, node):
+    return review._ReviewIndex(quads).statuses()[N(node)]
+
+
+def test_a_pending_node_never_keeps_a_critical_link_asserted_in_a_decided_store(tmp_path):
+    b, node, status = proposed_node(CRITICAL_NODE_CONTENT, confidence="medium", criticality="critical")
+    assert status == "awaitingReview"
+    links = [link_of(node, p, o) for p, o in CRITICAL_NODE_CONTENT]
+    assert [(r.target, r.criticality, r.statement) for r in review.review_queue(b)] == [(node, "critical", "")]
+    assert not any(live(review.view_quads(b, "reviewed"), t) for t in links)     # stripped to its record
+    rejected, accepted = tmp_path / "rejected.csv", tmp_path / "accepted.csv"
+    review.record_decision(b, node, "rejected", reviewer=REVIEWER, date=DAY, path=rejected)
+    review.record_decision(b, node, "humanAccepted", reviewer=REVIEWER, date=DAY, path=accepted)
+    for decisions, status in (([], "awaitingReview"), (review.load_decisions(rejected), "rejected")):
+        with pytest.raises(review.LedgerError, match=f"statement-only rule: node target .* is {status} "
+                                                     r"but its own content asserts <.*> .*mark_statement"):
+            review.apply_ledger(b.quads, decisions, review_graph=REVIEW_GRAPH)
+        with pytest.raises(review.LedgerError, match="statement-only rule: node target"):
+            review.materialise_views(b.quads, decisions, review_graph=REVIEW_GRAPH)
+    # A person's acceptance asserts the node's content, in both views; re-applying is a no-op.
+    views = review.materialise_views(b.quads, review.load_decisions(accepted), review_graph=REVIEW_GRAPH)
+    assert all(live(views.full, t) and live(views.reviewed, t) for t in links)
+    assert node_status(views.full, node) == "humanAccepted" and review.review_queue(views.full) == []
+    again = review.apply_ledger(views.full, review.load_decisions(accepted), review_graph=REVIEW_GRAPH)
+    assert again.quads == views.full
+
+
+@pytest.mark.parametrize("predicate", FLOOR + ["smn:broodYear"])
+def test_an_agent_cannot_lower_a_node_with_a_floor_link_to_non_critical(predicate, tmp_path):
+    obj = L("1990", "xsd:gYear") if predicate == "smn:broodYear" else iri.ident("stock", "source-b", "1")
+    b, node, status = proposed_node([(predicate, obj)], confidence="high", criticality="non-critical")
+    link = link_of(node, predicate, obj)
+    assert status == "agentAccepted" and live(b.quads, link)        # the agent's label, recorded as given
+    rows = review.review_queue(b.quads)
+    assert [(r.target, r.status, r.criticality, r.confidence, r.statement) for r in rows] == \
+        [(node, "agentAccepted", "critical", "high", "")]
+    review.write_review_queue(rows, tmp_path / "queue.csv")         # a pending row, written as such
+    reviewed = review.view_quads(b, "reviewed")
+    assert not live(reviewed, link)
+    assert any(q.subject == N(node) and q.predicate == N(provenance.terms().review_status) for q in reviewed)
+    assert live(review.view_quads(b, "full"), link)
+    with pytest.raises(review.LedgerError, match="criticality floor: node target .* is agentAccepted.*never lower"):
+        review.apply_ledger(b.quads, [], review_graph=REVIEW_GRAPH)
+    accepted = tmp_path / "accepted.csv"
+    review.record_decision(b, node, "humanAccepted", reviewer=REVIEWER, date=DAY, path=accepted)
+    views = review.materialise_views(b.quads, review.load_decisions(accepted), review_graph=REVIEW_GRAPH)
+    assert live(views.reviewed, link) and review.review_queue(views.full) == []
+    assert review.apply_ledger(views.full, review.load_decisions(accepted), review_graph=REVIEW_GRAPH).quads == views.full
+
+
+def test_the_same_link_is_withheld_whether_it_is_a_statement_or_a_node_s_content():
+    node_store, node, _ = proposed_node([("skos:exactMatch", "https://example.test/id/cu/x")],
+                                        confidence="high", criticality="non-critical")
+    statement_store, target, triple, _ = marked("skos:exactMatch")
+    assert not live(review.view_quads(node_store), link_of(node, "skos:exactMatch", "https://example.test/id/cu/x"))
+    assert not live(review.view_quads(statement_store), triple)
+    for store in (node_store, statement_store):
+        with pytest.raises(review.LedgerError, match="criticality floor"):
+            review.apply_ledger(store.quads, [], review_graph=REVIEW_GRAPH)
+
+
+def test_a_canonical_year_an_acceptance_derives_onto_a_pending_node_is_refused(tmp_path):
+    """The check reads the decided store: accepting a year basis must not assert a pending node's year."""
+    meta, cube = "https://example.test/graph/metadata", "https://example.test/graph/cube"
+    b = GraphBuilder()
+    obs, year, component = ("https://example.test/obs/1", "https://example.test/column/year",
+                            "https://example.test/component/year")
+    b.type(year, "csvw:Column", meta)
+    b.type(obs, "qb:Observation", cube)
+    b.add(obs, year, L("1990", "xsd:gYear"), cube)
+    b.add(obs, "prov:wasDerivedFrom", component, cube)
+    b.add(component, "prov:wasDerivedFrom", year, meta)
+    basis = iri.xwalk("fixture-observation", "year")
+    provenance.mark_statement(b, basis, component, "qb:dimension", "smn:broodYear", graph=meta,
+                              agent=iri.model_agent("m"), activity=iri.activity("agent-run", "r"),
+                              evidence="fixture", confidence="high", criticality="critical")
+    provenance.mark_derived(b, obs, agent=iri.model_agent("m"), activity=iri.activity("agent-run", "r"),
+                            evidence="fixture", confidence="medium", criticality="critical", graph=cube)
+    assert review.apply_ledger(b.quads, [], review_graph=REVIEW_GRAPH).applied == ()   # no floor link yet
+    ledger = tmp_path / "decisions.csv"
+    review.record_decision(b, basis, "humanAccepted", reviewer=REVIEWER, date=DAY, path=ledger)
+    with pytest.raises(review.LedgerError, match=r"node target https://example.test/obs/1 is awaitingReview.*broodYear"):
+        review.apply_ledger(b.quads, review.load_decisions(ledger), review_graph=REVIEW_GRAPH)
+    review.record_decision(b, obs, "humanAccepted", reviewer=REVIEWER, date=DAY, path=ledger)
+    result = review.apply_ledger(b.quads, review.load_decisions(ledger), review_graph=REVIEW_GRAPH)
+    assert live(result.quads, link_of(obs, "smn:broodYear", L("1990", "xsd:gYear")))
+
+
+def test_positive_control_a_node_with_only_non_critical_content_stays_agent_accepted():
+    b, node, status = proposed_node([("rdfs:seeAlso", "https://example.test/doc"),
+                                     ("skos:definition", L("Fixture definition", lang="en"))],
+                                    confidence="high", criticality="non-critical")
+    link = link_of(node, "rdfs:seeAlso", "https://example.test/doc")
+    assert status == "agentAccepted" and review.review_queue(b) == []
+    assert live(review.view_quads(b, "reviewed"), link)
+    assert live(review.apply_ledger(b.quads, [], review_graph=REVIEW_GRAPH).quads, link)
+
+
+def test_positive_control_a_node_whose_critical_links_are_their_own_statements(tmp_path):
+    """The selection-set shape (identity): entries reified with mark_statement, so the node holds no floor link."""
+    b, node, status = proposed_node([("rdfs:label", L("Fixture selection", lang="en"))],
+                                    confidence="high", criticality="non-critical")
+    member = iri.ident("stock", "source-b", "1")
+    entry = iri.xwalk("fixture-set", iri.stable_key(node, "prov:hadMember", member))
+    provenance.mark_statement(b, entry, node, "prov:hadMember", member, graph=GRAPH, agent=iri.model_agent("m"),
+                              activity=iri.activity("agent-run", "r"), evidence="entry", confidence="high",
+                              criticality="critical", assert_triple=False)
+    link = link_of(node, "prov:hadMember", member)
+    assert status == "agentAccepted" and [r.target for r in review.review_queue(b)] == [entry]
+    assert set(review.apply_ledger(b.quads, [], review_graph=REVIEW_GRAPH).quads) == set(b.quads)
+    ledger = tmp_path / "decisions.csv"
+    review.record_decision(b, entry, "humanAccepted", reviewer=REVIEWER, date=DAY, path=ledger)
+    views = review.materialise_views(b.quads, review.load_decisions(ledger), review_graph=REVIEW_GRAPH)
+    assert live(views.full, link) and live(views.reviewed, link)
+    assert node_status(views.full, node) == "agentAccepted"            # the accepted entry governs the link
+    assert any(q.subject == N(node) and q.predicate == N("rdfs:label") for q in views.reviewed)

@@ -440,14 +440,15 @@ def test_nothing_is_decided_without_a_recorded_row():
 
 
 def test_node_targets_are_decided_and_pending_nodes_reduce_to_their_record(ledger):
+    """Non-floor content (a critical node with a floor link is in test_review_floor.py)."""
     b, graph = GraphBuilder(), graphs()[0]
     concept = iri.profile_concept("fixture-scheme", "proposed")
     b.type(concept, "skos:Concept", graph)
-    b.add(concept, "skos:broader", "https://example.test/vocabulary/parent", graph)
+    b.add(concept, "rdfs:seeAlso", "https://example.test/vocabulary/parent", graph)
     provenance.mark_derived(b, concept, agent=iri.model_agent("m"), activity=iri.activity("agent-run", "r"),
                             evidence="fixture", confidence="medium", criticality="critical", graph=graph)
     reviewed = review.view_quads(b, "reviewed")
-    assert not any(q.subject == N(concept) and q.predicate in (N("rdf:type"), N("skos:broader")) for q in reviewed)
+    assert not any(q.subject == N(concept) and q.predicate in (N("rdf:type"), N("rdfs:seeAlso")) for q in reviewed)
     assert any(q.subject == N(concept) and q.predicate == N(provenance.terms().review_status) for q in reviewed)
     assert set(review.view_quads(b, "full")) == set(b.quads)
     with pytest.raises(review.LedgerError, match="humanAmended"):
@@ -459,7 +460,11 @@ def test_node_targets_are_decided_and_pending_nodes_reduce_to_their_record(ledge
     assert row.subject == row.mapping_set == ""
     assert review.load_decisions(ledger) == [row]
     views = review.materialise_views(b.quads, [row], review_graph=graphs()[1])
-    assert ox.Quad(N(concept), N("skos:broader"), N("https://example.test/vocabulary/parent"), N(graph)) in views.reviewed
+    assert ox.Quad(N(concept), N("rdfs:seeAlso"), N("https://example.test/vocabulary/parent"), N(graph)) in views.reviewed
+    # Undecided, the node's non-critical content stays in the decided store (and the full view).
+    undecided = review.materialise_views(b.quads, [], review_graph=graphs()[1])
+    assert set(undecided.full) == set(b.quads)
+    assert not any(q.subject == N(concept) and q.predicate == N("rdfs:seeAlso") for q in undecided.reviewed)
 
 
 def test_reviewed_view_drops_a_leaked_pending_triple_and_apply_refuses_it():
@@ -547,10 +552,11 @@ PARENT = "https://example.test/vocabulary/parent-reviewed"
 
 
 def proposed_concept(parent=PARENT, *, extra=(), evidence="fixture", graph=None):
+    """A pending node whose content has no floor predicate (a floor link would be refused undecided)."""
     b, graph = GraphBuilder(), graph or graphs()[0]
     concept = iri.profile_concept("fixture-scheme", "proposed")
     b.type(concept, "skos:Concept", graph)
-    b.add(concept, "skos:broader", parent, graph)
+    b.add(concept, "rdfs:seeAlso", parent, graph)
     for p, o in extra:
         b.add(concept, p, o, graph)
     provenance.mark_derived(b, concept, agent=iri.model_agent("m"), activity=iri.activity("agent-run", "r"),
@@ -574,7 +580,7 @@ def test_a_node_decision_does_not_follow_changed_content_after_a_rebuild(ledger)
         assert result.missing_targets() == [concept] and result.applied == ()
         assert statuses(result.quads) == {concept: "awaitingReview"}
         reviewed = review.view_quads(result.quads, "reviewed")
-        assert not [q for q in reviewed if q.subject == N(concept) and q.predicate == N("skos:broader")]
+        assert not [q for q in reviewed if q.subject == N(concept) and q.predicate == N("rdfs:seeAlso")]
         assert review.node_content(changed, concept) != decisions[0].node_content
     # A hand edit of the recorded digest no longer matches the row's key.
     ledger.write_text(ledger.read_text().replace(decisions[0].node_content, "0" * 64))

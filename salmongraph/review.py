@@ -19,7 +19,13 @@ critical whatever its mark says, so ``agentAccepted`` on it is pending in
 effect, as is ``agentAccepted`` on any target whose own marks are not high
 confidence and non-critical. Such a target is queued with its recorded status
 and its effective criticality, the reviewed view leaves it out, and applying a
-ledger refuses it while its triple is asserted, until a person decides it.
+ledger refuses it while its triple is asserted, until a person decides it. A
+node target (marked whole by ``mark_derived``) is under the floor when its own
+content asserts such a link (one no review target or amendment of its own
+governs). A node asserts its content by definition, so applying a ledger
+refuses that node in every state but ``humanAccepted``: pending, rejected or
+agent-accepted, its critical links would otherwise be live triples. A producer
+keeps such a link statement-only by reifying it with ``mark_statement``.
 
 **Assertion keys** (design review E6). A decision attaches to an assertion by
 its content, never by its reifier IRI or a sequence number.
@@ -81,9 +87,11 @@ dataset build does not apply decisions; it records the ledger state
 (:func:`ledger_state`) and a release applies a snapshot of the ledger
 (:func:`snapshot_decisions`) when it materialises its views.
 
-**Views.** In a decided store both views keep pending and rejected assertions
+**Views.** In a decided store both views keep pending and rejected statements,
+and the critical links of pending and rejected node targets,
 **statement-only**: their reifiers, marks and evidence remain, their triples
-are not asserted (:func:`apply_ledger` guarantees it). The reviewed view
+are not asserted (:func:`apply_ledger` guarantees it). The other content of a
+pending or rejected node target stays in the full view. The reviewed view
 (:func:`view_quads`, :func:`view_store`) enforces it for any store: it keeps a
 live triple only when a source states it or a reviewed status supports it
 (``humanAccepted``, an amendment, or an ``agentAccepted`` the D6 rule and the
@@ -352,7 +360,7 @@ def node_content(data: "ox.Store | Iterable[ox.Quad]", target: object) -> str | 
     """
     node = N(_absolute_iri(target, "target"))
     index = _ReviewIndex(_unique_quads(data))
-    return _node_content(index, node, _governed_statements(index, index.statuses()))
+    return _node_content(index, node, index.governed())
 
 
 def mapping_set_of(target: object) -> str:
@@ -881,6 +889,13 @@ class _ReviewIndex:
                     raise ValueError("prov:wasDerivedFrom must refer to an entity, not a literal/triple")
                 self.incoming[quad.object].add(quad.subject)
         self._statements = {}
+        self._governed = None
+
+    def governed(self):
+        """:func:`_governed_statements` of this index (cached; the index is read-only)."""
+        if self._governed is None:
+            self._governed = _governed_statements(self, self.statuses())
+        return self._governed
 
     def objects(self, subject, predicate):
         return self.by_sp.get((subject, predicate), set())
@@ -1102,7 +1117,7 @@ def _node_content(index: _ReviewIndex, node: ox.NamedNode, governed: set,
 def _targets(index: _ReviewIndex) -> dict[ox.NamedNode, _Target]:
     out = {}
     statuses = index.statuses()
-    governed = _governed_statements(index, statuses)
+    governed = index.governed()
     skipped = _record_predicates() | _YEAR_BASES
     for node, status in statuses.items():
         statement = index.statement(node)
@@ -1453,27 +1468,70 @@ def _record_predicates() -> frozenset[str]:
                       _DCT + "created", terms.confidence, terms.criticality, terms.review_status}) | _CURATION
 
 
+def _node_floor(index: _ReviewIndex, node: ox.NamedNode) -> tuple[ox.Triple, str] | None:
+    """The first critical link a node target's own content asserts, with its aspect; ``None`` if none.
+
+    A node target (marked whole by ``mark_derived``) is critical in effect
+    when any triple with the node as subject, outside its D6 record and
+    curation marks and not governed by a review target or amendment of its
+    own (:func:`_governed_statements`), has a predicate with a criticality
+    floor. The canonical year counts here, although :func:`node_content`
+    leaves it out of the key: a year asserted on a pending node is a pending
+    critical value. Such a link is the node's to assert only once a person
+    accepts the node; a producer keeps it statement-only by reifying it with
+    ``provenance.mark_statement`` instead (design review S6a, S6c).
+    """
+    governed, record = index.governed(), _record_predicates()
+    found = []
+    for predicate in index.predicates.get(node, ()):
+        aspect = provenance.criticality_floor(predicate)
+        if aspect is None or predicate in record:
+            continue
+        p = ox.NamedNode(predicate)
+        for obj in index.objects(node, predicate):
+            if (node, p, obj) not in governed:
+                found.append((det.term_key(p), det.term_key(obj), ox.Triple(node, p, obj), aspect))
+    if not found:
+        return None
+    first = min(found, key=lambda f: f[:2])
+    return first[2], first[3]
+
+
+def _floor_link(index: _ReviewIndex, node: ox.NamedNode,
+                statement: ox.Triple | None) -> tuple[ox.Triple, str] | None:
+    """The critical link that puts ``node`` under the criticality floor, with its aspect, or ``None``.
+
+    For a statement target, its reified triple when the predicate has a floor;
+    for a node target, :func:`_node_floor`.
+    """
+    if statement is None:
+        return _node_floor(index, node)
+    aspect = provenance.criticality_floor(statement.predicate)
+    return None if aspect is None else (statement, aspect)
+
+
 def _agent_acceptable(index: _ReviewIndex, node: ox.NamedNode, statement: ox.Triple | None) -> bool:
     """Whether an ``agentAccepted`` status on ``node`` is one the D6 rule allows.
 
     Only high-confidence, non-critical assertions are agent-accepted, and the
     criticality is the effective one: a statement whose predicate has a floor
-    (:func:`provenance.criticality_floor`) is critical whatever its mark says,
-    because an agent may raise criticality, never lower it (design review
-    S6a). Missing or conflicting marks fail (an unmarked acceptance is no
-    proof).
+    (:func:`provenance.criticality_floor`), or a node target whose own
+    content asserts such a link (:func:`_node_floor`), is critical whatever
+    its mark says, because an agent may raise criticality, never lower it
+    (design review S6a). Missing or conflicting marks fail (an unmarked
+    acceptance is no proof).
     """
-    if statement is not None and provenance.criticality_floor(statement.predicate) is not None:
-        return False
     confidence = index.ordinal(node, index.terms.confidence, provenance.CONFIDENCE_LEVELS)
     criticality = index.ordinal(node, index.terms.criticality, provenance.CRITICALITY_LEVELS)
+    if _floor_link(index, node, statement) is not None:
+        return False
     return provenance.review_status(confidence, criticality) == "agentAccepted"
 
 
 def _effective_criticality(index: _ReviewIndex, node: ox.NamedNode, statement: ox.Triple | None) -> str:
-    """The recorded criticality, raised to ``critical`` by the predicate's floor."""
+    """The recorded criticality, raised to ``critical`` by the floor (:func:`_floor_link`)."""
     declared = index.ordinal(node, index.terms.criticality, provenance.CRITICALITY_LEVELS)
-    if statement is not None and provenance.criticality_floor(statement.predicate) is not None:
+    if _floor_link(index, node, statement) is not None:
         return "critical"
     return declared
 
@@ -1521,11 +1579,36 @@ def _check_statement_only(quads: Sequence[ox.Quad], index: _ReviewIndex, targets
     ``final`` their decided statuses; a decision never creates a target, so
     this covers the output. An undecided ``agentAccepted`` statement that the
     D6 rule does not allow (:func:`_agent_acceptable`) counts as pending.
+
+    A node target's own content is asserted by definition, so a node whose
+    content (in ``quads``) holds a critical link (:func:`_node_floor`) fails
+    unless a person accepted it: pending, rejected and agent-accepted alike.
     """
     live = {(q.subject, q.predicate, q.object) for q in quads}
+    out = None
     for t in sorted(targets.values(), key=lambda t: t.node.value):
         status = final.get(t.node, t.status)
-        if (t.statement is None or _supports(index, t, status)
+        if t.statement is None:
+            if status == "humanAccepted":
+                continue
+            if out is None:
+                out = _ReviewIndex(quads)
+            link = _node_floor(out, t.node)
+            if link is None:
+                continue
+            triple, aspect = link
+            what = f"its own content asserts {det.term_key(triple.predicate)} {det.term_key(triple.object)}"
+            if status == "agentAccepted":
+                raise LedgerError(f"criticality floor: node target {t.node.value} is agentAccepted, but {what}, "
+                                  f"which is always critical ({aspect}); an agent may raise criticality, never "
+                                  "lower it, so a person must accept the node (review.record_decision) before "
+                                  "that link is asserted, or the producer must reify it with "
+                                  "provenance.mark_statement")
+            raise LedgerError(f"statement-only rule: node target {t.node.value} is {status} but {what}, a "
+                              f"critical link ({aspect}); only a person's acceptance of the node asserts it. "
+                              "Reify such links with provenance.mark_statement so they stay statement-only "
+                              "until decided")
+        if (_supports(index, t, status)
                 or (t.statement.subject, t.statement.predicate, t.statement.object) not in live):
             continue
         if status == "agentAccepted":
