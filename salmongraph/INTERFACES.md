@@ -271,7 +271,14 @@ pairs (`gcdfo:conservationUnitOf`/`hasConservationUnit`,
 and its family, `skos:member`, `prov:hadMember`, the I-ADOPT decomposition
 properties, `qb:concept`, `qb:measureType`, `sosa:observedProperty`,
 `qudt:unit`/`hasUnit`, `qb:dimension`, `smn:broodYear`/`returnYear`,
-`sosa:usedProcedure` and `dcterms:license`/`accessRights`/`rights`. An agent
+`sosa:usedProcedure`, `dcterms:license`/`accessRights`/`rights`, and a
+membership's validity period (`schema:validFrom`/`validThrough`, which decides
+the years a join covers). The SKOS mapping predicates include their
+super-property `skos:mappingRelation`. `review` closes the table over the
+`rdfs:subPropertyOf` (transitive), `owl:equivalentProperty` and `owl:inverseOf`
+axioms a store asserts, since a statement with such a predicate entails the
+floor one (the legacy NuSEDS graph declares `def:conservationUnit
+rdfs:subPropertyOf gcdfo:hasConservationUnit`). An agent
 may raise criticality, never lower it: a statement with one of these
 predicates is critical whatever its mark says. `mark_statement` still records
 the agent's label as given (so a mislabel stays visible); `review` treats such
@@ -633,7 +640,10 @@ enforces it for any store: it keeps a live triple only when a source states it o
 `humanAccepted`, an amendment or an `agentAccepted` the floor allows supports it,
 and strips pending, rejected or floor-violating node targets to their D6 record, with the
 blank-node structure only the stripped content reached; a triple both supported
-and pending fails. `full` is the store as given, so for an undecided agent-built store it
+and pending fails. A human status needs the record `apply_ledger` writes
+(`pav:curatedBy` on the target and a `prov:Activity` that `prov:used` it):
+`reviewed` refuses a hand-set one, as `apply_ledger` does, so serve the views
+`materialise_views` returns. `full` is the store as given, so for an undecided agent-built store it
 shows whatever that store holds, leaks included.
 
 **Legacy.** `convert_legacy_statements` rewrites RDF 1.1 `rdf:Statement` review
@@ -646,8 +656,8 @@ other review namespaces fail; unmarked
 `rdf:Statement` source data is untouched. The `rdfs:comment` literal is copied
 as is (language tag included). Every other reader of review marks (queue,
 counts, keys, node content, `record_decision`, `apply_ledger`, the reviewed
-view) refuses a `reviewStatus` predicate outside the current profile, as
-`combine` does: when the base moves to `https://w3id.org/smn-data-graph/`, the
+view) refuses a `reviewStatus` predicate outside the current profile (in a
+namespace ending in `/`, `#` or `:`, as `legacy_profile` may), as `combine` does: when the base moves to `https://w3id.org/smn-data-graph/`, the
 legacy NuSEDS graph keeps its `salmon-demo-corpus/profile/` marks, and without
 the refusal its candidates would not be targets at all. Convert them with
 `legacy_profile=` first.
@@ -737,11 +747,17 @@ Nothing here uploads; Brett runs uploads.
   either answer; the other one is a versioned mapping set (`xwalk/{set}/{version}/`).
   Until the ruling, a release must not rely on `missing` to send crosswalks
   back for review. No tool migrates a decision forward.
-- Design review S6, by part. (a) The floor is enforced in `review` (section 9).
-  Still open: `provenance.mark_statement` records a lowered label as given
+- Design review S6, by part. (a) The floor is enforced in `review` (section 9),
+  on statements and on a node target's own content, closed over the property
+  axioms the store asserts. Still open: `provenance.mark_statement` records a lowered label as given
   (refusing it at marking time is `provenance`'s call; foundation fixtures label
   `skos:closeMatch` non-critical), and the SHACL gate (`validate`) does not check
-  the floor. (b) `method` and `statistical-modifier` are critical aspects and
+  the floor. Axioms only in the pins (`VocabIndex`, not in the store) are not
+  read; a release store that carries the `vocab-pins` graph has them. `rdf:type`
+  to a vocabulary class (`a gcdfo:ConservationUnit`) has no floor, although it
+  changes which units a query counts: the table is keyed on the predicate alone,
+  so an entry keyed on the object needs `provenance` to extend
+  `criticality_floor` (an `obj=` keyword) and Brett to rule its aspect. (b) `method` and `statistical-modifier` are critical aspects and
   floor predicates; ADR-0001 D6's list and the `corp:critical` definition text
   still omit them, which is Brett's to amend. (c) Done: the statement-only rule.
   (d) `validate` already checks pending SPOs on the original quads rather than
@@ -758,6 +774,19 @@ Nothing here uploads; Brett runs uploads.
   `SourceAssertion` shape requires exactly one justification on an unmarked
   reifier; a review status would make it a target that a re-application refuses
   ("a human status the ledger lacks").
+- Design review S11, quality annotations: DQV requires `oa:motivatedBy
+  dqv:qualityAssessment` on every `dqv:QualityAnnotation`, and Web Annotation puts
+  a text body in `oa:bodyValue`, not a plain-string `oa:hasBody` (the example in
+  architecture.md 7.2 still has the old form). The `quality` graph is `combine`'s
+  (its cross-source checks are stubs in this version), so writing both is
+  `combine`'s. The review part of S11 is done here: `semapv:MappingReview`,
+  `sssom:reviewer_id` and `pav:curatedBy` instead of minted terms.
+- `node_content` leaves out `dcterms:date` and `skos:editorialNote` wherever they
+  appear, because a decision writes them on its target. A node target whose own
+  content carries either is keyed without it, and `apply_ledger` refuses to
+  decide it ("already carries curation marks"). This fails closed; telling a
+  node's own date from a decision's needs the record's graph or a dedicated
+  predicate.
 - `combine.load_dataset_build` requires every queue row to be `awaitingReview`.
   `review_queue` also lists a floor-violating `agentAccepted` target, so a build
   holding one fails to load ("review queue disagrees"). The Spec gate keeps the

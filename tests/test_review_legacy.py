@@ -227,3 +227,26 @@ def test_a_legacy_statement_named_under_a_vocabulary_namespace_is_not_converted(
                for q in quads]
     with pytest.raises(review.LedgerError, match="smn, gcdfo or PSC"):
         review.convert_legacy_statements(renamed)
+
+
+def test_a_urn_style_legacy_profile_is_refused_until_converted(tmp_path):
+    """``legacy_profile`` may end in ':'; marks in such a namespace are not invisible (review of 6c0e583, N4)."""
+    quads, made, _ = candidates()
+    old = "urn:fixture:legacy-profile:"
+
+    def moved(term):
+        if isinstance(term, ox.NamedNode) and term.value.startswith(nuseds.PROFILE):
+            return ox.NamedNode(old + term.value[len(nuseds.PROFILE):])
+        return term
+    urn = [ox.Quad(q.subject, moved(q.predicate), moved(q.object), q.graph_name) for q in quads]
+    assert any(q.predicate.value == old + "reviewStatus" for q in urn)
+    for call in (lambda: review.review_queue(urn), lambda: review.status_counts(urn),
+                 lambda: review.view_quads(urn, "reviewed"),
+                 lambda: review.apply_ledger(urn, [], review_graph=iri.corpus_graph("review", "x"))):
+        with pytest.raises(review.LedgerError, match="another profile namespace.*legacy_profile"):
+            call()
+    with pytest.raises(review.LedgerError, match="unsupported review profile namespace"):
+        review.convert_legacy_statements(urn)
+    converted = review.convert_legacy_statements(urn, legacy_profile=old).quads
+    assert review.status_counts(converted) == {"awaitingReview": 3}
+    assert {row.target for row in review.review_queue(converted)} == set(made.values())

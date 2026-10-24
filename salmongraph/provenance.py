@@ -96,6 +96,7 @@ NON_CRITICAL_ASPECTS = frozenset({"label", "description", "keyword", "documentat
 
 _S, _O, _D, _P = (_STATIC_NS[k] for k in ("skos", "owl", "dcterms", "prov"))
 _IOP, _QB, _SOSA, _QUDT = (_STATIC_NS[k] for k in ("iop", "qb", "sosa", "qudt"))
+_SCHEMA = _STATIC_NS["schema"]
 #: The criticality floor (design review S6a): predicate IRI -> the critical
 #: aspect of every statement that uses it, whatever the asserting agent labels
 #: it. An agent may raise criticality, never lower it, so a statement with one
@@ -103,17 +104,23 @@ _IOP, _QB, _SOSA, _QUDT = (_STATIC_NS[k] for k in ("iop", "qb", "sosa", "qudt"))
 #: ``review.py`` enforces this on queues, application and views. Membership
 #: names both directions of each pinned ``owl:inverseOf`` pair (the identity
 #: module refuses the wrong-domain ones, but a refused link is still critical).
+#: ``skos:mappingRelation`` is the SKOS super-property of every mapping
+#: predicate, and a membership's validity period (``schema:validFrom`` /
+#: ``schema:validThrough``) decides which years join through it. A predicate
+#: a store declares a sub-property, equivalent or inverse of one of these is
+#: critical too; ``review.py`` closes the table over those declarations.
 #: Age notation and estimate type have no RDF predicate in this version
 #: (INTERFACES.md 3.2), so only the Spec gate covers them.
 CRITICAL_PREDICATES: Mapping[str, str] = MappingProxyType({
     **{_S + p: "identity-equivalence" for p in ("exactMatch", "closeMatch", "broadMatch", "narrowMatch",
-                                                "relatedMatch")},
+                                                "relatedMatch", "mappingRelation")},
     **{_O + p: "identity-equivalence" for p in ("sameAs", "equivalentClass", "equivalentProperty")},
     **{_GCDFO_NS + p: "membership" for p in ("conservationUnitOf", "hasConservationUnit")},
     **{_SMN_NS + p: "membership" for p in ("populationOf", "hasPopulation", "demeOf", "hasDeme")},
     **{_S + p: "membership" for p in ("broader", "narrower", "broaderTransitive", "narrowerTransitive",
                                       "member")},
     _P + "hadMember": "membership",           # selection-set entries
+    **{_SCHEMA + p: "membership" for p in ("validFrom", "validThrough")},   # a membership's validity
     **{_IOP + p: "measure-counts" for p in ("hasProperty", "hasObjectOfInterest", "hasConstraint",
                                             "hasMatrix", "hasContextObject")},
     _IOP + "hasStatisticalModifier": "statistical-modifier",

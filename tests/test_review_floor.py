@@ -385,3 +385,100 @@ def test_positive_control_a_node_whose_critical_links_are_their_own_statements(t
     assert live(views.full, link) and live(views.reviewed, link)
     assert node_status(views.full, node) == "agentAccepted"            # the accepted entry governs the link
     assert any(q.subject == N(node) and q.predicate == N("rdfs:label") for q in views.reviewed)
+
+
+# ==========================================================================
+# The floor closes over the property axioms a store asserts (review of 6c0e583, N2)
+# ==========================================================================
+
+LOCAL = "https://example.test/def/"
+
+
+@pytest.mark.parametrize("axiom,declared", [
+    ("rdfs:subPropertyOf", "gcdfo:hasConservationUnit"),       # the legacy def:conservationUnit shape
+    ("owl:equivalentProperty", "skos:exactMatch"),
+    ("owl:inverseOf", "smn:populationOf"),
+    ("chain", "skos:broader"),                                  # local -> middle -> floor, transitively
+])
+def test_a_sub_equivalent_or_inverse_of_a_floor_predicate_is_critical(axiom, declared, tmp_path):
+    b = GraphBuilder()
+    local, identity = LOCAL + "relation", iri.corpus_graph("identity", "fixture")
+    if axiom == "chain":
+        b.add(local, "rdfs:subPropertyOf", LOCAL + "middle", identity)
+        b.add(LOCAL + "middle", "rdfs:subPropertyOf", declared, identity)
+    else:
+        b.add(local, axiom, declared, identity)
+    _, target, triple, status = marked(local, builder=b)
+    assert status == "agentAccepted"
+    assert [(r.status, r.criticality) for r in review.review_queue(b)] == [("agentAccepted", "critical")]
+    assert not live(review.view_quads(b, "reviewed"), triple)
+    with pytest.raises(review.LedgerError, match=f"criticality floor.*{local}.*always critical"):
+        review.apply_ledger(b.quads, [], review_graph=REVIEW_GRAPH)
+    # The same predicate as a node's own content puts the node under the floor too.
+    node_store, node, _ = proposed_node([(local, iri.ident("stock", "source-b", "1"))], confidence="high",
+                                        criticality="non-critical")
+    node_store.extend([q for q in b.quads if q.predicate.value in review._PROPERTY_AXIOMS])
+    assert [r.target for r in review.review_queue(node_store)] == [node]
+
+
+def test_without_the_axiom_the_local_predicate_is_free_and_a_super_property_is_not_entailed():
+    """Positive controls: the closure follows only what a statement entails."""
+    free, _, triple, _ = marked(LOCAL + "relation")
+    assert review.review_queue(free) == [] and live(review.view_quads(free, "reviewed"), triple)
+    b = GraphBuilder()
+    b.add("skos:closeMatch", "rdfs:subPropertyOf", LOCAL + "looser", iri.corpus_graph("identity", "fixture"))
+    _, _, looser, _ = marked(LOCAL + "looser", builder=b)       # closeMatch entails it, not the reverse
+    assert review.review_queue(b) == [] and live(review.view_quads(b, "reviewed"), looser)
+    # An axiom that is itself only a pending statement asserts nothing, so it has no effect.
+    p = GraphBuilder()
+    provenance.mark_statement(p, iri.xwalk("fixture-axiom", "1"), LOCAL + "relation", "rdfs:subPropertyOf",
+                              "skos:broader", graph=GRAPH, agent=iri.model_agent("m"),
+                              activity=iri.activity("agent-run", "r"), evidence="fixture", confidence="low",
+                              criticality="critical")
+    _, target, relation, _ = marked(LOCAL + "relation", builder=p)
+    assert [r.target for r in review.review_queue(p)] == [iri.xwalk("fixture-axiom", "1")]
+
+
+@pytest.mark.parametrize("predicate,obj", [
+    ("skos:mappingRelation", None),
+    ("schema:validFrom", L("2025-11-28", "xsd:date")),
+    ("schema:validThrough", L("2026-11-27", "xsd:date")),
+])
+def test_the_mapping_super_property_and_membership_validity_are_floor_predicates(predicate, obj):
+    assert provenance.criticality_floor(N(predicate)) in ("identity-equivalence", "membership")
+    b = GraphBuilder()
+    s = iri.ident("population", "dfo-nuseds", "77")
+    o = obj if obj is not None else iri.ident("cu", "psf", "9001")
+    t = iri.xwalk("fixture", iri.stable_key(s, predicate, str(o)))
+    status = provenance.mark_statement(b, t, s, predicate, o, graph=GRAPH, agent=iri.model_agent("m"),
+                                       activity=iri.activity("agent-run", "r"), evidence="fixture",
+                                       confidence="high", criticality="non-critical")
+    assert status == "agentAccepted"
+    triple = (N(s), N(predicate), N(o) if isinstance(o, str) else o)
+    assert [r.criticality for r in review.review_queue(b)] == ["critical"]
+    assert not live(review.view_quads(b, "reviewed"), triple)
+
+
+# ==========================================================================
+# A human status needs its decision record in the reviewed view (review of 6c0e583, N3)
+# ==========================================================================
+
+def test_a_hand_set_human_status_is_no_proof_for_the_reviewed_view(tmp_path):
+    b, target, triple, _ = marked("rdfs:seeAlso", criticality="critical", confidence="medium")
+    for token in ("humanAccepted", "rejected"):
+        forged = _set_status(b.quads, target, token) + [ox.Quad(*triple, N(GRAPH))]
+        with pytest.raises(review.LedgerError, match="without its decision record.*materialise_views"):
+            review.view_quads(forged, "reviewed")
+        assert set(review.view_quads(forged, "full")) == set(forged)   # the store as given
+        with pytest.raises(review.LedgerError, match="ledger does not record"):
+            review.apply_ledger(forged, [], review_graph=REVIEW_GRAPH)
+    # A store apply_ledger decided carries the record, and its reviewed view keeps the triple.
+    ledger = tmp_path / "decisions.csv"
+    review.record_decision(b, target, "humanAccepted", reviewer=REVIEWER, date=DAY, path=ledger)
+    views = review.materialise_views(b.quads, review.load_decisions(ledger), review_graph=REVIEW_GRAPH)
+    assert live(review.view_quads(views.full, "reviewed"), triple)
+    # Without the activity that used it, the record is incomplete.
+    used = N(config.STATIC_NS["prov"] + "used")
+    stripped = [q for q in views.full if not (q.predicate == used and q.object == N(target))]
+    with pytest.raises(review.LedgerError, match="without its decision record"):
+        review.view_quads(stripped, "reviewed")

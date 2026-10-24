@@ -13,9 +13,10 @@ each release). The queue never suggests a decision.
 
 **Criticality floor** (design review S6a). An agent may raise criticality,
 never lower it. A statement whose predicate is in
-``provenance.CRITICAL_PREDICATES`` (identity and membership links, I-ADOPT
-decomposition, measure concept, unit, cube dimension, method, licence) is
-critical whatever its mark says, so ``agentAccepted`` on it is pending in
+``provenance.CRITICAL_PREDICATES`` (identity and membership links and their
+validity, I-ADOPT decomposition, measure concept, unit, cube dimension,
+method, licence), or one the store declares a sub-property, equivalent or
+inverse of such a predicate, is critical whatever its mark says, so ``agentAccepted`` on it is pending in
 effect, as is ``agentAccepted`` on any target whose own marks are not high
 confidence and non-critical. Such a target is queued with its recorded status
 and its effective criticality, the reviewed view leaves it out, and applying a
@@ -98,8 +99,9 @@ live triple only when a source states it or a reviewed status supports it
 criticality floor allow), removes any live triple whose only support is
 pending, rejected or amended away, refuses a triple that is both, and strips a
 pending or rejected node target to its D6 record (with the blank-node
-structure only its stripped content reached). The full view is the store as
-given, with status shown.
+structure only its stripped content reached). It refuses a human status
+without the record :func:`apply_ledger` writes, so a hand-set approval is no
+proof. The full view is the store as given, with status shown.
 :func:`materialise_views` applies a ledger and returns both.
 
 The dependent facts an acceptance implies are asserted only for the year
@@ -235,7 +237,9 @@ def review_queue(data: "ox.Store | Iterable[ox.Quad]", *, graphs: Sequence[str] 
     A record is pending when it awaits review, or when it is ``agentAccepted``
     although its marks or its predicate do not allow that (low or medium
     confidence, a critical label, or a predicate with a criticality floor,
-    :func:`provenance.criticality_floor`): such a row keeps its recorded
+    :func:`provenance.criticality_floor` closed over the sub-, equivalent and
+    inverse properties the data declares; or a node whose own content asserts
+    such a predicate): such a row keeps its recorded
     status, so the mislabel stays visible. ``criticality`` is the effective
     one: the recorded label, raised to ``critical`` by the predicate's floor
     (an agent may raise criticality, never lower it; design review S6a).
@@ -680,6 +684,7 @@ def view_quads(data: "ox.Store | Iterable[ox.Quad]", view: str = "reviewed") -> 
     index = _ReviewIndex(quads)
     targets = _targets(index)
     _refuse_legacy(targets.values())
+    _refuse_unrecorded_decisions(index, quads, targets.values())
     supported, unsupported = set(), defaultdict(list)
     for t in targets.values():
         if t.statement is None:
@@ -772,7 +777,7 @@ def convert_legacy_statements(data: "ox.Store | Iterable[ox.Quad]", *,
     statuses = {terms.review_status, old + "reviewStatus"}
     quads = _unique_quads(data)
     for q in quads:
-        if q.predicate.value.endswith(("/reviewStatus", "#reviewStatus")) and q.predicate.value not in statuses:
+        if q.predicate.value.endswith(_STATUS_SUFFIXES) and q.predicate.value not in statuses:
             raise LedgerError(f"unsupported review profile namespace: {q.predicate.value}")
     by_subject = defaultdict(list)
     for q in quads:
@@ -870,7 +875,7 @@ class _ReviewIndex:
         for quad in data:
             if not isinstance(quad, ox.Quad):
                 raise ValueError("review input must contain RDF quads")
-            if (quad.predicate.value.endswith(("/reviewStatus", "#reviewStatus"))
+            if (quad.predicate.value.endswith(_STATUS_SUFFIXES)
                     and quad.predicate.value != self.terms.review_status):
                 # Another profile's review marks (the legacy NuSEDS graph keeps
                 # its original namespace when the base moves) would otherwise
@@ -890,12 +895,29 @@ class _ReviewIndex:
                 self.incoming[quad.object].add(quad.subject)
         self._statements = {}
         self._governed = None
+        self._floors = None
 
     def governed(self):
         """:func:`_governed_statements` of this index (cached; the index is read-only)."""
         if self._governed is None:
             self._governed = _governed_statements(self, self.statuses())
         return self._governed
+
+    def floor(self, predicate) -> str | None:
+        """The critical aspect of ``predicate`` here: the floor table closed over this store's property axioms.
+
+        ``provenance.CRITICAL_PREDICATES``, plus every predicate this store
+        asserts to be an ``rdfs:subPropertyOf`` (transitively), an
+        ``owl:equivalentProperty`` or an ``owl:inverseOf`` of a floor
+        predicate: a statement with such a predicate entails the floor one, so
+        it is no less critical (the legacy NuSEDS graph declares
+        ``def:conservationUnit rdfs:subPropertyOf gcdfo:hasConservationUnit``).
+        Only asserted axioms count, so a pending one stays without effect.
+        Where several floor predicates are reachable, the first aspect by name.
+        """
+        if self._floors is None:
+            self._floors = _closed_floor(self)
+        return self._floors.get(predicate.value if isinstance(predicate, ox.NamedNode) else predicate)
 
     def objects(self, subject, predicate):
         return self.by_sp.get((subject, predicate), set())
@@ -1041,6 +1063,10 @@ _NS = config.STATIC_NS
 _RDF, _RDFS, _DCT, _PROV = _NS["rdf"], _NS["rdfs"], _NS["dcterms"], _NS["prov"]
 _PAV, _SKOS, _SSSOM, _SEMAPV = _NS["pav"], _NS["skos"], _NS["sssom"], _NS["semapv"]
 _QB, _SOSA, _CSVW, _XSD = _NS["qb"], _NS["sosa"], _NS["csvw"], _NS["xsd"]
+_OWL = _NS["owl"]
+#: How a review-status predicate in any profile namespace ends; ``legacy_profile`` may end in
+#: ``/``, ``#`` or ``:``, so a ``urn:`` profile is recognised (and refused unconverted) too.
+_STATUS_SUFFIXES = ("/reviewStatus", "#reviewStatus", ":reviewStatus")
 _YEAR_BASES = frozenset({config.SMN_NS + "broodYear", config.SMN_NS + "returnYear"})
 #: What a decision writes on its target, in the review graph.
 _CURATION = frozenset({_PAV + "curatedBy", _PAV + "curatedOn", _DCT + "date", _SKOS + "editorialNote",
@@ -1135,6 +1161,27 @@ def _targets(index: _ReviewIndex) -> dict[ox.NamedNode, _Target]:
                             frozenset(index.graphs(node, RDF_REIFIES)) if statement is not None else frozenset(),
                             legacy, content)
     return out
+
+
+def _refuse_unrecorded_decisions(index: _ReviewIndex, quads: Sequence[ox.Quad], targets: Iterable[_Target]) -> None:
+    """Fail when a target carries a human status without the record :func:`apply_ledger` writes.
+
+    The record is ``pav:curatedBy`` on the target and a ``prov:Activity`` that
+    ``prov:used`` it. A status set by hand, with no decision behind it, is no
+    review proof, so the reviewed view refuses it rather than trusting it
+    (``apply_ledger`` refuses it too, as a status the ledger lacks). This
+    checks that a record is present, not who made it.
+    """
+    activity = ox.NamedNode(_PROV + "Activity")
+    used = {q.object for q in quads
+            if q.predicate.value == _PROV + "used" and activity in index.objects(q.subject, index.rdf_type)}
+    bare = sorted((t.node.value, t.status) for t in targets
+                  if t.status in DECISION_TOKENS and not (index.objects(t.node, _PAV + "curatedBy") and t.node in used))
+    if bare:
+        node, status = bare[0]
+        raise LedgerError(f"{node} carries a human decision ({status}) without its decision record "
+                          "(pav:curatedBy and a review activity that prov:used it); build reviewed views from "
+                          "review.materialise_views, never from hand-set statuses")
 
 
 def _refuse_legacy(targets: Iterable[_Target]) -> None:
@@ -1468,6 +1515,38 @@ def _record_predicates() -> frozenset[str]:
                       _DCT + "created", terms.confidence, terms.criticality, terms.review_status}) | _CURATION
 
 
+_PROPERTY_AXIOMS = frozenset({_RDFS + "subPropertyOf", _OWL + "equivalentProperty", _OWL + "inverseOf"})
+
+
+def _closed_floor(index: _ReviewIndex) -> dict[str, str]:
+    """``provenance.CRITICAL_PREDICATES`` closed over the property axioms ``index`` asserts (:meth:`_ReviewIndex.floor`)."""
+    entails = defaultdict(set)          # predicate -> predicates a statement with it entails
+    for (subject, predicate), objects in index.by_sp.items():
+        if predicate not in _PROPERTY_AXIOMS or not isinstance(subject, ox.NamedNode):
+            continue
+        for obj in objects:
+            if isinstance(obj, ox.NamedNode):
+                entails[subject.value].add(obj.value)
+                if predicate != _RDFS + "subPropertyOf":      # equivalence and inverse hold both ways
+                    entails[obj.value].add(subject.value)
+    table = provenance.CRITICAL_PREDICATES
+    floors = dict(table)
+    for start in entails:
+        if start in table:
+            continue
+        seen, queue, aspects = {start}, deque([start]), set()
+        while queue:
+            for nxt in entails.get(queue.popleft(), ()):
+                if nxt not in seen:
+                    seen.add(nxt)
+                    queue.append(nxt)
+                    if nxt in table:
+                        aspects.add(table[nxt])
+        if aspects:
+            floors[start] = min(aspects)
+    return floors
+
+
 def _node_floor(index: _ReviewIndex, node: ox.NamedNode) -> tuple[ox.Triple, str] | None:
     """The first critical link a node target's own content asserts, with its aspect; ``None`` if none.
 
@@ -1484,7 +1563,7 @@ def _node_floor(index: _ReviewIndex, node: ox.NamedNode) -> tuple[ox.Triple, str
     governed, record = index.governed(), _record_predicates()
     found = []
     for predicate in index.predicates.get(node, ()):
-        aspect = provenance.criticality_floor(predicate)
+        aspect = index.floor(predicate)
         if aspect is None or predicate in record:
             continue
         p = ox.NamedNode(predicate)
@@ -1506,7 +1585,7 @@ def _floor_link(index: _ReviewIndex, node: ox.NamedNode,
     """
     if statement is None:
         return _node_floor(index, node)
-    aspect = provenance.criticality_floor(statement.predicate)
+    aspect = index.floor(statement.predicate)
     return None if aspect is None else (statement, aspect)
 
 
@@ -1515,7 +1594,8 @@ def _agent_acceptable(index: _ReviewIndex, node: ox.NamedNode, statement: ox.Tri
 
     Only high-confidence, non-critical assertions are agent-accepted, and the
     criticality is the effective one: a statement whose predicate has a floor
-    (:func:`provenance.criticality_floor`), or a node target whose own
+    (:meth:`_ReviewIndex.floor`: ``provenance.criticality_floor`` closed over
+    the store's sub-property, equivalence and inverse axioms), or a node target whose own
     content asserts such a link (:func:`_node_floor`), is critical whatever
     its mark says, because an agent may raise criticality, never lower it
     (design review S6a). Missing or conflicting marks fail (an unmarked
@@ -1612,7 +1692,7 @@ def _check_statement_only(quads: Sequence[ox.Quad], index: _ReviewIndex, targets
                 or (t.statement.subject, t.statement.predicate, t.statement.object) not in live):
             continue
         if status == "agentAccepted":
-            aspect = provenance.criticality_floor(t.statement.predicate)
+            aspect = index.floor(t.statement.predicate)
             why = (f"its predicate {t.statement.predicate.value} is always critical ({aspect})" if aspect
                    else "its marks are not high confidence and non-critical")
             raise LedgerError(f"criticality floor: {t.node.value} is agentAccepted, but {why}; an agent may "
