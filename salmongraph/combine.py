@@ -865,10 +865,11 @@ def _identity_inputs(sources, identity):
     if isinstance(sources, (str, Path)) or not isinstance(sources, Sequence):
         raise ValueError("combine: identity_sources must be a sequence of parsed identity sources")
     out = []
-    for data in dict.fromkeys(sources):
+    for data in sources:
         if not isinstance(data, identity.DfoSmuCuDu):
             raise ValueError("combine: an identity source must be parsed by identity.read_dfo_smu_cu_du")
-        out.append(data)
+        if data not in out:
+            out.append(data)
     return sorted(out, key=lambda d: (d.source_iri, d.source_version, d.sha256))
 
 
