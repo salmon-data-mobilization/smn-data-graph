@@ -260,7 +260,8 @@ licence or access. Use `criticality_of(aspect)` instead of choosing by hand.
 ### 6.4 Corpus profile terms minted, and why
 
 Checked on 2026-10-23 against PROV, PAV, DQV, SSSOM, VoID, DCAT and
-schema.org. Every term below is declared by `profile_vocabulary()`.
+schema.org. Every term below except `corp:excludes` is declared by
+`profile_vocabulary()`; `corp:excludes` is declared where it is used (last row).
 
 | Term | Why no existing term fits |
 |---|---|
@@ -269,7 +270,7 @@ schema.org. Every term below is declared by `profile_vocabulary()`.
 | `corp:reviewStatus` | `schema:creativeWorkStatus` is closest, but its domain is a creative work and its values are free text, and the PSC CV already uses it on its concepts ("active"), so reusing it would mix review states with PSC term statuses in one store. PAV has who and when (`pav:curatedBy`, `pav:curatedOn`, used by `review.py`) but no state; SSSOM, DQV, PROV, VoID and DCAT have none. |
 | `corp:confidenceLevels`, `corp:criticalityLevels`, `corp:reviewStatuses` | SKOS concept schemes holding the values of the three properties above. |
 | `corp:highConfidence`, `corp:mediumConfidence`, `corp:lowConfidence`, `corp:critical`, `corp:nonCritical`, `corp:agentAccepted`, `corp:awaitingReview`, `corp:humanAccepted`, `corp:humanAmended`, `corp:rejected` | Values of the properties above, as SKOS concepts with the ADR token as `skos:notation`. |
-| `corp:excludes` | A selection set deliberately leaving a unit out, for a stated reason. `prov:hadMember` has no negation, and no PROV, DCAT, SKOS, SSSOM or schema.org property says "not a member". Declared by `identity.selection_set` in the graph where it is used, not by `profile_vocabulary()`. |
+| `corp:excludes` | A selection set deliberately leaving a unit out, for a stated reason. `prov:hadMember` has no negation, and no PROV, DCAT, SKOS, SSSOM or schema.org property says "not a member". Declared by `identity.selection_set` in the graph where it is used, not by `profile_vocabulary()`, so sets in both the identity and the membership graph repeat the declaration (`identity_restatements` reports it). |
 
 Reused instead of minted: evidence (`prov:wasDerivedFrom`, `prov:value`),
 agent (`prov:wasAttributedTo`), activity (`prov:wasGeneratedBy`), dates
@@ -477,7 +478,7 @@ selection_set(builder, name, version, *, graph, label, includes, excludes, agent
 read_dfo_smu_cu_du(path, *, source_version, source_iri=None, schema_path=None) -> DfoSmuCuDu
 load_dfo_smu_cu_du(path, *, source_version, source_iri=None, schema_path=None) -> list[MembershipRow]
 ingest_dfo_smu_cu_du(builder, data, *, corpus_version) -> summary dict
-identity_restatements(data, *, identity_graph) -> [(node, predicate, graph)]
+identity_restatements(data, *, identity_graph, link_graphs=None, cfg=None) -> [(node, predicate, graph)]
 ```
 
 Changed from the stub: `add_membership` no longer defaults to
@@ -493,8 +494,14 @@ is asserted, an agent proposal never is.
   `dcterms:spatial` for a `region` node, `skos:altLabel`, and source-column
   attributes as literals. A repeat call with the same label, source and key
   is a no-op; a different one raises. Dataset graphs refer to the node; they
-  must not restate its type, labels, key, source, taxon or region.
-  `identity_restatements` lists every restatement.
+  must not restate its type, labels, key, source, taxon, region or
+  source-column attributes. `identity_restatements` lists every restatement:
+  those descriptions outside the identity graph, and any triple about an
+  identity node that another graph repeats (a membership or crosswalk link
+  restated in a dataset graph counts twice over the union). The copy in the
+  identity graph, or else in the shared membership or crosswalk graph of the
+  same corpus version (`link_graphs`), is the original. It detects double
+  counting; combine still has to prevent it (review E1).
 - **Membership (review S2, S5).** Only the `MEMBERSHIP_PREDICATES` (member to
   group), checked against the nodes' kinds and authorities:
   `gcdfo:conservationUnitOf` (DFO CU to DFO SMU), `smn:populationOf`
@@ -512,10 +519,24 @@ is asserted, an agent proposal never is.
   rows and published selection sets.
 - **Agent proposals are statement-only (review S4).** An agent-proposed
   membership, crosswalk or selection entry is marked by
-  `provenance.mark_statement` as critical and awaitingReview. It is never a
-  live triple in any graph, and it is refused when its SPO is already live.
-  Its justification must be `semapv:AgentBasedMatching`, which is refused on
-  published rows (the shapes agree).
+  `provenance.mark_statement` as critical and awaitingReview, with
+  `sssom:mapping_justification` `semapv:AgentBasedMatching` (refused on
+  published rows; the shapes agree). It is never a live triple in any graph.
+- **One gate, in both call orders.** Every write passes one check that reads
+  all quads already in the builder, whoever wrote them, so marks loaded from
+  other builds count:
+  - a published row, crosswalk, selection set or DFO ingest is refused when
+    it would assert an SPO that any reifier states awaiting review (RDF 1.2
+    `rdf:reifies` or a legacy RDF 1.1 `rdf:Statement`); such a statement
+    becomes live only through a review decision;
+  - a proposal is refused when its SPO is already live;
+  - both compare SKOS-equivalent forms: `closeMatch`, `exactMatch` and
+    `relatedMatch` are symmetric, and `broadMatch` is the inverse of
+    `narrowMatch`;
+  - a target is marked once and is never both source-stated
+    (`dcterms:source`) and agent-marked. An agent membership that would share
+    a published row's `membership(source, version, key)` reifier needs its
+    own `source`.
 - **exactMatch (review S5).** Only a published source may state
   `skos:exactMatch`. Agents propose `closeMatch`, `broadMatch`, `narrowMatch`
   or `relatedMatch`, with the numbers as evidence. The crosswalk reifier is

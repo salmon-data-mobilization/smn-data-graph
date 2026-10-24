@@ -52,6 +52,14 @@ nothing): every subject it writes is a corpus IRI, never an smn, gcdfo or PSC
 IRI; nothing is minted under ``https://w3id.org/smn/`` (the instance base is
 its own root); every smn, gcdfo or PSC IRI it writes is declared at the pin of
 the builder's ``VocabIndex``; and the graphs are the shared corpus graphs.
+Every write then passes one gate (``_commit``) that reads all quads already
+in the builder, whoever wrote them: it never asserts an SPO that a reifier
+states awaiting review (RDF 1.2 ``rdf:reifies`` or a legacy RDF 1.1
+``rdf:Statement``), in either call order; it never records a pending
+statement beside a live copy; SKOS-equivalent forms count (symmetric
+``closeMatch``/``exactMatch``/``relatedMatch``, inverse
+``broadMatch``/``narrowMatch``); and a target is marked once and is never
+both source-stated and agent-marked.
 
 The first published identity source is the DFO SMU-CU-DU crosswalk
 (``pacific_salmon_smu_cu_du_x_walk.csv`` with ``DataDictionary.schema.yaml``,
@@ -371,15 +379,139 @@ def _justification(builder: GraphBuilder, value: object | None, *, agent: bool) 
     return j
 
 
-def _live_anywhere(builder: GraphBuilder, s: ox.NamedNode, p: ox.NamedNode, o: ox.NamedNode) -> bool:
-    return any(q.subject == s and q.predicate == p and q.object == o for q in builder.quads)
+# --------------------------------------------------------------------------
+# What a builder already states, and the gate every write passes
+# --------------------------------------------------------------------------
+
+_RDF = _config.STATIC_NS["rdf"]
+_SKOS = _config.STATIC_NS["skos"]
+_REIFIES = ox.NamedNode(RDF_REIFIES)
+#: RDF 1.1 statement parts (Codex's legacy NuSEDS candidates use them).
+_LEGACY_PARTS = tuple(ox.NamedNode(_RDF + part) for part in ("subject", "predicate", "object"))
+_DCT_SOURCE = ox.NamedNode(_config.STATIC_NS["dcterms"] + "source")
+#: SKOS Reference S43-S44: closeMatch, exactMatch and relatedMatch are
+#: symmetric, and broadMatch is the inverse of narrowMatch. A reasoner makes
+#: every such form live when one is, so the gate compares all of them.
+_SYMMETRIC = frozenset(_SKOS + name for name in ("closeMatch", "exactMatch", "relatedMatch"))
+_INVERSE = {_SKOS + "broadMatch": _SKOS + "narrowMatch", _SKOS + "narrowMatch": _SKOS + "broadMatch"}
+
+
+@dataclass
+class _Index:
+    """The statements one builder holds, as the gate reads them (see :func:`_index`)."""
+
+    review_status: ox.NamedNode
+    awaiting: ox.NamedNode
+    seen: int = 0
+    live: set = field(default_factory=set)       # (s, p, o) asserted in some graph
+    reifies: dict = field(default_factory=dict)  # reifier -> {Triple} (RDF 1.2 rdf:reifies)
+    legacy: dict = field(default_factory=dict)   # reifier -> {rdf:subject|predicate|object -> {term}}
+    status: dict = field(default_factory=dict)   # target -> {corp:reviewStatus value}
+    sourced: set = field(default_factory=set)    # targets with dcterms:source (source-stated)
+    pending: dict = field(default_factory=dict)  # (s, p, o) -> {reifier with corp:awaitingReview}
+
+
+#: Per builder, read incrementally: a GraphBuilder only appends, and keeps insertion order.
+_INDEX: "weakref.WeakKeyDictionary[GraphBuilder, _Index]" = weakref.WeakKeyDictionary()
+
+
+def _statements(idx: _Index, reifier: ox.NamedNode) -> list[tuple]:
+    out = [(t.subject, t.predicate, t.object) for t in idx.reifies.get(reifier, ())]
+    parts = idx.legacy.get(reifier)
+    if parts and all(len(parts.get(part, ())) == 1 for part in _LEGACY_PARTS):
+        out.append(tuple(next(iter(parts[part])) for part in _LEGACY_PARTS))
+    return out
+
+
+def _index(builder: GraphBuilder) -> _Index:
+    """Index ``builder.quads`` (all of them, whoever wrote them: marks loaded from other builds count)."""
+    idx = _INDEX.get(builder)
+    quads = builder.quads
+    if idx is None or len(quads) < idx.seen:
+        t = provenance.terms(builder.cfg)
+        idx = _INDEX[builder] = _Index(ox.NamedNode(t.review_status), ox.NamedNode(t.values["awaitingReview"]))
+    touched = set()
+    for q in quads[idx.seen:]:
+        s, p, o = q.subject, q.predicate, q.object
+        idx.live.add((s, p, o))
+        if p == _REIFIES:
+            if isinstance(o, ox.Triple):
+                idx.reifies.setdefault(s, set()).add(o)
+                touched.add(s)
+        elif p == idx.review_status:
+            idx.status.setdefault(s, set()).add(o)
+            touched.add(s)
+        elif p == _DCT_SOURCE:
+            idx.sourced.add(s)
+        elif p in _LEGACY_PARTS:
+            idx.legacy.setdefault(s, {}).setdefault(p, set()).add(o)
+            touched.add(s)
+    idx.seen = len(quads)
+    for r in touched:
+        if idx.awaiting in idx.status.get(r, ()):
+            for spo in _statements(idx, r):
+                idx.pending.setdefault(spo, set()).add(r)
+    return idx
+
+
+def _forms(s: ox.Term, p: ox.NamedNode, o: ox.Term) -> set[tuple]:
+    """``s p o`` and the forms SKOS makes equivalent to it (symmetric and inverse mapping predicates)."""
+    forms = {(s, p, o)}
+    if p.value in _SYMMETRIC:
+        forms.add((o, p, s))
+    if p.value in _INVERSE:
+        forms.add((o, ox.NamedNode(_INVERSE[p.value]), s))
+    return forms
+
+
+def _spo_text(spo: tuple) -> str:
+    return " ".join(str(term) for term in spo)
 
 
 def _reified_as(builder: GraphBuilder, reifier: ox.NamedNode) -> set:
-    return {q.object for q in builder.quads if q.subject == reifier and q.predicate.value == RDF_REIFIES}
+    return set(_index(builder).reifies.get(reifier, ()))
 
 
-def _commit(builder: GraphBuilder, staged: GraphBuilder) -> None:
+def _commit(builder: GraphBuilder, staged: GraphBuilder, what: str = "this write") -> None:
+    """Add ``staged`` to ``builder`` all at once, after the gate (review S4); else change nothing.
+
+    Refuses, reading every quad of both builders (so marks loaded from other
+    builds are seen, whatever ``builder.marked`` says):
+
+    1. asserting an SPO (or a SKOS-equivalent form) that a reifier awaiting
+       review states, in either RDF 1.2 or legacy RDF 1.1 form: a pending
+       critical assertion is asserted only when a review decision accepts it;
+    2. a pending statement whose SPO (or a SKOS-equivalent form) is live;
+    3. marking a target twice, or making one target both source-stated
+       (``dcterms:source``) and agent-marked (``corp:reviewStatus``).
+    """
+    have, new = _index(builder), _index(staged)
+    if have.pending:
+        clashes = sorted({(_spo_text(spo), r.value) for spo in new.live for form in _forms(*spo)
+                          for r in have.pending.get(form, ())})
+        if clashes:
+            spo, _ = clashes[0]
+            raise ValueError(f"{what}: refusing to assert {spo}: {', '.join(r for s, r in clashes if s == spo)} "
+                             f"states it awaiting review ({len(clashes)} such clash(es) in all), and a pending "
+                             "critical assertion is asserted only when a review decision accepts it; record "
+                             "the decision first, or build without the proposal")
+    live = sorted(_spo_text(spo) for spo in new.pending
+                  if any(form in have.live or form in new.live for form in _forms(*spo)))
+    if live:
+        raise ValueError(f"{what}: {live[0]} is already asserted in a graph (or a SKOS-equivalent form "
+                         "is); a pending proposal must not sit beside a live triple")
+    marked = {N(t) for t in staged.marked} | set(new.status)
+    for target in sorted(marked, key=str):
+        if target.value in builder.marked or target in have.status:
+            status = builder.marked.get(target.value) or sorted(v.value for v in have.status[target])
+            raise ValueError(f"{target.value} is already marked ({status}); mark a target once")
+        if target in have.sourced or target in have.reifies or target in have.legacy:
+            raise ValueError(f"{target.value} is already written as a source-stated statement or node; an "
+                             "agent proposal needs an IRI of its own (another source name or version)")
+    for target in sorted(new.sourced - marked, key=str):
+        if target.value in builder.marked or target in have.status:
+            raise ValueError(f"{target.value} is an agent proposal; a source-stated statement or node "
+                             "needs an IRI of its own")
     builder.extend(staged.quads)
     builder.marked.update(staged.marked)
 
@@ -532,22 +664,35 @@ def authority_node(builder: GraphBuilder, kind: str, authority: str, local_id: o
         staged.label(node, alt, g, lang=None, predicate="skos:altLabel")
     for p, text in sorted(attrs):
         staged.add(node, p, L(text), g)
-    _commit(builder, staged)
+    _commit(builder, staged, "authority node")
     known[node] = record
     return node
 
 
-def identity_restatements(data: "ox.Store | Iterable[ox.Quad]", *,
-                          identity_graph: str) -> list[tuple[str, str, str]]:
-    """Statements about identity nodes that restate the identity graph elsewhere (review E10).
+def identity_restatements(data: "ox.Store | Iterable[ox.Quad]", *, identity_graph: str,
+                          link_graphs: Sequence[str] | None = None,
+                          cfg: "_config.Config | None" = None) -> list[tuple[str, str, str]]:
+    """Statements about identity nodes that restate the identity layer elsewhere (review E1, E10).
 
     A node is an identity node when ``identity_graph`` gives it an
     ``rdfs:label``. Returns sorted ``(node, predicate, graph)`` for every quad
-    outside ``identity_graph`` whose subject is such a node and whose
-    predicate describes the node itself (type, labels, key, source, taxon,
-    region). Referring to the node as an object, or recording that a dataset
-    column mentions it (``prov:wasDerivedFrom``), is not a restatement.
-    An empty list means each node is stated once.
+    whose subject is such a node and that either
+
+    * sits outside ``identity_graph`` and describes the node itself: type,
+      labels, key, source, taxon, region, or any other predicate the
+      identity graph states about that node (its source-column attributes); or
+    * repeats, in another graph, the exact triple a home graph states. The
+      home graphs are ``identity_graph`` and then ``link_graphs`` (default:
+      the shared ``membership`` and ``crosswalk`` graphs of the same corpus
+      version, under ``cfg``); the copy in the first home graph that holds
+      it is not reported, and when no home graph holds it every copy is. A
+      membership or crosswalk link stated again in a dataset graph is the
+      usual case: over the union of graphs it counts twice.
+
+    Referring to the node as an object, or recording that a dataset column
+    mentions it (``prov:wasDerivedFrom``), is not a restatement. An empty
+    list means each statement about a node is made once. This detects
+    double counting; it does not prevent it (combine's job, review E1).
     """
     quads = list(data)
     ns = _config.STATIC_NS
@@ -556,10 +701,30 @@ def identity_restatements(data: "ox.Store | Iterable[ox.Quad]", *,
                   ns["dcterms"] + "identifier", ns["dcterms"] + "source", ns["dcterms"] + "spatial",
                   IN_TAXON}
     g = ox.NamedNode(_absolute(identity_graph, "identity_graph"))
+    if link_graphs is None:
+        parsed = _iri.parse(g.value, cfg=cfg)
+        canonical = (parsed is not None and parsed.kind == "corpus_graph" and parsed.parts.get("name") == "identity"
+                     and _iri.corpus_graph("identity", parsed.parts["version"], cfg=cfg) == g.value)
+        link_graphs = ([_iri.corpus_graph(name, parsed.parts["version"], cfg=cfg)
+                        for name in ("membership", "crosswalk")] if canonical else [])
+    homes = [g] + [ox.NamedNode(_absolute(x, "link graph")) for x in link_graphs]
     nodes = {q.subject for q in quads if q.graph_name == g and q.predicate.value == rdfs_label}
-    out = {(q.subject.value, q.predicate.value, q.graph_name.value if isinstance(q.graph_name, ox.NamedNode)
-            else "(default)") for q in quads
-           if q.subject in nodes and q.graph_name != g and q.predicate.value in describing}
+    stated = {(q.subject, q.predicate) for q in quads if q.graph_name == g and q.subject in nodes}
+    where: dict[tuple, set] = {}
+    for q in quads:
+        if q.subject in nodes:
+            where.setdefault((q.subject, q.predicate, q.object), set()).add(q.graph_name)
+
+    def name(graph: object) -> str:
+        return graph.value if isinstance(graph, ox.NamedNode) else "(default)"
+
+    out = {(q.subject.value, q.predicate.value, name(q.graph_name)) for q in quads
+           if q.subject in nodes and q.graph_name != g
+           and (q.predicate.value in describing or (q.subject, q.predicate) in stated)}
+    for (s, p, o), graphs_ in where.items():
+        if len(graphs_) > 1:
+            home = next((h for h in homes if h in graphs_), None)
+            out.update((s.value, p.value, name(x)) for x in graphs_ if x != home)
     return sorted(out)
 
 
@@ -586,14 +751,22 @@ def add_membership(builder: GraphBuilder, row: MembershipRow, *, graph: str,
     (``justification``, else ``row.justification``, else
     :data:`SOURCE_UNSTATED_JUSTIFICATION`: the source does not say how) and
     ``schema:validFrom`` / ``schema:validThrough`` only when the row has
-    them. The triple is asserted unless ``assert_triple=False``.
+    them. The triple is asserted unless ``assert_triple=False``, and asserting
+    it is refused while any reifier in the builder states it awaiting review
+    (an agent's proposal, or a legacy ``rdf:Statement`` candidate): a pending
+    critical assertion becomes live only through a review decision.
 
     **Agent-proposed** (``agent`` + ``activity`` + ``confidence`` +
     ``evidence``): membership is critical, so the statement is recorded only
     as a reifier with D6 marks (``provenance.mark_statement``), awaiting
-    review, and never asserted (``assert_triple=True`` raises). The row's
-    ``source_iri`` is evidence the agent read, not a claim that the source
-    states the membership.
+    review, and never asserted (``assert_triple=True`` raises). It is refused
+    when its SPO is live, when its reifier is already marked, and when a
+    published row already holds that reifier (give the proposal its own
+    ``row.source``). The row's ``source_iri`` is evidence the agent read, not
+    a claim that the source states the membership.
+
+    Every check reads all quads in ``builder`` (see ``_commit``), so marks
+    loaded from other builds are seen.
     """
     cfg = builder.cfg
     g = _shared_graph(graph, cfg, ("membership",), "a membership")
@@ -647,16 +820,13 @@ def add_membership(builder: GraphBuilder, row: MembershipRow, *, graph: str,
         j = _justification(builder, justification, agent=True)
         if assert_triple is True:
             raise ValueError("an agent-proposed membership is critical and awaits review; it is never asserted")
-        if _live_anywhere(builder, N(row.member), N(p), N(row.group)):
-            raise ValueError("this membership is already asserted in a graph; a pending proposal must not "
-                             "sit beside a live triple")
         items = _text_or_iri(evidence, "evidence", required=True) + [src]
         provenance.mark_statement(staged, reifier, row.member, p, row.group, graph=g, agent=agent,
                                   activity=activity, evidence=items, confidence=confidence,
                                   criticality=provenance.criticality_of("membership"),
                                   assert_triple=False, date=date)
         staged.add(reifier, "sssom:mapping_justification", j, g)
-    _commit(builder, staged)
+    _commit(builder, staged, "membership")
     return reifier
 
 
@@ -688,12 +858,18 @@ def add_crosswalk(builder: GraphBuilder, subject: str, predicate: str, obj: str,
       ``prov:wasDerivedFrom``), its ``source_version`` (``pav:version``) and
       the evidence (IRIs as ``prov:wasDerivedFrom``, text as
       ``dcterms:description``), and the triple is asserted.
-      ``skos:exactMatch`` is allowed only here.
+      ``skos:exactMatch`` is allowed only here. Refused while a reifier in
+      the builder states the same link awaiting review.
     * ``agent`` + ``activity`` + ``confidence`` (agent-made):
       ``provenance.mark_statement`` with criticality ``critical``, so the
       statement awaits review and is **never asserted**: no live triple in
       any graph, only the reifier. The justification must be
-      :data:`AGENT_JUSTIFICATION`.
+      :data:`AGENT_JUSTIFICATION`. Refused when the link is live.
+
+    Both checks compare the SKOS-equivalent forms too: ``closeMatch``,
+    ``exactMatch`` and ``relatedMatch`` are symmetric, and ``broadMatch`` is
+    the inverse of ``narrowMatch``, so ``o closeMatch s`` counts as ``s
+    closeMatch o``.
     """
     cfg = builder.cfg
     g = _shared_graph(graph, cfg, ("crosswalk",), "a crosswalk")
@@ -736,23 +912,18 @@ def add_crosswalk(builder: GraphBuilder, subject: str, predicate: str, obj: str,
             raise ValueError("source_version belongs to a published crosswalk")
         j = _justification(builder, justification, agent=True)
         reifier = _minted(_iri.xwalk(mapping_set, _iri.stable_key(s_iri, p, o_iri), cfg=cfg), cfg, "crosswalk")
-        if _live_anywhere(builder, N(s_iri), N(p), N(o_iri)):
-            raise ValueError("this link is already asserted in a graph; a pending proposal must not sit "
-                             "beside a live triple")
         provenance.mark_statement(staged, reifier, s_iri, p, o_iri, graph=g, agent=agent, activity=activity,
                                   evidence=items, confidence=confidence,
                                   criticality=provenance.criticality_of("identity-equivalence"),
                                   assert_triple=False, date=date)
         staged.add(reifier, "sssom:mapping_justification", j, g)
-    if reifier in builder.marked:
-        raise ValueError(f"{reifier} is already marked ({builder.marked[reifier]}); mark a target once")
     existing = _reified_as(builder, N(reifier))
     if existing and existing != {ox.Triple(N(s_iri), N(p), N(o_iri))}:
         raise ValueError(f"{reifier} already reifies a different statement")
     if confidence_score is not None:
         staged.add(reifier, "sssom:confidence", L(float(confidence_score)), g)
     _vocab_check(builder, [p])
-    _commit(builder, staged)
+    _commit(builder, staged, "crosswalk")
     return reifier
 
 
@@ -782,10 +953,13 @@ def selection_set(builder: GraphBuilder, name: str, version: str, *, graph: str,
     ``graph`` is the shared identity or membership graph.
 
     Exactly one of ``published_source`` (a set a publication defines:
-    entries asserted and cited, no D6 marks) or ``agent`` + ``activity`` +
-    ``confidence`` + ``evidence`` (an agent proposal: the set node is marked
-    non-critical, and every entry is critical because it changes which units
-    a number covers, so entries stay statement-only, awaiting review).
+    entries asserted and cited, no D6 marks, refused while a reifier states
+    one of them awaiting review) or ``agent`` + ``activity`` + ``confidence``
+    + ``evidence`` (an agent proposal: the set node is marked non-critical,
+    and every entry is critical because it changes which units a number
+    covers, so entries stay statement-only, awaiting review, each with
+    ``sssom:mapping_justification`` :data:`AGENT_JUSTIFICATION`; refused when
+    an entry is live or the set IRI is already a published set).
     """
     cfg = builder.cfg
     g = _shared_graph(graph, cfg, ("identity", "membership"), "a selection set")
@@ -837,12 +1011,8 @@ def selection_set(builder: GraphBuilder, name: str, version: str, *, graph: str,
     else:
         if activity is None or confidence is None:
             raise ValueError("an agent-proposed selection set needs agent, activity, confidence and evidence")
-        if justification is not None:
-            raise ValueError("justification belongs to a published set")
+        j = _justification(builder, justification, agent=True)
         items = _text_or_iri(evidence, "evidence", required=True)
-        for what, unit, p, reifier, rationale in entries:
-            if _live_anywhere(builder, N(the_set), N(p), N(unit)):
-                raise ValueError(f"{the_set} {p} {unit} is already asserted; a pending entry must not sit beside it")
         provenance.mark_derived(staged, the_set, agent=agent, activity=activity, evidence=items,
                                 confidence=confidence, criticality=provenance.criticality_of("label"),
                                 graph=g, date=date)
@@ -852,11 +1022,9 @@ def selection_set(builder: GraphBuilder, name: str, version: str, *, graph: str,
                                       confidence=confidence,
                                       criticality=provenance.criticality_of("membership"),
                                       assert_triple=False, date=date)
+            staged.add(reifier, "sssom:mapping_justification", j, g)
             staged.add(reifier, "skos:scopeNote", ox.Literal(rationale, language="en"), g)
-    for target in staged.marked:
-        if target in builder.marked:
-            raise ValueError(f"{target} is already marked ({builder.marked[target]}); mark a target once")
-    _commit(builder, staged)
+    _commit(builder, staged, "selection set")
     return the_set
 
 
@@ -1092,7 +1260,7 @@ def ingest_dfo_smu_cu_du(builder: GraphBuilder, data: DfoSmuCuDu, *, corpus_vers
         add_crosswalk(staged, link.subject, link.predicate, link.object, mapping_set=link.mapping_set,
                       graph=xg, justification=link.justification, evidence=link.evidence,
                       published_source=link.published_source, source_version=link.source_version)
-    _commit(builder, staged)
+    _commit(builder, staged, "DFO SMU-CU-DU ingest")
     _MINTED[builder] = _MINTED[staged]
     return {"source_iri": data.source_iri, "source_version": data.source_version, "sha256": data.sha256,
             "graphs": {"identity": ig, "membership": mg, "crosswalk": xg}, "counts": dict(data.counts),

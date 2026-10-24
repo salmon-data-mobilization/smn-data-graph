@@ -457,6 +457,191 @@ def test_a_pending_link_never_sits_beside_a_live_one(b):
     assert b.nquads() == before
 
 
+def test_skos_equivalent_forms_count_as_the_same_link(b):
+    """closeMatch is symmetric and broadMatch inverts narrowMatch (SKOS S43, S44): a reasoner would make them live."""
+    agent, act = run_nodes(b)
+    g = graphs()["crosswalk"]
+    published = dict(graph=g, justification="semapv:UnspecifiedMatching", evidence="published row 4",
+                     published_source=SOURCE)
+    proposed = dict(graph=g, justification="semapv:AgentBasedMatching", evidence="e", agent=agent,
+                    activity=act, confidence="high")
+    s, o = iri.ident("cu", "psf", "180"), cu("SEL-T-01")
+    identity.add_crosswalk(b, s, "skos:closeMatch", o, mapping_set="psf-dfo-cu", **published)
+    before = b.nquads()
+    with pytest.raises(ValueError, match="already asserted"):
+        identity.add_crosswalk(b, o, "skos:closeMatch", s, mapping_set="agent", **proposed)
+    assert b.nquads() == before
+    s2, o2 = iri.ident("stock", "sasap", "107"), iri.ident("stock", "psc-frsk", "7")
+    identity.add_crosswalk(b, s2, "skos:broadMatch", o2, mapping_set="agent", **proposed)
+    before = b.nquads()
+    with pytest.raises(ValueError, match="awaiting review"):
+        identity.add_crosswalk(b, o2, "skos:narrowMatch", s2, mapping_set="psc-sasap", **published)
+    assert b.nquads() == before
+    # Negative control: s2 narrowMatch o2 is a different claim, not an entailed form; it is written.
+    identity.add_crosswalk(b, s2, "skos:narrowMatch", o2, mapping_set="psc-sasap", **published)
+    assert live(b, s2, SKOS + "narrowMatch", o2) == {g}
+    assert pending_live(b) == set() and validate.validate(b.quads).conforms
+
+
+# ==========================================================================
+# Pending critical assertions are never asserted, in either call order (S4)
+# ==========================================================================
+
+def pending_live(b):
+    """Reifiers awaiting review (RDF 1.2 or legacy RDF 1.1 form) whose SPO is live in some graph."""
+    t = provenance.terms(b.cfg)
+    pending = {q.subject for q in b.quads if q.predicate.value == t.review_status
+               and q.object.value == t.values["awaitingReview"]}
+    def parts(r, name):
+        return {q.object for q in b.quads if q.subject == r and q.predicate.value == STATIC_NS["rdf"] + name}
+    spo = set()
+    for r in pending:
+        spo |= {(x.subject, x.predicate, x.object) for x in parts(r, "reifies")}
+        legacy = [parts(r, name) for name in ("subject", "predicate", "object")]
+        if all(len(v) == 1 for v in legacy):
+            spo.add(tuple(next(iter(v)) for v in legacy))
+    return {x for x in spo if any((q.subject, q.predicate, q.object) == x for q in b.quads)}
+
+
+def XS():
+    return iri.ident("cu", "psf", "180")
+
+
+def XO():
+    return cu("SEL-T-01")
+
+
+def KEEP():
+    """Minted when called, under the test's base (module constants would use the default)."""
+    return iri.ident("stock", "psc-frsk", "7")
+
+
+WRITERS = {
+    "membership": (
+        lambda b, agent, act: identity.add_membership(
+            b, row(source="test-agent-proposals"), graph=graphs()["membership"], agent=agent, activity=act,
+            confidence="high", evidence="Report table 3 lists TEST LAKE A under TEST SOCKEYE SMU A."),
+        lambda b: identity.add_membership(b, row(), graph=graphs()["membership"])),
+    "crosswalk": (
+        lambda b, agent, act: identity.add_crosswalk(
+            b, XS(), "skos:closeMatch", XO(), mapping_set="agent-psf-dfo", graph=graphs()["crosswalk"],
+            justification="semapv:AgentBasedMatching", evidence="same index string", agent=agent,
+            activity=act, confidence="high"),
+        lambda b: identity.add_crosswalk(
+            b, XS(), "skos:closeMatch", XO(), mapping_set="psf-dfo-cu", graph=graphs()["crosswalk"],
+            justification="semapv:UnspecifiedMatching", evidence="published row 4", published_source=SOURCE)),
+    "selection set": (
+        lambda b, agent, act: identity.selection_set(
+            b, "reference", "1", graph=graphs()["membership"], label="Reference",
+            includes={KEEP(): "Complete series."}, excludes={}, agent=agent, activity=act, confidence="high",
+            evidence="Series completeness table."),
+        lambda b: identity.selection_set(
+            b, "reference", "1", graph=graphs()["membership"], label="Reference",
+            includes={KEEP(): "Complete series."}, excludes={}, published_source=SOURCE)),
+}
+
+
+@pytest.mark.parametrize("kind", sorted(WRITERS))
+@pytest.mark.parametrize("agent_first", [True, False], ids=["agent-first", "published-first"])
+def test_a_pending_statement_is_never_live_in_either_order(b, kind, agent_first):
+    agent, act = run_nodes(b)
+    propose, publish = WRITERS[kind]
+    first, second = ((lambda: propose(b, agent, act)), (lambda: publish(b)))
+    if not agent_first:
+        first, second = second, first
+    first()
+    before = b.nquads()
+    with pytest.raises(ValueError, match="awaiting review" if agent_first else "already asserted"):
+        second()
+    assert b.nquads() == before                                            # all or nothing
+    assert pending_live(b) == set()
+    assert validate.validate(b.quads).conforms
+
+
+def test_dfo_ingest_never_asserts_what_awaits_review(vocab, cfg):
+    data = identity.read_dfo_smu_cu_du(DFO_CSV, source_version=COMMIT)
+    p = GCDFO_NS + "conservationUnitOf"
+    # Agent first: a proposal of a CU -> SMU membership that the file then publishes.
+    b = GraphBuilder(vocab, cfg=cfg)
+    agent, act = run_nodes(b)
+    identity.add_membership(b, row(member=cu("SEL-T-02"), key="SEL-T-02", source="agent-prop"),
+                            graph=graphs()["membership"], agent=agent, activity=act, confidence="high",
+                            evidence="Report table 3.")
+    before = b.nquads()
+    with pytest.raises(ValueError, match="awaiting review"):
+        identity.ingest_dfo_smu_cu_du(b, data, corpus_version=CV)
+    assert b.nquads() == before and live(b, cu("SEL-T-02"), p, smu("SEL-FIA-T1")) == set()
+    assert validate.validate(b.quads).conforms
+    # Published first: once the file is ingested, the same proposal is refused.
+    b2, _, _ = _ingest(vocab, cfg)
+    agent, act = run_nodes(b2)
+    before = b2.nquads()
+    with pytest.raises(ValueError, match="already asserted"):
+        identity.add_membership(b2, row(member=cu("SEL-T-02"), key="SEL-T-02", source="agent-prop"),
+                                graph=graphs()["membership"], agent=agent, activity=act, confidence="high",
+                                evidence="Report table 3.")
+    assert b2.nquads() == before
+
+
+def _legacy_candidate(b, s, p, o, status):
+    """An RDF 1.1 rdf:Statement candidate as Codex's NuSEDS pipeline emits it, loaded from another build."""
+    t = provenance.terms(b.cfg)
+    statement = SDG + "assertion/psf-nuseds-cleaned/" + iri.stable_key(s, p, o, length=64)
+    g = iri.named_graph("psf-nuseds-cleaned", "1", "mappings")
+    for pred, value in [("rdf:type", "rdf:Statement"), ("rdf:subject", s), ("rdf:predicate", p),
+                        ("rdf:object", o), ("dcterms:source", SOURCE), (t.criticality, t.values["critical"]),
+                        (t.review_status, t.values[status])]:
+        b.add(statement, pred, value, g)
+    return statement
+
+
+@pytest.mark.parametrize("status,refused", [("awaitingReview", True), ("humanAccepted", False)])
+def test_legacy_statement_candidates_are_read_from_the_quads(vocab, cfg, status, refused):
+    """Marks loaded from another build are not in builder.marked; the gate reads the quads."""
+    data = identity.read_dfo_smu_cu_du(DFO_CSV, source_version=COMMIT)
+    s, p, o = cu("SER-T-03"), SKOS + "relatedMatch", iri.ident("du", "dfo", "SEL-DU-103")
+    b = GraphBuilder(vocab, cfg=cfg)
+    _legacy_candidate(b, o, p, s, status)        # the inverse form: relatedMatch is symmetric
+    assert b.marked == {}
+    before = b.nquads()
+    if refused:
+        with pytest.raises(ValueError, match="awaiting review"):
+            identity.ingest_dfo_smu_cu_du(b, data, corpus_version=CV)
+        assert b.nquads() == before
+    else:                                        # negative control: a decided candidate does not block
+        identity.ingest_dfo_smu_cu_du(b, data, corpus_version=CV)
+        assert live(b, s, p, o) == {graphs()["crosswalk"]}
+
+
+def test_a_target_is_marked_once_and_never_both_stated_and_proposed(b):
+    agent, act = run_nodes(b)
+    g = graphs()["membership"]
+    proposal = dict(graph=g, agent=agent, activity=act, evidence="e")
+    r = identity.add_membership(b, row(source="agent-prop"), confidence="high", **proposal)
+    with pytest.raises(ValueError, match="already marked"):          # one confidence per reifier
+        identity.add_membership(b, row(source="agent-prop"), confidence="low", **proposal)
+    assert objects(b, r, provenance.terms(b.cfg).confidence) == {N(provenance.terms(b.cfg).values["high"])}
+    # An unasserted published row still holds its reifier, so no proposal may mark it ...
+    stated = row(member=cu("SEL-T-03"), key="SEL-T-03")
+    identity.add_membership(b, stated, graph=g, assert_triple=False)
+    with pytest.raises(ValueError, match="source-stated"):
+        identity.add_membership(b, stated, confidence="high", **proposal)
+    # ... and a published row may not cite a proposal's reifier.
+    proposed = row(member=cu("SEL-T-04"), key="SEL-T-04", source="agent-prop")
+    identity.add_membership(b, proposed, confidence="high", **proposal)
+    before = b.nquads()
+    with pytest.raises(ValueError, match="agent proposal"):
+        identity.add_membership(b, proposed, graph=g, assert_triple=False)
+    assert b.nquads() == before
+    # The same holds for a selection set: a published set's IRI is not an agent's to mark.
+    identity.selection_set(b, "s", "1", graph=g, label="S", includes={KEEP(): "a"}, excludes={},
+                           published_source=SOURCE)
+    with pytest.raises(ValueError, match="source-stated"):
+        identity.selection_set(b, "s", "1", graph=g, label="S", includes={}, excludes={XS(): "b"},
+                               agent=agent, activity=act, confidence="high", evidence="e")
+    assert validate.validate(b.quads).conforms
+
+
 # ==========================================================================
 # Layer 4: selection sets
 # ==========================================================================
@@ -493,7 +678,20 @@ def test_agent_selection_set_entries_await_review(b):
     assert objects(b, s, t.review_status) == {N(t.values["agentAccepted"])}     # the set node: non-critical
     queue = review.review_queue(b.quads)
     assert len(queue) == 2 and {i.criticality for i in queue} == {"critical"}
+    for item in queue:                         # statement-only, with source, justification and status
+        assert len(reified(b, item.target)) == 1
+        assert objects(b, item.target, "sssom:mapping_justification") == {N(identity.AGENT_JUSTIFICATION)}
+        assert objects(b, item.target, t.review_status) == {N(t.values["awaitingReview"])}
+        assert objects(b, item.target, "prov:wasDerivedFrom")
+    assert objects(b, s, "sssom:mapping_justification") == set()                # the set node is not a mapping
     assert validate.validate(b.quads).conforms
+    before = b.nquads()
+    for bad in ("semapv:UnspecifiedMatching", "semapv:ManualMappingCuration"):
+        with pytest.raises(ValueError, match="AgentBasedMatching"):
+            identity.selection_set(b, "agent-proposal", "2", graph=g, label="Agent proposal",
+                                   includes={keep: "Complete series."}, excludes={}, agent=agent, activity=act,
+                                   confidence="high", evidence="e", justification=bad)
+    assert b.nquads() == before
 
 
 def test_selection_set_inputs_are_checked(b):
@@ -643,8 +841,11 @@ def test_ingest_dfo_is_all_or_nothing(cfg, tmp_path):
     assert builder.nquads() == before
 
 
-def test_a_duplicate_graph_does_not_change_roll_up_counts(vocab, cfg):
-    """Counting units through the shared graphs gives one row per unit (review E1)."""
+def test_restatements_that_change_roll_up_counts_are_reported(vocab, cfg):
+    """Counting through the shared graphs gives one row per unit; every restatement that would not is named (E1, E10).
+
+    The check detects double counting; it does not prevent it (combine's job).
+    """
     b, summary, _ = _ingest(vocab, cfg)
     store = b.to_store()
     query = f"""
@@ -665,8 +866,40 @@ def test_a_duplicate_graph_does_not_change_roll_up_counts(vocab, cfg):
     store.add(ox.Quad(N(cu("SEL-T-01")), N(RDFS + "label"), ox.Literal("TEST LAKE A"),
                       N(iri.named_graph("some-dataset", "1", "identity"))))
     assert counts(store) != expected
+    dg = iri.named_graph("some-dataset", "1", "identity")
     assert identity.identity_restatements(store, identity_graph=summary["graphs"]["identity"]) == [
-        (cu("SEL-T-01"), RDFS + "label", iri.named_graph("some-dataset", "1", "identity"))]
+        (cu("SEL-T-01"), RDFS + "label", dg)]
+
+
+def test_a_restated_link_or_attribute_is_reported(vocab, cfg):
+    b, summary, _ = _ingest(vocab, cfg)
+    ig, mg = summary["graphs"]["identity"], summary["graphs"]["membership"]
+    p = GCDFO_NS + "conservationUnitOf"
+    store = b.to_store()
+    query = f"PREFIX gcdfo: <{GCDFO_NS}> SELECT (COUNT(*) AS ?n) WHERE {{ ?cu gcdfo:conservationUnitOf ?smu }}"
+    def count():
+        return int(next(iter(store.query(query, use_default_graph_as_union=True)))["n"].value)
+    n = count()
+    assert identity.identity_restatements(store, identity_graph=ig) == []
+    # A dataset graph restating a membership the shared graph states doubles the roll-up.
+    dg = iri.named_graph("some-dataset", "1", "identity")
+    store.add(ox.Quad(N(cu("SEL-T-01")), N(p), N(smu("SEL-FIA-T1")), N(dg)))
+    assert count() == n + 1
+    assert identity.identity_restatements(store, identity_graph=ig) == [(cu("SEL-T-01"), p, dg)]
+    # With no shared membership graph named as home, neither copy is the original.
+    assert identity.identity_restatements(store, identity_graph=ig, link_graphs=[]) == sorted(
+        [(cu("SEL-T-01"), p, dg), (cu("SEL-T-01"), p, mg)])
+    # A source-column attribute restated elsewhere, even with another value, is a restatement.
+    cu_type = iri.column("dfo-smu-cu-du", COMMIT, "pacific_salmon_smu_cu_du_x_walk", "CU_Type")
+    store.add(ox.Quad(N(cu("SEL-T-02")), N(cu_type), ox.Literal("Something else"), N(dg)))
+    assert (cu("SEL-T-02"), cu_type, dg) in identity.identity_restatements(store, identity_graph=ig)
+    # A whole copy of the identity graph under a dataset graph is reported quad for quad.
+    copy = N(iri.named_graph("dup", "1", "identity"))
+    store.extend([ox.Quad(q.subject, q.predicate, q.object, copy)
+                  for q in store.quads_for_pattern(None, None, None, N(ig)) if q.subject.value.startswith(SDG + "id/")])
+    copied = {(q.subject.value, q.predicate.value) for q in store.quads_for_pattern(None, None, None, copy)}
+    reported = {(s, p_) for s, p_, g in identity.identity_restatements(store, identity_graph=ig) if g == copy.value}
+    assert reported == copied
 
 
 def test_dataset_graphs_refer_to_identity_nodes_without_restating_them(vocab, cfg):
