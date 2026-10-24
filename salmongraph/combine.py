@@ -550,9 +550,11 @@ def _caller_graphs(store, staged, graphs):
 
 _CHECKS_SCHEMA = "salmongraph-corpus-checks/1"
 _SUMMARY_SCHEMA = "salmongraph-corpus-summary/1"
-#: SSSOM's value for a mapping set whose licence is not known. The corpus
-#: crosswalk mixes sources whose terms differ; a public release needs a stated
-#: licence first (ADR-0001 D2).
+#: The licence sssom-py, SSSOM's reference implementation, writes when none is
+#: given (``DEFAULT_LICENSE`` in ``sssom/constants.py``, read 2026-10-24); the
+#: SSSOM 1.1 schema itself says only that a set with no licence has none. The
+#: corpus crosswalk mixes sources whose terms differ, so a public release
+#: states a licence first (ADR-0001 D2).
 _SSSOM_UNSPECIFIED_LICENSE = "https://w3id.org/sssom/license/unspecified"
 _WRITTEN_GRAPHS = ("identity", "membership", "crosswalk", "quality", "vocab-pins")
 _CHECK_KEYS = ("id", "other", "join", "measure", "other_measure", "tolerance", "expect")
@@ -1079,7 +1081,7 @@ def _side(con, store, data, measure, kind, cfg, label):
                   if isinstance(q.subject, ox.NamedNode)})
     table = data["table"]
     prefix = cfg.base + "id/" + iri.segment(kind) + "/"
-    view = f"rows_{hashlib.sha256((data['iri'] + measure).encode()).hexdigest()[:16]}"
+    view = "rows_" + iri.stable_key(data["iri"], measure, kind)
     con.register(view + "_all", table)
     con.register(view + "_obs", pa.table({"obs_iri": pa.array(obs, pa.string())}))
     candidates = []
@@ -1411,8 +1413,8 @@ def _discrepancies(units, inputs, cfg):
         check_key = hashlib.sha256(_det_json(check)).hexdigest()
         slug = inputs[unit["source"]]["slug"]
         for pair in unit["pairs"]:
-            if pair["link"] is not None and pair["link"]["state"] != "live":
-                continue                       # pending link: evidence for review, not an annotation
+            if pair["provisional"]:
+                continue        # a pending link or pending semantics: evidence for review, not an annotation
             for c in pair["comparisons"]:
                 if c["within_tolerance"]:
                     continue

@@ -78,12 +78,13 @@ def _vocab(root: Path, cfg: config.Config) -> VocabIndex:
     return VocabIndex(sources, cfg=cfg, offline=True)
 
 
-def _spec(slug, version, authority, measures, rows, checks=()):
+def _spec(slug, version, authority, measures, rows, checks=(), marks=None):
     names = list(measures)
     columns = [{"name": "stock", "role": "identifier", "datatype": "string"},
                {"name": "year", "role": "dimension", "datatype": "integer"}]
     columns += [{"name": m, "role": "measure", "datatype": "number", "concept": measures[m],
-                 "unit": "unit:NUM", "year_basis": "smn:broodYear"} for m in names]
+                 "unit": "unit:NUM", "year_basis": "smn:broodYear",
+                 **({"mark": (marks or {})[m]} if m in (marks or {}) else {})} for m in names]
     text = io.StringIO()
     writer = csv.writer(text, lineterminator="\n")
     writer.writerow(["stock", "year", *names])
@@ -112,7 +113,7 @@ def _check(check_id, other, measure, other_measure, tolerance=0.005):
             "expect": "A hypothesis to test, not an established equivalence."}
 
 
-def _build(root: Path, vocab: VocabIndex, document, csv_text) -> Path:
+def _build(root: Path, vocab: VocabIndex, document, csv_text, run=None) -> Path:
     raw = root / "raw"
     raw.mkdir(parents=True)
     (raw / "source.csv").write_text(csv_text)
@@ -121,7 +122,8 @@ def _build(root: Path, vocab: VocabIndex, document, csv_text) -> Path:
     path = root / "spec.yaml"
     path.write_text(yaml.safe_dump(document, sort_keys=False))
     with config.override(vocab.cfg):
-        result = build_dataset(load_spec(path), build_date=DATE, vocab=vocab, raw_dir=raw, out_dir=root / "build")
+        result = build_dataset(load_spec(path), build_date=DATE, vocab=vocab, raw_dir=raw, out_dir=root / "build",
+                               run=run)
     return result.out_dir
 
 
@@ -152,8 +154,12 @@ def corpus_inputs(tmp_path_factory):
         "source-two-references": _spec(
             "fixture-source", "2026.05", "fixture-src", {"escapement": ESCAPEMENT}, SOURCE_ROWS,
             SOURCE_CHECKS + (_check("escapement-vs-two", "fixture-reference-two", "escapement", "efs"),)),
+        "marked-source": _spec(
+            "fixture-source", "2026.06", "fixture-src", {"escapement": ESCAPEMENT}, SOURCE_ROWS, SOURCE_CHECKS,
+            marks={"escapement": {"aspect": "measure-counts", "confidence": "high",
+                                  "evidence": ["Fixture agent reading of what the column counts; needs review."]}}),
     }.items():
-        builds[name] = _build(root / name, vocab, document, text)
+        builds[name] = _build(root / name, vocab, document, text, run=RUN if name == "marked-source" else None)
     return {"vocab": vocab, "cfg": cfg, "builds": builds, "root": root}
 
 
@@ -660,3 +666,17 @@ def test_a_changed_manifest_is_caught_before_checks_run(corpus_inputs, tmp_path,
     with pytest.raises(ValueError, match="observations.parquet"):
         combine.run_cross_source_checks(store, corpus_version=CV, build_date=DATE,
                                         parquet_dirs=[corpus_inputs["builds"]["reference"], copy])
+
+
+def test_numbers_through_pending_semantics_are_evidence_not_annotations(corpus_inputs, tmp_path, cfg):
+    result = run(corpus_inputs, tmp_path, ("reference", "marked-source"))
+    data = checks(result)
+    live = pair(unit(data, "escapement-vs-efs"), node("fixture-src", "101"))
+    assert live["link"]["state"] == "live" and live["review_status"]["source"] == ["awaitingReview"]
+    assert live["provisional"] is True and live["within"] == 3
+    assert data["discrepancies"] == [] and result.discrepancies == {}
+    store = disk_store(result)
+    qg = ox.NamedNode(result.graphs["quality"])
+    assert not list(store.quads_for_pattern(None, N("rdf:type"), N("dqv:QualityAnnotation"), qg))
+    summary = json.loads(result.files["summary.json"].read_text())
+    assert summary["review_counts"]["awaitingReview"] > 1     # the build's pending binding and the proposal
