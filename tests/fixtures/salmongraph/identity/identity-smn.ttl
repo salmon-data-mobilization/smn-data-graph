@@ -1,0 +1,19 @@
+# Test fixture: identity terms standing in for the smn flat build (not real smn content).
+# Domains and ranges copy the real ones the identity module depends on.
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix smn: <https://w3id.org/smn/> .
+
+<https://w3id.org/smn> a owl:Ontology ;
+    owl:versionInfo "identity-fixture" .
+
+smn:Population a owl:Class .
+smn:Deme a owl:Class .
+smn:ReportingOrManagementStratum a owl:Class .
+smn:Stock a owl:Class ; rdfs:subClassOf smn:ReportingOrManagementStratum .
+
+smn:populationOf a owl:ObjectProperty ;
+    rdfs:domain smn:Population ; rdfs:range smn:ReportingOrManagementStratum ;
+    owl:inverseOf smn:hasPopulation .
+smn:hasPopulation a owl:ObjectProperty .
+smn:demeOf a owl:ObjectProperty ; rdfs:domain smn:Deme ; rdfs:range smn:Population .

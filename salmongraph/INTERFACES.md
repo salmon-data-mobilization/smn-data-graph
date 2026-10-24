@@ -21,7 +21,7 @@ name is missing from this file.
 | `provenance` | **working (minimal)** | D6 marks, review status, agent and activity nodes, corp: profile terms |
 | `spec` | **working (bounded v1)** | local schema/YAML parsing, deterministic CURIE expansion, semantic/vocabulary validation; no source fetch or review decisions |
 | `executor` | **working (bounded)** | private deterministic dataset build, genuine SDP round trip, graph compiler, observation Parquet, validation and review queue |
-| `identity` | stub | authority nodes, published membership, crosswalks, selection sets |
+| `identity` | **working** | authority nodes minted once in the shared identity graph, published membership, published and agent crosswalks, selection sets, DFO SMU-CU-DU ingestion |
 | `combine` | **partial** | guarded corpus path and verified dataset loading; corpus assembly/shared graphs/cross-source checks remain stubs |
 | `shapes/`, `validate` | **working (bounded)** | local SHACL + original-quad structural gates; not scientific approval |
 | `review` | **partial** | pending queues/CSV/status counts work; human decisions and views remain stubs |
@@ -183,9 +183,9 @@ else. Key observations, crosswalks and memberships on source identifiers or
 | dataset `identity` | `named_graph(slug, v, "identity")` | executor | authority nodes this dataset mentions |
 | dataset `cube` | `named_graph(slug, v, "cube")` | executor | RDF Data Cube / SOSA aggregates |
 | dataset `provenance` | `named_graph(slug, v, "provenance")` | executor | build activity, inputs, checksums, tool versions, `VocabIndex.provenance()` |
-| shared `identity` | `corpus_graph("identity", cv)` | combine / identity | nodes from published identity sources |
-| shared `membership` | `corpus_graph("membership", cv)` | combine / identity | published roll-ups (reified) |
-| shared `crosswalk` | `corpus_graph("crosswalk", cv)` | combine / identity | equivalence assertions (reified, SSSOM terms) |
+| shared `identity` | `corpus_graph("identity", cv)` | combine / identity | every identity node, minted once with its label, key and source; source-column predicates of identity sources; selection sets |
+| shared `membership` | `corpus_graph("membership", cv)` | combine / identity | published roll-ups (asserted and reified); agent proposals (reified only) |
+| shared `crosswalk` | `corpus_graph("crosswalk", cv)` | combine / identity | mapping assertions between identity systems (reified, SSSOM terms; agent proposals reified only) |
 | shared `quality` | `corpus_graph("quality", cv)` | combine | DQV annotations of cross-source discrepancies |
 | shared `review` | `corpus_graph("review", cv)` | review | human decision records |
 | shared `vocab-pins` | `corpus_graph("vocab-pins", cv)` | combine | `VocabIndex.provenance()` + `provenance.profile_vocabulary()` |
@@ -269,6 +269,7 @@ schema.org. Every term below is declared by `profile_vocabulary()`.
 | `corp:reviewStatus` | `schema:creativeWorkStatus` is closest, but its domain is a creative work and its values are free text, and the PSC CV already uses it on its concepts ("active"), so reusing it would mix review states with PSC term statuses in one store. PAV has who and when (`pav:curatedBy`, `pav:curatedOn`, used by `review.py`) but no state; SSSOM, DQV, PROV, VoID and DCAT have none. |
 | `corp:confidenceLevels`, `corp:criticalityLevels`, `corp:reviewStatuses` | SKOS concept schemes holding the values of the three properties above. |
 | `corp:highConfidence`, `corp:mediumConfidence`, `corp:lowConfidence`, `corp:critical`, `corp:nonCritical`, `corp:agentAccepted`, `corp:awaitingReview`, `corp:humanAccepted`, `corp:humanAmended`, `corp:rejected` | Values of the properties above, as SKOS concepts with the ADR token as `skos:notation`. |
+| `corp:excludes` | A selection set deliberately leaving a unit out, for a stated reason. `prov:hadMember` has no negation, and no PROV, DCAT, SKOS, SSSOM or schema.org property says "not a member". Declared by `identity.selection_set` in the graph where it is used, not by `profile_vocabulary()`. |
 
 Reused instead of minted: evidence (`prov:wasDerivedFrom`, `prov:value`),
 agent (`prov:wasAttributedTo`), activity (`prov:wasGeneratedBy`), dates
@@ -277,7 +278,7 @@ agent (`prov:wasAttributedTo`), activity (`prov:wasGeneratedBy`), dates
 (`schema:validFrom`, `schema:validThrough`), selection-set inclusion
 (`prov:Collection`, `prov:hadMember`). The architecture's placeholders
 `corp:validFrom`, `corp:SelectionSet` and `corp:includes` are therefore not
-needed; `corp:excludes` may be (identity.py docstring).
+needed; `corp:excludes` is (table above).
 
 ## 7. Files and locations
 
@@ -454,11 +455,94 @@ always report publication readiness as false. No build uploads an artifact.
 
 ### `salmongraph.identity`
 
-`MembershipRow`, `authority_node(builder, kind, authority, local_id, *, graph, label, source, types=(), species=None, region=None, identifier=None)`,
-`load_dfo_smu_cu_du(path, *, source_version) -> list[MembershipRow]`,
-`add_membership(builder, row, *, graph, predicate="skos:broader", assert_triple=True)`,
-`add_crosswalk(builder, subject, predicate, obj, *, mapping_set, graph, justification, evidence, confidence_score=None, published_source=None, agent=None, activity=None, confidence=None, date=None)`,
-`selection_set(builder, name, version, *, graph, label, includes, excludes, agent=None, activity=None)`.
+Records: `IdentityNode`, `MembershipRow` (adds `predicate`, `justification`,
+`evidence`, all defaulting to empty), `CrosswalkRow`, `DfoSmuCuDu`,
+`MembershipRule`. Constants: `MEMBERSHIP_PREDICATES`, `CROSSWALK_PREDICATES`,
+`PUBLISHED_ONLY_PREDICATES`, `AGENT_JUSTIFICATION`,
+`SOURCE_UNSTATED_JUSTIFICATION`, `SEMAPV_JUSTIFICATIONS`, `IN_TAXON`,
+`DFO_SMU_CU_DU_REPO`, `DFO_SMU_CU_DU_FILE`, `DFO_SMU_CU_DU_COLUMNS`,
+`DFO_SPECIES_TAXA`.
+
+```python
+authority_node(builder, kind, authority, local_id, *, graph, label, source, types=(), species=None,
+               region=None, identifier=None, alt_labels=(), attributes=()) -> iri
+add_membership(builder, row, *, graph, predicate=None, assert_triple=None, justification=None,
+               agent=None, activity=None, confidence=None, evidence=None, date=None) -> reifier
+add_crosswalk(builder, subject, predicate, obj, *, mapping_set, graph, justification, evidence,
+              confidence_score=None, published_source=None, agent=None, activity=None,
+              confidence=None, date=None, source_version=None) -> reifier
+selection_set(builder, name, version, *, graph, label, includes, excludes, agent=None, activity=None,
+              confidence=None, evidence=None, date=None, published_source=None,
+              justification=None) -> iri
+read_dfo_smu_cu_du(path, *, source_version, source_iri=None, schema_path=None) -> DfoSmuCuDu
+load_dfo_smu_cu_du(path, *, source_version, source_iri=None, schema_path=None) -> list[MembershipRow]
+ingest_dfo_smu_cu_du(builder, data, *, corpus_version) -> summary dict
+identity_restatements(data, *, identity_graph) -> [(node, predicate, graph)]
+```
+
+Changed from the stub: `add_membership` no longer defaults to
+`skos:broader`, which is refused. `predicate` comes from the call or the
+row, and the old `assert_triple=True` default is now `None`: a published row
+is asserted, an agent proposal never is.
+
+- **Minted once (review E1, E10).** `authority_node` writes only into
+  `corpus_graph("identity", cv)`. It writes `prov:Entity` plus `types`
+  (smn/gcdfo classes checked at the builder's pins), `rdfs:label` (verbatim,
+  no language tag), `dcterms:identifier` (the source key verbatim),
+  `dcterms:source`, `obo:RO_0002162` ("in taxon") for an NCBITaxon species,
+  `dcterms:spatial` for a `region` node, `skos:altLabel`, and source-column
+  attributes as literals. A repeat call with the same label, source and key
+  is a no-op; a different one raises. Dataset graphs refer to the node; they
+  must not restate its type, labels, key, source, taxon or region.
+  `identity_restatements` lists every restatement.
+- **Membership (review S2, S5).** Only the `MEMBERSHIP_PREDICATES` (member to
+  group), checked against the nodes' kinds and authorities:
+  `gcdfo:conservationUnitOf` (DFO CU to DFO SMU), `smn:populationOf`
+  (population to DFO CU; gcdfo restates its range as `gcdfo:ConservationUnit`)
+  and `smn:demeOf`. Refused: `skos:broader` and the rest of its family,
+  `gcdfo:hasConservationUnit` (domain `gcdfo:StockManagementUnit`), the inverse
+  predicates and `owl:sameAs`. No predicate fits a site.
+- **Published rows are source-stated.** A published membership is asserted and
+  reified, with `dcterms:source`, `prov:wasDerivedFrom` (IRIs only),
+  `pav:version` and `sssom:mapping_justification`. When the source does not
+  say how a row was made, the justification is
+  `SOURCE_UNSTATED_JUSTIFICATION` (`semapv:UnspecifiedMatching`). Text evidence
+  goes in `dcterms:description`. `schema:validFrom`/`validThrough` are written
+  only when the source states them. The same applies to published crosswalk
+  rows and published selection sets.
+- **Agent proposals are statement-only (review S4).** An agent-proposed
+  membership, crosswalk or selection entry is marked by
+  `provenance.mark_statement` as critical and awaitingReview. It is never a
+  live triple in any graph, and it is refused when its SPO is already live.
+  Its justification must be `semapv:AgentBasedMatching`, which is refused on
+  published rows (the shapes agree).
+- **exactMatch (review S5).** Only a published source may state
+  `skos:exactMatch`. Agents propose `closeMatch`, `broadMatch`, `narrowMatch`
+  or `relatedMatch`, with the numbers as evidence. The crosswalk reifier is
+  `xwalk(mapping_set, stable_key(s, p, o))` for an agent proposal, plus the
+  source and version for a published row (review E6).
+- **Never a vocabulary subject.** Every subject written is a corpus IRI.
+  Membership and crosswalk ends must be canonical `iri.ident` nodes. Nothing
+  is minted under `https://w3id.org/smn/`, whatever `SALMONGRAPH_BASE` says.
+  Every call validates first and changes the builder all at once or not at all.
+- **DFO SMU-CU-DU.** `read_dfo_smu_cu_du` checks the header, the LinkML
+  schema's slots and enums, the unique `CU_Full_Index`, key whitespace,
+  agreement between rows that repeat an SMU or DU, and multi-DU cells
+  (`;`-separated, each `DU_Number` equal to its zero-padded index). It yields:
+  - `region`, `smu`, `cu` and `du` nodes under authority `dfo`;
+  - CUs typed `gcdfo:ConservationUnit` (bins and deprecated units included,
+    with `CU_Type` kept verbatim), SMUs typed `gcdfo:StockManagementUnit`,
+    and DUs untyped (no smn/gcdfo class);
+  - CU-to-SMU `gcdfo:conservationUnitOf` memberships;
+  - `skos:relatedMatch` CU-DU pairs. The file pairs CUs and DUs many-to-many,
+    so these pairs are not memberships.
+
+  Attributes use source-column IRIs
+  `iri.column("dfo-smu-cu-du", version, "pacific_salmon_smu_cu_du_x_walk", column)`.
+  The default `source_iri` is the CSV on GitHub at the commit, and a dated
+  version needs an explicit one. `ingest_dfo_smu_cu_du` writes into the three
+  shared graphs and returns the source pin (`sha256` of the CSV) for the
+  caller's provenance graph.
 
 ### `salmongraph.combine`
 
