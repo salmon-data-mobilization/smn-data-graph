@@ -848,8 +848,11 @@ def _prior_corpus(destination: Path, corpus_version: str):
 def _crosswalk_inputs(crosswalks, identity):
     if isinstance(crosswalks, (str, Path)) or not isinstance(crosswalks, Sequence):
         raise ValueError("combine: crosswalks must be a sequence of CrosswalkRow / CrosswalkProposal")
-    published, proposals = [], []
-    for item in dict.fromkeys(crosswalks):
+    published, proposals, seen = [], [], []
+    for item in crosswalks:
+        if item in seen:
+            continue                   # the same input twice is one assertion
+        seen.append(item)
         if isinstance(item, identity.CrosswalkRow):
             published.append(item)
         elif isinstance(item, CrosswalkProposal):
@@ -1441,7 +1444,8 @@ def _discrepancies(units, inputs, cfg):
                 out.append({
                     "annotation": iri.quality(slug, check["id"], iri.stable_key(
                         check_key, c["source_obs"], c["reference_obs"], link or "identity", explanation), cfg=cfg),
-                    "measurement": iri.quality(slug, check["id"], pair_key, "relative-difference", cfg=cfg),
+                    "measurement": None if c["relative_difference"] is None else
+                    iri.quality(slug, check["id"], pair_key, "relative-difference", cfg=cfg),
                     "check": check["id"], "source": unit["source"], "reference": unit["reference"],
                     "source_column": unit["source_column"], "reference_column": unit["reference_column"],
                     "source_obs": c["source_obs"], "reference_obs": c["reference_obs"], "year": c["year"],
@@ -1497,19 +1501,19 @@ def _quality_quads(checks, graph, software, activity, cfg):
     b.add(metric, "skos:editorialNote", note, graph)
     for d in found:
         annotation, measurement = d["annotation"], d["measurement"]
-        b.type(measurement, "dqv:QualityMeasurement", graph)
-        b.add(measurement, "dqv:computedOn", d["source_obs"], graph)
-        b.add(measurement, "dqv:isMeasurementOf", metric, graph)
-        if d["relative_difference"] is not None:
+        if d["relative_difference"] is not None:    # undefined against a reference value of 0
+            b.type(measurement, "dqv:QualityMeasurement", graph)
+            b.add(measurement, "dqv:computedOn", d["source_obs"], graph)
+            b.add(measurement, "dqv:isMeasurementOf", metric, graph)
             b.add(measurement, "dqv:value", L(float(d["relative_difference"])), graph)
-        b.add(measurement, "prov:wasDerivedFrom", d["reference_obs"], graph)
-        b.add(measurement, "prov:wasGeneratedBy", activity, graph)
+            b.add(measurement, "prov:wasDerivedFrom", d["reference_obs"], graph)
+            b.add(measurement, "prov:wasGeneratedBy", activity, graph)
+            b.add(annotation, "prov:wasDerivedFrom", measurement, graph)
         b.type(annotation, "dqv:QualityAnnotation", graph)
         b.add(annotation, "oa:motivatedBy", "dqv:qualityAssessment", graph)
         b.add(annotation, "oa:hasTarget", d["source_obs"], graph)
         b.add(annotation, "oa:hasTarget", d["reference_obs"], graph)
         b.add(annotation, "dqv:inDimension", iri.profile_concept("discrepancy-explanations", d["explanation"], cfg=cfg), graph)
-        b.add(annotation, "prov:wasDerivedFrom", measurement, graph)
         if d["link"]:
             b.add(annotation, "prov:wasDerivedFrom", d["link"], graph)
         b.add(annotation, "prov:wasGeneratedBy", activity, graph)

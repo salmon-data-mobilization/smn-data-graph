@@ -668,6 +668,27 @@ def test_a_changed_manifest_is_caught_before_checks_run(corpus_inputs, tmp_path,
                                         parquet_dirs=[corpus_inputs["builds"]["reference"], copy])
 
 
+def test_a_zero_reference_value_has_no_invented_relative_difference(cfg):
+    assert combine._relative(0.0, 0.0) == 0.0
+    assert combine._relative(5.0, 0.0) is None
+    assert combine._relative(110.0, 100.0) == pytest.approx(0.1)
+    source = iri.obs("fixture-source", "2026.02", "101", 2000, ESCAPEMENT)
+    reference = iri.obs("fixture-reference", "2026.01", "A", 2000, EFS)
+    found = {"annotation": iri.quality("fixture-source", "zero-check", "k"), "measurement": None,
+             "check": "zero-check", "source_obs": source, "reference_obs": reference, "year": 2000,
+             "source_value": 5.0, "reference_value": 0.0, "relative_difference": None, "tolerance": 0.005,
+             "source_column": iri.column("fixture-source", "2026.02", "series", "escapement"),
+             "reference_column": iri.column("fixture-reference", "2026.01", "series", "efs"),
+             "kind": "equivalence", "link": None, "explanation": "unexplained", "matched": None}
+    graph = iri.corpus_graph("quality", CV)
+    quads = combine._quality_quads({"discrepancies": [found]}, graph, iri.software_agent("salmongraph", "0.1.0"),
+                                   iri.activity("combine", CV), cfg)
+    assert not [q for q in quads if q.object == N("dqv:QualityMeasurement")]
+    (body,) = [q.object.value for q in quads if q.predicate == N("oa:bodyValue")]
+    assert "undefined (reference value 0)" in body
+    assert validate.validate(quads).conforms
+
+
 def test_numbers_through_pending_semantics_are_evidence_not_annotations(corpus_inputs, tmp_path, cfg):
     result = run(corpus_inputs, tmp_path, ("reference", "marked-source"))
     data = checks(result)
