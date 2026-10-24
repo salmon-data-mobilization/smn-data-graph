@@ -28,7 +28,7 @@ def fixture():
 
 
 def pending(builder, graph, name="one", *, criticality="critical", confidence="high", date=None,
-            statement=True, evidence=None, agents=None, activities=None):
+            statement=True, evidence=None, agents=None, activities=None, predicate="skos:closeMatch"):
     target = iri.xwalk("fixture", name)
     agents = agents or [iri.model_agent("fixture-model")]
     activities = activities or [iri.activity("agent-run", "fixture-run")]
@@ -37,7 +37,7 @@ def pending(builder, graph, name="one", *, criticality="critical", confidence="h
             "criticality": criticality, "confidence": confidence, "graph": graph, "date": date}
     if statement:
         provenance.mark_statement(builder, target, iri.ident("stock", "source-a", name),
-                                  "skos:closeMatch", iri.ident("stock", "source-b", name), **args)
+                                  predicate, iri.ident("stock", "source-b", name), **args)
     else:
         provenance.mark_derived(builder, target, **args)
     for activity in activities[1:]:
@@ -163,7 +163,8 @@ def test_critical_then_recorded_dependency_then_iri_sorting():
     a = pending(builder, graph, "a")
     z = pending(builder, graph, "z")
     b = pending(builder, graph, "b")
-    noncritical = pending(builder, graph, "noncritical", criticality="non-critical", confidence="low")
+    noncritical = pending(builder, graph, "noncritical", criticality="non-critical", confidence="low",
+                          predicate="rdfs:seeAlso")
     observation(builder, graph, "z-child", z)
     for n in range(3):
         observation(builder, graph, f"noncritical-{n}", noncritical)
@@ -194,7 +195,9 @@ def test_status_counts_unique_targets_all_actual_statuses_and_no_approval_for_ra
     builder, graph = fixture()
     pending(builder, graph)
     terms = provenance.terms()
-    for token in ("agentAccepted", "humanAccepted", "humanAmended", "rejected"):
+    # An agentAccepted record is checked against its marks, so it carries real ones.
+    pending(builder, graph, "accepted-by-agent", criticality="non-critical", statement=False)
+    for token in ("humanAccepted", "humanAmended", "rejected"):
         node = iri.xwalk("fixture", token.lower())
         builder.add(node, terms.review_status, terms.values[token], graph)
     data = builder.quads * 2
