@@ -1,4 +1,4 @@
-"""Local forward-candidate adapter cases; no default-pin or release claim."""
+"""Adopted local SDK preparation; no upstream release or publication claim."""
 
 from __future__ import annotations
 
@@ -32,6 +32,10 @@ change_mapping = _shared.change_mapping
 
 @pytest.fixture(autouse=True)
 def boundaries(monkeypatch):
+    # urllib3 probes IPv6 loopback support once at import (bind ::1, port 0).
+    # Initialize that dependency before operation guards; do not count its
+    # platform probe as a planning call or claim import-time network isolation.
+    import urllib3.util.connection  # noqa: F401
     calls = []
 
     def blocked(*args, **kwargs):
@@ -254,7 +258,7 @@ def test_drift_during_output_staging_refuses_before_replacement(sdp, tmp_path, m
         return result
 
     monkeypatch.setattr(tempfile, "mkstemp", drift)
-    with pytest.raises(ValueError, match="source SDP changed|source-bound local3f5320a"):
+    with pytest.raises(ValueError, match="source SDP changed|locally installed SDK3f5320a"):
         plan_dataset_publication(sdp, manifest_path=target, eml_path=eml, public=False)
     assert injected and target.read_bytes() == b"prior" and eml.read_bytes() == b"prior eml"
     assert stat.S_IMODE(target.stat().st_mode) == 0o640
@@ -327,8 +331,8 @@ def test_output_payloads_private_from_creation(sdp, tmp_path, monkeypatch, mode)
                for p in (target, eml))
 
 
-def _installed(code, *args):
-    return subprocess.run([sys.executable, "-B", "-c", code, *map(str, args)],
+def _installed(code, *args, python=sys.executable):
+    return subprocess.run([python, "-B", "-c", code, *map(str, args)],
                           cwd=Path(__file__).parents[1], text=True, capture_output=True,
                           env={"PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"})
 
@@ -345,10 +349,10 @@ from salmongraph.publish.knb import plan_dataset_publication
 try:
     plan_dataset_publication(Path(sys.argv[1]), manifest_path=Path(sys.argv[2]), public=False)
 except ValueError as exc:
-    assert "source-bound local3f5320a" in str(exc)
+    assert "locally installed SDK3f5320a" in str(exc)
 else:
     raise AssertionError("installed943 was not refused")
-''', sdp, target)
+''', sdp, target, python="/Users/brettjohnson/code/smn-data-graph/.cache/coordination-runtimes/0112ecd-sdk943/bin/python")
     assert run.returncode == 0, run.stderr
     assert target.read_bytes() == b"prior" and tree(sdp) == before
 

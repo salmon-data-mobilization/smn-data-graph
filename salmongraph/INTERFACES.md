@@ -1008,8 +1008,10 @@ store, fetch remote contexts, verify source bytes or certify rights/publication.
 
 `knb.plan_dataset_publication` requires an explicit public boolean matching a final
 EML sidecar and confirmed rights with nonempty evidence. These are supplied claims,
-not authenticated permissions. It uses the pinned SDK's dry run and closed input
-inventory on a scratch copy, in the test environment, with offline/schema guards.
+not authenticated permissions. It calls the pinned SDK's source-preserving
+`prepare_sdp_for_knb` API for a closed input inventory and private test plan.
+The local Git installation and every loaded runtime file are verified against
+the exact committed source before planning and before output replacement.
 The output is a private, non-executable review wrapper containing the exact SDK
 manifest bytes and generated object bytes; it is not a live-ready publication
 manifest. Raw data can be embedded and must remain local.
@@ -1035,12 +1037,16 @@ adapters to the existing verifier/query, with no server or publication action.
 
 ## 10. Known gaps in this version
 
-- Core interoperability is tested against public metasalmonpy commit
-  `943fe1f50d7ac5b88b8be81250dca2e7aeb0f632`, including its canonical
-  `semapv:AgentBasedMatching` support. The current dependency URL and lockfile
-  both reference this immutable commit. Current focused checks use the separately
-  verified isolated coordination runtime; they do not certify every existing
-  primary-checkout environment or a fresh installation on another machine.
+- This local integration branch pins metasalmonpy commit
+  `3f5320abcc9cba653cee4bd78bae4c580d3b8477` from its retained local Git repository.
+  It adds source-preserving preparation to public base `943fe1f`, retaining
+  version 0.6.0 and `semapv:AgentBasedMatching`. The dependency and lockfile use
+  the actual local Git URL and full revision, not an unpublished GitHub archive.
+  KNB planning verifies genuine installation metadata and all runtime bytes
+  against that commit's tree. The local repository must remain available.
+  This is a local adoption, not an upstream release or a portable installation
+  contract. Existing frozen builds keep their original provenance and hashes;
+  the app, plugin and former coordination runtime are separate consumers.
 - `sdpv:` has no published home (3.2).
 - Decisions are applied to RDF only. Observation Parquet `review_status` is a
   per-row aggregate of column marks with no target IRI, so a reviewed Parquet view

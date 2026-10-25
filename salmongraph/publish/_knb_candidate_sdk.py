@@ -1,13 +1,15 @@
-"""Development-only binding proof for the isolated local KNB candidate.
+"""Exact local-Git installation proof for the adopted KNB preparation SDK.
 
-This is deliberately not a released-install strategy. Installed943 is neither
-relabeled nor accepted: the caller must bind the exact local3f5320a checkout before
-graph imports. No SDK source, installed metadata, pin or environment is changed.
+The immutable local commit is not an upstream release. Verify both genuine
+installation metadata and every runtime byte against its retained Git tree.
+No source-import fallback or substitution of distribution metadata is allowed.
 """
 
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata as importlib_metadata
+import json
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
@@ -37,15 +39,28 @@ def _runtime(relative):
 
 
 def snapshot(ms):
-    """Refuse wrong roots, dirty checkouts and runtime bytes outside exact Git."""
+    """Refuse wrong installs, dirty reference checkouts and bytes outside Git."""
+    try:
+        distribution = importlib_metadata.distribution("metasalmonpy")
+        direct = json.loads(distribution.read_text("direct_url.json") or "{}")
+        installed = Path(distribution.locate_file("metasalmonpy"))
+    except (importlib_metadata.PackageNotFoundError, ValueError, TypeError) as exc:
+        raise ValueError("KNB planning requires the exact locally installed SDK3f5320a") from exc
+    if (not isinstance(direct, dict) or direct.get("url") != ROOT.as_uri()
+            or direct.get("vcs_info") != {"vcs": "git", "commit_id": COMMIT,
+                                          "requested_revision": COMMIT}
+            or "dir_info" in direct or "archive_info" in direct
+            or distribution.version != "0.6.0"):
+        raise ValueError("KNB planning requires the exact locally installed SDK3f5320a")
     origin = Path(getattr(ms, "__file__", ""))
-    expected_init = ROOT / "__init__.py"
-    if (origin != expected_init or origin.is_symlink() or ROOT.resolve() != ROOT
+    expected_init = installed / "__init__.py"
+    if (origin != expected_init or origin.is_symlink() or installed.resolve() != installed
+            or ROOT.resolve() != ROOT
             or getattr(ms, "__version__", None) != "0.6.0"
-            or list(getattr(ms, "__path__", [])) != [str(ROOT)]
+            or list(getattr(ms, "__path__", [])) != [str(installed)]
             or getattr(getattr(ms, "__spec__", None), "origin", None) != str(expected_init)
             or sys.modules.get("metasalmonpy") is not ms):
-        raise ValueError("KNB candidate requires the exact source-bound local3f5320a SDK, not installed943")
+        raise ValueError("KNB planning requires the exact locally installed SDK3f5320a")
     if (_git("rev-parse", "HEAD").decode().strip() != COMMIT
             or _git("rev-parse", "HEAD^{tree}").decode().strip() != TREE
             or _git("rev-parse", "--show-toplevel").decode().strip() != str(ROOT)
@@ -64,8 +79,8 @@ def snapshot(ms):
                 raise ValueError("candidate runtime Git entries must be regular files")
             expected[relative] = blob.decode("ascii")
     actual = {}
-    for path in ROOT.rglob("*"):
-        relative = path.relative_to(ROOT).as_posix()
+    for path in installed.rglob("*"):
+        relative = path.relative_to(installed).as_posix()
         if _runtime(relative) and not path.is_dir():
             if path.is_symlink() or not path.is_file():
                 raise ValueError("candidate SDK runtime contains a link or special file")
@@ -96,8 +111,8 @@ def snapshot(ms):
             if file is None:
                 raise ValueError("candidate SDK has a loaded module without source evidence")
             path = Path(file)
-            if (not path.is_relative_to(ROOT) or path.is_symlink()
-                    or path.relative_to(ROOT).as_posix() not in expected
+            if (not path.is_relative_to(installed) or path.is_symlink()
+                    or path.relative_to(installed).as_posix() not in expected
                     or getattr(getattr(module, "__spec__", None), "origin", None) != str(path)):
                 raise ValueError("candidate SDK loaded modules do not match its verified source root")
     return {"version": ms.__version__, "source_sha256": det.sha256_bytes(det.json_bytes(records)),

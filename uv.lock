@@ -606,12 +606,11 @@ wheels = [
 [[package]]
 name = "metasalmonpy"
 version = "0.6.0"
-source = { url = "https://github.com/salmon-data-mobilization/metasalmonpy/archive/943fe1f50d7ac5b88b8be81250dca2e7aeb0f632.tar.gz" }
+source = { git = "file:///Users/brettjohnson/code/hub-worktrees/workbench-metasalmonpy-knb-prepare-forward?rev=3f5320abcc9cba653cee4bd78bae4c580d3b8477#3f5320abcc9cba653cee4bd78bae4c580d3b8477" }
 dependencies = [
     { name = "pandas" },
     { name = "requests" },
 ]
-sdist = { hash = "sha256:a8eda518be43b1049a089a63b1d9fbea7196c0e6a1f07288d6e3b222464ec2ac" }
 
 [package.optional-dependencies]
 eml = [
@@ -621,25 +620,6 @@ eml = [
 verify = [
     { name = "httpx" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "build", marker = "extra == 'test'", specifier = ">=1.2" },
-    { name = "frictionless", marker = "extra == 'dwc'", specifier = ">=5,<6" },
-    { name = "griffe", marker = "extra == 'docs'", specifier = "<2" },
-    { name = "httpx", marker = "extra == 'verify'", specifier = ">=0.28.1" },
-    { name = "lxml", marker = "extra == 'eml'", specifier = ">=5,<7" },
-    { name = "metasalmonpy", extras = ["eml"], marker = "extra == 'knb'" },
-    { name = "openpyxl", marker = "extra == 'context'", specifier = ">=3.1" },
-    { name = "pandas", specifier = ">=1.5" },
-    { name = "pypdf", marker = "extra == 'context'", specifier = ">=4" },
-    { name = "pytest", marker = "extra == 'test'", specifier = ">=7" },
-    { name = "pyyaml", marker = "extra == 'eml'", specifier = ">=6" },
-    { name = "quartodoc", marker = "extra == 'docs'", specifier = "==0.11.1" },
-    { name = "requests", specifier = ">=2.31" },
-    { name = "xlrd", marker = "extra == 'context'", specifier = ">=2.0" },
-]
-provides-extras = ["context", "docs", "dwc", "eml", "knb", "test", "verify"]
 
 [[package]]
 name = "numpy"
@@ -1260,7 +1240,7 @@ requires-dist = [
     { name = "claude-agent-sdk", specifier = ">=0.2.173" },
     { name = "duckdb", specifier = ">=2.0.0" },
     { name = "jsonschema", specifier = ">=4.18" },
-    { name = "metasalmonpy", extras = ["eml", "verify"], url = "https://github.com/salmon-data-mobilization/metasalmonpy/archive/943fe1f50d7ac5b88b8be81250dca2e7aeb0f632.tar.gz" },
+    { name = "metasalmonpy", extras = ["eml", "verify"], git = "file:///Users/brettjohnson/code/hub-worktrees/workbench-metasalmonpy-knb-prepare-forward?rev=3f5320abcc9cba653cee4bd78bae4c580d3b8477" },
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "pyarrow", specifier = ">=17.0" },
     { name = "pyoxigraph", specifier = ">=0.5.13" },

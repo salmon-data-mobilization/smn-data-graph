@@ -147,7 +147,7 @@ def test_real_pinned_sdk_embedded_plan_and_readonly_input(sdp, tmp_path, public)
     assert json.loads(target.read_bytes()) == result
     assert result["status"] == "dry_run" and result["publication_ready"] is False
     assert result["sdk_manifest_executable"] is False
-    assert result["sdk"]["commit"] == "943fe1f50d7ac5b88b8be81250dca2e7aeb0f632"
+    assert result["sdk"]["commit"] == "3f5320abcc9cba653cee4bd78bae4c580d3b8477"
     manifest = result["sdk_manifest"]
     assert json.loads(base64.b64decode(result["sdk_manifest_bytes_base64"], validate=True)) == manifest
     assert manifest["public"] is public and manifest["node_id"] == "urn:node:mnTestKNB"
@@ -219,7 +219,7 @@ def test_public_must_be_an_explicit_bool(sdp, tmp_path, value):
 def test_eligibility_is_checked_before_sdk_and_preserves_outputs(sdp, tmp_path, monkeypatch, change):
     import metasalmonpy as ms
     change_mapping(sdp, change)
-    monkeypatch.setattr(ms, "publish_sdp_to_knb", lambda *a, **k: pytest.fail("ineligible SDK invocation"))
+    monkeypatch.setattr(ms, "prepare_sdp_for_knb", lambda *a, **k: pytest.fail("ineligible SDK invocation"))
     target, eml = tmp_path / "plan.json", tmp_path / "eml.xml"
     target.write_bytes(b"previous plan")
     eml.write_bytes(b"previous EML")
@@ -321,7 +321,7 @@ def test_readonly_source_and_unlisted_file_are_never_written_or_read(sdp, tmp_pa
 
 def test_changed_source_during_sdk_refuses_output(sdp, tmp_path, monkeypatch):
     import metasalmonpy as ms
-    publish = ms.publish_sdp_to_knb
+    publish = ms.prepare_sdp_for_knb
 
     def change_source(*args, **kwargs):
         result = publish(*args, **kwargs)
@@ -329,7 +329,7 @@ def test_changed_source_during_sdk_refuses_output(sdp, tmp_path, monkeypatch):
         mapping.write_text(mapping.read_text() + "\n# concurrent source change\n")
         return result
 
-    monkeypatch.setattr(ms, "publish_sdp_to_knb", change_source)
+    monkeypatch.setattr(ms, "prepare_sdp_for_knb", change_source)
     with pytest.raises(ValueError, match="source SDP changed"):
         plan_dataset_publication(sdp, manifest_path=tmp_path / "out/plan.json", public=False)
     assert not (tmp_path / "out").exists()
@@ -337,15 +337,15 @@ def test_changed_source_during_sdk_refuses_output(sdp, tmp_path, monkeypatch):
 
 def test_bad_sdk_object_bytes_cannot_replace_plan(sdp, tmp_path, monkeypatch):
     import metasalmonpy as ms
-    publish = ms.publish_sdp_to_knb
+    publish = ms.prepare_sdp_for_knb
 
-    def tamper(scratch, **kwargs):
-        assert scratch != sdp and kwargs["dry_run"] is True and kwargs["confirm"] is False
-        result = publish(scratch, **kwargs)
-        (scratch / "data/records.csv").write_bytes(b"corrupt scratch bytes")
+    def tamper(source, destination, **kwargs):
+        assert source == sdp and destination != sdp and kwargs["public"] is False
+        result = publish(source, destination, **kwargs)
+        (destination / "data/records.csv").write_bytes(b"corrupt prepared bytes")
         return result
 
-    monkeypatch.setattr(ms, "publish_sdp_to_knb", tamper)
+    monkeypatch.setattr(ms, "prepare_sdp_for_knb", tamper)
     target = tmp_path / "plan.json"
     target.write_text("keep")
     with pytest.raises(ValueError, match="object bytes"):
@@ -355,7 +355,7 @@ def test_bad_sdk_object_bytes_cannot_replace_plan(sdp, tmp_path, monkeypatch):
 
 def test_swallowed_network_attempt_still_refuses_output(sdp, tmp_path, monkeypatch):
     import metasalmonpy as ms
-    publish = ms.publish_sdp_to_knb
+    publish = ms.prepare_sdp_for_knb
 
     def attempted(*args, **kwargs):
         try:
@@ -364,7 +364,7 @@ def test_swallowed_network_attempt_still_refuses_output(sdp, tmp_path, monkeypat
             pass
         return publish(*args, **kwargs)
 
-    monkeypatch.setattr(ms, "publish_sdp_to_knb", attempted)
+    monkeypatch.setattr(ms, "prepare_sdp_for_knb", attempted)
     with pytest.raises(ValueError, match="attempted forbidden network"):
         plan_dataset_publication(sdp, manifest_path=tmp_path / "out/plan.json", public=False)
     assert not (tmp_path / "out").exists()
@@ -377,14 +377,14 @@ def test_unverified_sdk_installation_is_refused(sdp, tmp_path, monkeypatch):
     monkeypatch.setattr(distribution, "read_text", lambda n: json.dumps({"url": "tag-v0.6.0", "archive_info": {}})
                         if n == "direct_url.json" else original(n))
     monkeypatch.setattr(metadata, "distribution", lambda n: distribution)
-    with pytest.raises(ValueError, match="pinned SDK"):
+    with pytest.raises(ValueError, match="exact locally installed SDK"):
         plan_dataset_publication(sdp, manifest_path=tmp_path / "plan.json", public=False)
     assert not (tmp_path / "plan.json").exists()
 
 
 def test_changed_output_is_preserved(sdp, tmp_path, monkeypatch):
     import metasalmonpy as ms
-    publish = ms.publish_sdp_to_knb
+    publish = ms.prepare_sdp_for_knb
     target = tmp_path / "plan.json"
     target.write_text("prior plan")
 
@@ -393,7 +393,7 @@ def test_changed_output_is_preserved(sdp, tmp_path, monkeypatch):
         target.write_text("user edit during planning")
         return result
 
-    monkeypatch.setattr(ms, "publish_sdp_to_knb", concurrent_edit)
+    monkeypatch.setattr(ms, "prepare_sdp_for_knb", concurrent_edit)
     with pytest.raises(ValueError, match="output changed"):
         plan_dataset_publication(sdp, manifest_path=target, public=False)
     assert target.read_text() == "user edit during planning"

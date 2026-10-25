@@ -1,7 +1,7 @@
-"""Isolated local-candidate planning through the source-bound SDK3f5320a.
+"""Local planning through the exactly pinned SDK3f5320a preparation API.
 
-This additive forward candidate retains the installed943 lineage and its
-AgentBasedMatching support. It is not a default pin change or released binding.
+This adopted local Git installation retains the 943 lineage and its
+AgentBasedMatching support. The commit is not yet an upstream release.
 
 Single-package planning produces a local, non-executable review wrapper with
 the SDK's exact test-environment plan and artifact bytes. It is not a live
@@ -26,10 +26,10 @@ def plan_dataset_publication(sdp_dir: Path, *, manifest_path: Path, eml_path: Pa
     ``public`` must be an explicit bool matching the final EML sidecar, whose
     ``rights_authorization`` must state confirmed rights and nonempty evidence.
     These are supplied claims, not authenticated rights or scientific approval.
-    The exact source-bound local candidate SDK prepares its private test plan
+    The exactly verified local Git SDK installation prepares its private test plan
     in an absent temporary destination; it never receives the source as a write
-    target. This remains an isolated candidate: neither the default consumer
-    pin nor its released-install binding is changed.
+    target. Installation metadata and runtime bytes must match the exact locally
+    pinned commit; no fallback to another installation is permitted.
 
     Only ``manifest_path`` and an optional ``eml_path`` are installed, outside
     the source package. The JSON contains a distinct, unmodified SDK manifest,
@@ -45,7 +45,8 @@ def plan_dataset_publication(sdp_dir: Path, *, manifest_path: Path, eml_path: Pa
     replacement never adds permission bits, and rollback restores original modes.
     Preparation owns exact schema/cache/tempfile restoration. Offline guards
     temporarily change process-global settings; callers serialize SDK work.
-    The candidate Git verifier is a development check, not an install strategy.
+    The retained local Git repository is required for runtime source verification;
+    this local binding is not a public distribution strategy.
     """
     import base64
     import json
