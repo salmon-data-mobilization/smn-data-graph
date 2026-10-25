@@ -1,4 +1,7 @@
-"""Private offline review planning through the pinned MetaSalmonPy engine.
+"""Isolated local-candidate review planning through exact source-bound SDK05c.
+
+Diagnostic only: this is not a default SDK upgrade. SDK05c lacks the installed
+943 lineage's AgentBasedMatching support; unsupported packages must refuse.
 
 Single-package planning produces a local, non-executable review wrapper with
 the SDK's exact test-environment plan and artifact bytes. It is not a live
@@ -23,8 +26,10 @@ def plan_dataset_publication(sdp_dir: Path, *, manifest_path: Path, eml_path: Pa
     ``public`` must be an explicit bool matching the final EML sidecar, whose
     ``rights_authorization`` must state confirmed rights and nonempty evidence.
     These are supplied claims, not authenticated rights or scientific approval.
-    The pinned SDK plans against its test environment on a scratch copy of its
-    closed artifact inventory; it never receives the source as a write target.
+    The exact source-bound local candidate SDK prepares its private test plan
+    in an absent temporary destination; it never receives the source as a write
+    target. This diagnostic candidate is not compatible with all installed943
+    packages, including AgentBasedMatching supplements.
 
     Only ``manifest_path`` and an optional ``eml_path`` are installed, outside
     the source package. The JSON contains a distinct, unmodified SDK manifest,
@@ -38,18 +43,19 @@ def plan_dataset_publication(sdp_dir: Path, *, manifest_path: Path, eml_path: Pa
     atomic transaction for concurrent readers or process/machine failure. The
     staging directories are 0700 and payloads are written through 0600 descriptors;
     replacement never adds permission bits, and rollback restores original modes.
-    Existing offline/schema guards temporarily change process-global settings;
-    callers must serialize this operation with other SDK work in the process.
+    Preparation owns exact schema/cache/tempfile restoration. Offline guards
+    temporarily change process-global settings; callers serialize SDK work.
+    The candidate Git verifier is a development check, not an install strategy.
     """
     import base64
-    import importlib.metadata as metadata
     import json
     import os
     import stat
     import tempfile
     from pathlib import PurePosixPath
 
-    from .._build import _offline, _safe_path, _sdk_snapshot, _vendored_schema
+    from .._build import _offline, _safe_path
+    from . import _knb_candidate_sdk as candidate
     from ..io import det
 
     if type(public) is not bool:
@@ -74,32 +80,53 @@ def plan_dataset_publication(sdp_dir: Path, *, manifest_path: Path, eml_path: Pa
     originals = {p: (p.read_bytes(), stat.S_IMODE(p.stat().st_mode))
                  if p.exists() else None for p in targets}
 
-    # Never read/copy arbitrary package files (including local notes or secrets).
-    # Refuse links/special files before SDK inventory validation can read them.
-    for path in source.rglob("*"):
-        mode = path.lstat().st_mode
-        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
-            raise ValueError("the source SDP must not contain symlinks or special files")
+    def source_entries():
+        # Metadata only for unlisted files: no arbitrary note/secret contents.
+        entries = {}
+        for path in [source, *source.rglob("*")]:
+            details = path.lstat()
+            if not (stat.S_ISREG(details.st_mode) or stat.S_ISDIR(details.st_mode)):
+                raise ValueError("the source SDP must not contain symlinks or special files")
+            entries[path.relative_to(source).as_posix()] = (
+                details.st_mode, details.st_size, details.st_mtime_ns)
+        return entries
+
+    source_state = source_entries()
+
+    def checked_inputs(records):
+        if not isinstance(records, list) or not records:
+            raise ValueError("SDK preparation must return its copied input inventory")
+        result = []
+        for record in records:
+            relative = record.get("path") if isinstance(record, dict) else None
+            if not isinstance(relative, str):
+                raise ValueError("SDK preparation returned an invalid input record")
+            path = PurePosixPath(relative)
+            if (not relative or path.is_absolute() or "\\" in relative
+                    or path.as_posix() != relative or ".." in path.parts
+                    or type(record.get("size")) is not int or record["size"] < 0
+                    or not isinstance(record.get("sha256"), str)):
+                raise ValueError("SDK preparation returned unsafe input evidence")
+            local = _safe_path(source / path, existing=True)
+            if not local.is_file() or not local.is_relative_to(source):
+                raise ValueError("SDK input evidence escaped the source SDP")
+            payload = local.read_bytes()
+            if len(payload) != record["size"] or det.sha256_bytes(payload) != record["sha256"]:
+                raise ValueError("source SDP changed during planning")
+            # The SDK calls this size; the existing graph wrapper calls it bytes.
+            result.append({"path": relative, "bytes": record["size"], "sha256": record["sha256"]})
+        names = [item["path"] for item in result]
+        if names != sorted(set(names)) or "metadata/eml-mapping.yml" not in names:
+            raise ValueError("SDK preparation returned an incomplete or unordered input inventory")
+        return result
 
     with _offline() as check_network:
         import metasalmonpy as ms
-        from metasalmonpy import eml, knb_archive, knb_publication as sdk
+        from metasalmonpy import eml, knb_publication as sdk
 
-        commit = "943fe1f50d7ac5b88b8be81250dca2e7aeb0f632"
-        url = f"https://github.com/salmon-data-mobilization/metasalmonpy/archive/{commit}.tar.gz"
-        distribution = metadata.distribution("metasalmonpy")
-        try:
-            install = json.loads(distribution.read_text("direct_url.json") or "null")
-        except (ValueError, TypeError) as exc:
-            raise ValueError("KNB planning requires the verified pinned SDK installation") from exc
-        if (not isinstance(install, dict) or install.get("url") != url
-                or not isinstance(install.get("archive_info"), dict)
-                or Path(ms.__file__).resolve().parent
-                != Path(distribution.locate_file("metasalmonpy")).resolve()):
-            raise ValueError("KNB planning requires the verified pinned SDK installation")
-        sdk_source = _sdk_snapshot(ms)
-
+        sdk_source = candidate.snapshot(ms)
         mapping_path = _safe_path(source / "metadata/eml-mapping.yml", existing=True)
+        mapping_bytes = mapping_path.read_bytes()
         mapping = eml._read_mapping_yaml(mapping_path)
         if not isinstance(mapping, dict):
             raise ValueError("the reviewed EML sidecar must be a mapping")
@@ -113,83 +140,79 @@ def plan_dataset_publication(sdp_dir: Path, *, manifest_path: Path, eml_path: Pa
                 or publication.get("public") is not public):
             raise ValueError("a final sidecar must state publication.public exactly equal to public")
 
-        with _vendored_schema():
-            inventory = knb_archive._sdp_archive_inventory(source)
-            inputs = {relative: Path(path).read_bytes() for relative, path in inventory.items()}
-            inputs["metadata/eml-mapping.yml"] = mapping_path.read_bytes()
-            with tempfile.TemporaryDirectory(prefix="salmongraph-knb-") as temporary:
-                # The SDK reports realpaths (macOS aliases /var to /private/var).
-                scratch = (Path(temporary) / "sdp").resolve()
-                for relative, payload in sorted(inputs.items()):
-                    det.write_bytes(scratch / relative, payload, gzip=False)
-                result = ms.publish_sdp_to_knb(
-                    scratch, public=public, dry_run=True, confirm=False,
-                    representation="archive", overwrite=False, knb_environment="test",
-                )
-                manifest = result["manifest"]
-                if (result.get("status") != "dry_run" or not isinstance(manifest, dict)
-                        or manifest.get("status") != "dry_run"
-                        or manifest.get("schema_version") != 3
-                        or manifest.get("knb_environment") != "test"
-                        or manifest.get("public") is not public
-                        or manifest.get("rights_authorization") != rights
-                        or sdk._plan_fingerprint(manifest) != manifest.get("plan_sha256")):
-                    raise ValueError("SDK returned an inconsistent dry-run manifest")
-                manifest_file = Path(result["manifest_path"])
-                if not manifest_file.is_relative_to(scratch):
-                    raise ValueError("SDK manifest escaped scratch")
-                manifest_bytes = manifest_file.read_bytes()
-                if json.loads(manifest_bytes) != manifest:
-                    raise ValueError("SDK manifest bytes do not match its result")
-                objects, seen, eml_bytes = [], set(), None
-                for obj in manifest.get("objects", []):
-                    relative = obj["path"]
-                    path = PurePosixPath(relative)
-                    if (not relative or path.is_absolute() or "\\" in relative
-                            or path.as_posix() != relative or ".." in path.parts
-                            or relative in seen or obj.get("state") != "planned"):
-                        raise ValueError("SDK returned an unsafe or duplicate object path/state")
-                    seen.add(relative)
-                    local = scratch / path
-                    if local.is_symlink() or not local.is_file():
-                        raise ValueError("SDK object is not a regular scratch file")
-                    payload = local.read_bytes()
-                    if len(payload) != obj["size"] or det.sha256_bytes(payload) != obj["sha256"]:
-                        raise ValueError("SDK object bytes do not match the dry-run manifest")
-                    objects.append({"path": relative, "role": obj["role"],
-                                    "bytes": len(payload), "sha256": obj["sha256"],
-                                    "content_base64": base64.b64encode(payload).decode("ascii")})
-                    if obj["role"] == "metadata":
-                        if eml_bytes is not None:
-                            raise ValueError("SDK returned multiple EML objects")
-                        eml_bytes = payload
-                if eml_bytes is None or {obj["role"] for obj in objects} != {
-                        "data", "sdp_archive", "metadata", "resource_map"}:
-                    raise ValueError("SDK returned an incomplete archive plan")
-                plan = {
-                    "schema": "salmongraph-knb-review-plan/1", "status": "dry_run",
-                    "publication_ready": False, "scope": "local private review only",
-                    "sdk_manifest_executable": False,
-                    "sdk_paths": "package-relative labels; use embedded bytes, not discarded scratch paths",
-                    "sdk": {"name": "metasalmonpy", "commit": commit,
-                            "version": sdk_source["version"],
-                            "source_sha256": sdk_source["source_sha256"]},
-                    "sdk_manifest": manifest,
-                    "sdk_manifest_bytes_base64": base64.b64encode(manifest_bytes).decode("ascii"),
-                    "objects": sorted(objects, key=lambda obj: obj["path"]),
-                    "inputs": [{"path": relative, "bytes": len(payload),
-                                "sha256": det.sha256_bytes(payload)}
-                               for relative, payload in sorted(inputs.items())],
-                }
-                # Check the closed input inventory and bytes again before any output.
-                current = knb_archive._sdp_archive_inventory(source)
-                if (current != inventory or mapping_path.read_bytes() != inputs["metadata/eml-mapping.yml"]
-                        or any(Path(path).read_bytes() != inputs[relative]
-                               for relative, path in current.items())):
+        with tempfile.TemporaryDirectory(prefix="salmongraph-knb-") as temporary:
+            parent = Path(temporary).resolve()
+            details = parent.stat()
+            if stat.S_IMODE(details.st_mode) != 0o700 or details.st_uid != os.geteuid():
+                raise ValueError("SDK preparation requires a private temporary parent")
+            scratch = parent / "prepared"  # absent; copying belongs to the SDK
+            result = ms.prepare_sdp_for_knb(source, scratch, public=public, representation="archive")
+            if not isinstance(result, dict) or Path(result.get("destination", "")) != scratch:
+                raise ValueError("SDK preparation returned the wrong destination")
+            manifest = result["manifest"]
+            if (result.get("status") != "dry_run" or not isinstance(manifest, dict)
+                    or manifest.get("status") != "dry_run" or manifest.get("schema_version") != 3
+                    or manifest.get("knb_environment") != "test" or manifest.get("public") is not public
+                    or manifest.get("rights_authorization") != rights
+                    or sdk._plan_fingerprint(manifest) != manifest.get("plan_sha256")):
+                raise ValueError("SDK returned an inconsistent dry-run manifest")
+            manifest_file = _safe_path(Path(result["manifest_path"]), existing=True)
+            if not manifest_file.is_relative_to(scratch):
+                raise ValueError("SDK manifest escaped preparation")
+            manifest_bytes = manifest_file.read_bytes()
+            if json.loads(manifest_bytes) != manifest:
+                raise ValueError("SDK manifest bytes do not match its result")
+            objects, seen, eml_bytes = [], set(), None
+            for obj in manifest.get("objects", []):
+                relative = obj["path"]
+                path = PurePosixPath(relative)
+                if (not relative or path.is_absolute() or "\\" in relative
+                        or path.as_posix() != relative or ".." in path.parts
+                        or relative in seen or obj.get("state") != "planned"):
+                    raise ValueError("SDK returned an unsafe or duplicate object path/state")
+                seen.add(relative)
+                local = _safe_path(scratch / path, existing=True)
+                if not local.is_relative_to(scratch) or not local.is_file():
+                    raise ValueError("SDK object is not a regular preparation file")
+                payload = local.read_bytes()
+                if len(payload) != obj["size"] or det.sha256_bytes(payload) != obj["sha256"]:
+                    raise ValueError("SDK object bytes do not match the dry-run manifest")
+                objects.append({"path": relative, "role": obj["role"], "bytes": len(payload),
+                                "sha256": obj["sha256"],
+                                "content_base64": base64.b64encode(payload).decode("ascii")})
+                if obj["role"] == "metadata":
+                    if eml_bytes is not None:
+                        raise ValueError("SDK returned multiple EML objects")
+                    eml_bytes = payload
+            if eml_bytes is None or {obj["role"] for obj in objects} != {
+                    "data", "sdp_archive", "metadata", "resource_map"}:
+                raise ValueError("SDK returned an incomplete archive plan")
+            inputs = checked_inputs(result.get("inputs"))
+            plan = {
+                "schema": "salmongraph-knb-review-plan/1", "status": "dry_run",
+                "publication_ready": False, "scope": "local private review only",
+                "sdk_manifest_executable": False,
+                "sdk_paths": "package-relative labels; use embedded bytes, not discarded scratch paths",
+                "sdk": {"name": "metasalmonpy", "commit": candidate.COMMIT,
+                        "version": sdk_source["version"], "source_sha256": sdk_source["source_sha256"]},
+                "sdk_manifest": manifest,
+                "sdk_manifest_bytes_base64": base64.b64encode(manifest_bytes).decode("ascii"),
+                "objects": sorted(objects, key=lambda obj: obj["path"]), "inputs": inputs,
+            }
+
+            def verify_source_sdk():
+                # Preparation already checked the complete SDK closure. This
+                # output-boundary check is metadata plus returned input hashes;
+                # it does not re-enter schema selection or recalculate closure.
+                if source_entries() != source_state or mapping_path.read_bytes() != mapping_bytes:
                     raise ValueError("source SDP changed during planning")
-                if _sdk_snapshot(ms) != sdk_source:
+                if checked_inputs(result["inputs"]) != inputs:
+                    raise ValueError("source SDP changed during planning")
+                if candidate.snapshot(ms) != sdk_source:
                     raise ValueError("runtime SDK source changed during planning")
-                check_network()
+
+            verify_source_sdk()
+            check_network()
 
     # Shared det writers deliberately chmod 0644 for ordinary exports. Use only
     # their canonical JSON serializer here: sensitive payloads must stay private
@@ -223,6 +246,7 @@ def plan_dataset_publication(sdp_dir: Path, *, manifest_path: Path, eml_path: Pa
                 backups[target] = Path(name)
                 with os.fdopen(fd, "wb") as handle:
                     handle.write(old[0])
+        verify_source_sdk()
         for target in targets:
             _safe_path(target)
             os.replace(prepared[target], target)
