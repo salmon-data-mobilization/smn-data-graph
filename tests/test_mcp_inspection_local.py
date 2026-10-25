@@ -120,8 +120,6 @@ def test_constructs_real_read_only_tools_without_touching_parquet_or_starting_tr
         assert (limit["default"], limit["minimum"], limit["maximum"]) == (50, 0, 1000)
     with pytest.raises(ToolError, match="Unknown tool"):
         call(server, "sql", query="SELECT 1")
-    with pytest.raises(NotImplementedError):
-        mcp_server.main([])
 
 
 def test_describe_preserves_terms_occurrences_graphs_and_no_invented_status(corpus):

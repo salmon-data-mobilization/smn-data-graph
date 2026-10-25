@@ -29,7 +29,7 @@ name is missing from this file.
 | `catalog` | **working (bounded)** | actual IRI-named graph counts and structural dataset/corpus descriptions with supplied pin provenance |
 | `release` | **working (bounded)** | private local assembly and offline byte/inventory verification; public assembly refused |
 | `serve.sparql_server` | **working (bounded)** | local read-only reviewed/full SELECT/ASK; HTTP transport remains stubbed |
-| `serve.mcp_server` | **working (bounded)** | constructible local inspection tools; no SQL or transport startup |
+| `serve.mcp_server` | **working (bounded)** | local inspection tools and SDK stdio CLI startup; no SQL or HTTP listener |
 | `publish.schemaorg` | **working (bounded)** | reviewed stated dataset metadata to canonical local JSON-LD; no upload or eligibility certification |
 | `publish.knb` | **working (partial)** | private offline single-package review plans; release-wide planning remains stubbed |
 | `publish.zenodo` | stub | Zenodo metadata (no uploads) |
@@ -977,7 +977,16 @@ or nested dataset metadata. RDF terms and graph/review-target IRIs remain explic
 Empty review metadata means no recorded mark, not acceptance. `sparql` labels the
 view and wraps the unchanged native query result without a new row cap. Each
 inspection call opens/releases a stable read-only store on the calling loop's
-thread. SQL and `main` stay unsupported; `parquet_dir` is retained but not read.
+thread. SQL remains unsupported; `parquet_dir` is retained but not read.
+
+`mcp_server.main(argv)` starts only the installed SDK's stdio lifecycle. The
+existing positional interface is `STORE_DIR PARQUET_DIR`; the second argument
+is required for compatibility but remains unused. Help, usage and startup/runtime
+diagnostics go to stderr; the SDK owns protocol stdout and framing. Exit status
+is 0 for help or normal EOF, 2 for usage, 1 for runtime failure and 130 for a
+caught KeyboardInterrupt. Startup checks directory existence through the unchanged
+constructor; store format and review validation remain tool-time checks. No
+listener, HTTP transport, credential handling or new tool is added.
 
 ### `salmongraph.publish`
 

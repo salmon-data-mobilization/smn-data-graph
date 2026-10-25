@@ -645,7 +645,7 @@ IMPLEMENTED_PARTIAL_FUNCTIONS = {
     "salmongraph.publish.schemaorg": {"dataset_jsonld", "write_dataset_jsonld"},
     "salmongraph.publish.knb": {"plan_dataset_publication"},
     "salmongraph.serve.sparql_server": {"query"},
-    "salmongraph.serve.mcp_server": {"build_server"},
+    "salmongraph.serve.mcp_server": {"build_server", "main"},
 }
 
 

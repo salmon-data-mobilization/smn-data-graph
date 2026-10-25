@@ -6,15 +6,14 @@ The registered tools are ``describe``, ``datasets``, ``review_queue`` and
 limits bound returned entries, not total processing or nested metadata size;
 SPARQL delegates to the existing SELECT/ASK adapter without an added row cap.
 No SQL tool, ledger application, credential use or inferred acceptance exists.
-Transport/CLI startup remains a STUB in ``main``.
+``main`` runs these tools through the installed SDK stdio lifecycle only.
+HTTP transports and SQL remain unsupported.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-
-from .._stub import not_yet
 
 __all__ = ["TOOLS", "build_server", "main"]
 
@@ -29,7 +28,7 @@ def build_server(store_dir: Path, parquet_dir: Path, *, name: str = "salmon-corp
     that store concurrently. ``describe`` and ``datasets`` default to the
     existing reviewed view. ``review_queue`` inspects full pending records,
     and ``sparql`` delegates to the accepted offline SELECT/ASK adapter.
-    No decisions are applied. SQL and the CLI remain unsupported;
+    No decisions are applied. SQL remains unsupported;
     ``parquet_dir`` is retained for signature compatibility and never read.
 
     Results are dictionaries with their actual ``view``. Inspection limits
@@ -194,5 +193,43 @@ def build_server(store_dir: Path, parquet_dir: Path, *, name: str = "salmon-corp
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI: ``python -m salmongraph.serve.mcp_server STORE_DIR PARQUET_DIR``."""
-    raise not_yet("serve.mcp_server.main")
+    """Run the existing tools with the SDK's stdio lifecycle, without a listener.
+
+    Usage: ``python -m salmongraph.serve.mcp_server STORE_DIR PARQUET_DIR``.
+    STORE_DIR must be an existing stable store directory; tools retain their
+    existing read-only/view checks. PARQUET_DIR is required for the existing
+    interface but unused. Only the SDK writes protocol stdout. Help, usage
+    and startup/runtime diagnostics use stderr. Returns 0 on normal EOF/help,
+    2 for usage errors, 1 for failures, or 130 for KeyboardInterrupt.
+    """
+    import argparse
+    from contextlib import redirect_stdout
+    import sys
+
+    parser = argparse.ArgumentParser(prog="python -m salmongraph.serve.mcp_server", allow_abbrev=False,
+                                     description="Serve local read-only MCP tools over stdio only.")
+    parser.add_argument("store_dir", type=Path, metavar="STORE_DIR",
+                        help="Existing stable Oxigraph store; concurrent writers are unsupported.")
+    parser.add_argument("parquet_dir", type=Path, metavar="PARQUET_DIR",
+                        help="Required compatibility argument; not read while SQL is unsupported.")
+    try:
+        # Parse/build before the SDK claims stdout. Keep even help and any
+        # construction diagnostics off the protocol stream; do not redirect
+        # the SDK lifecycle, which owns the actual stdin/stdout descriptors.
+        with redirect_stdout(sys.stderr):
+            try:
+                args = parser.parse_args(argv)
+            except SystemExit as exc:
+                return int(exc.code)
+            server = build_server(args.store_dir, args.parquet_dir)
+        server.run(transport="stdio")
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
+        print(f"{parser.prog}: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
