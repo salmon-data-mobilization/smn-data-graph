@@ -30,6 +30,20 @@ behind one simple interface even when its work is delivered in several steps.
 Use the canonical workbench roadmap and assigned tracker; this guide creates no
 additional queue or approval authority.
 
+## Apply skills to the actual task
+
+Select skills for the work being done. When the choice is unclear, consult the
+installed `ask-matt` router rather than guess. Respect the user-invocation
+boundaries it identifies; do not automatically run setup, apply retrospective
+policy changes or choose an architecture pivot. Check useful application and
+actual design/refactoring outcomes, not skill counts. Keep review proportional
+and do not re-audit completed work without a relevant change.
+
+In user-facing updates, call the Python package **MetaSalmonPy** and the R
+package **MetaSalmon**. Define “SDK” if it helps a technical contract, and name
+the actual component, consumer and source pin instead of implying a generic
+unrelated product.
+
 ## Delegate bounded outcomes
 
 End each assignment in one concrete outcome, with exact file/worktree ownership
@@ -85,3 +99,5 @@ deployment, privacy, scientific review or person-contact boundaries.
 The bounded-outcome delegation guidance was approved on 25 October 2026 UTC
 (24 October Pacific) in
 `Sentinel_e73af083cfd881918eba793684f84490`.
+Ongoing task-based skill selection and package naming were approved in
+`Sentinel_6d267e9957608191ac66ca1e0c3cea99` on the same UTC/Pacific dates.
