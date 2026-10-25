@@ -30,6 +30,23 @@ behind one simple interface even when its work is delivered in several steps.
 Use the canonical workbench roadmap and assigned tracker; this guide creates no
 additional queue or approval authority.
 
+## Delegate bounded outcomes
+
+End each assignment in one concrete outcome, with exact file/worktree ownership
+and dependencies. Report material findings or blockers early. Start settled,
+ready implementation promptly while preserving unresolved design holds.
+
+At each milestone, review and integrate the outcome, then reuse or reassign
+available sessions where useful. Delegate mechanical test execution, evidence
+assembly and scoped documentation with exclusive ownership; retain one final
+integrator and browser owner. Do not create work merely to keep sessions busy.
+
+Use independent review and distinguish checks that passed, failed or were not
+run. Keep routine handoffs short and read the active roadmap frontier instead of
+repeatedly rereading full histories. Measure progress by integrated user-visible
+value, not session, report or test counts. Do not invent utilization or timeline
+claims, or infer additional permission from this workflow.
+
 ## Implement and test
 
 Start bugs and clear behavioral requirements with a failing reproduction or
@@ -64,3 +81,7 @@ instructions unchanged unless Brett separately approves editing them.
 Approved by Brett on 24 October 2026 through the owner reaction on
 `Sentinel_a3977e2d481c81919fa42b5e731fa237`. This guide does not change release,
 deployment, privacy, scientific review or person-contact boundaries.
+
+The bounded-outcome delegation guidance was approved on 25 October 2026 UTC
+(24 October Pacific) in
+`Sentinel_e73af083cfd881918eba793684f84490`.
