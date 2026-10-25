@@ -640,15 +640,23 @@ STUB_MODULES = [
 # Implemented portions have substantive fixture tests. Keep checking the
 # remaining placeholders instead of dropping an entire partially built module.
 IMPLEMENTED_PARTIAL_FUNCTIONS = {
+    "salmongraph.catalog": {"graph_triple_counts", "describe_dataset_release", "describe_corpus_release"},
+    "salmongraph.release": {"dist_dir", "verify_release", "build_release"},
+    "salmongraph.publish.schemaorg": {"dataset_jsonld", "write_dataset_jsonld"},
+    "salmongraph.publish.knb": {"plan_dataset_publication"},
+    "salmongraph.serve.sparql_server": {"query"},
+    "salmongraph.serve.mcp_server": {"build_server"},
 }
 
 
 @pytest.mark.parametrize("name", STUB_MODULES)
 def test_stub_functions_raise_not_implemented(name):
     mod = importlib.import_module(name)
-    assert mod.__doc__ and "STUB" in mod.__doc__
     funcs = [getattr(mod, n) for n in mod.__all__ if inspect.isfunction(getattr(mod, n))]
     assert funcs, name
+    assert mod.__doc__
+    if any(fn.__name__ not in IMPLEMENTED_PARTIAL_FUNCTIONS.get(name, set()) for fn in funcs):
+        assert "STUB" in mod.__doc__
     for fn in funcs:
         if fn.__name__ in IMPLEMENTED_PARTIAL_FUNCTIONS.get(name, set()):
             continue

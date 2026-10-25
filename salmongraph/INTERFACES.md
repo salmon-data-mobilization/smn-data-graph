@@ -26,10 +26,13 @@ name is missing from this file.
 | `shapes/`, `validate` | **working (bounded)** | local SHACL + original-quad structural gates; not scientific approval |
 | `review` | **working (bounded)** | pending queues; content-keyed append-only decision ledger; decision application; reviewed/full views; legacy RDF 1.1 conversion |
 | `ledger` | **working** | run ledger: per-run JSON records, derived `runs/ledger.csv` |
-| `catalog` | stub | VoID + DCAT for releases and graphs |
-| `release` | stub | `dist/corpus-<version>/` and `releases/<version>/manifest.json` |
-| `serve.sparql_server`, `serve.mcp_server` | stub | read-only SPARQL; MCP tools |
-| `publish.schemaorg`, `publish.knb`, `publish.zenodo` | stub | JSON-LD; KNB dry-run plans; Zenodo metadata (no uploads) |
+| `catalog` | **working (bounded)** | actual IRI-named graph counts and structural dataset/corpus descriptions with supplied pin provenance |
+| `release` | **working (bounded)** | private local assembly and offline byte/inventory verification; public assembly refused |
+| `serve.sparql_server` | **working (bounded)** | local read-only reviewed/full SELECT/ASK; HTTP transport remains stubbed |
+| `serve.mcp_server` | **working (bounded)** | constructible local inspection tools; no SQL or transport startup |
+| `publish.schemaorg` | **working (bounded)** | reviewed stated dataset metadata to canonical local JSON-LD; no upload or eligibility certification |
+| `publish.knb` | **working (partial)** | private offline single-package review plans; release-wide planning remains stubbed |
+| `publish.zenodo` | stub | Zenodo metadata (no uploads) |
 
 Every stub raises `NotImplementedError` when called, not when imported.
 
@@ -42,7 +45,8 @@ Every stub raises `NotImplementedError` when called, not when imported.
   `assert_vocab()` before writing. Nothing goes under `def:` (read-only
   legacy prefix of the NuSEDS graph).
 - **Determinism.** Same inputs, same bytes. Write RDF only through `io.det`
-  (or the builder's writers), JSON with `io.det.write_json`, CSV with
+  (or the builder's writers), JSON with `io.det.write_json` (private KNB payloads
+  use the same `io.det.json_bytes` serializer with private file descriptors), CSV with
   `io.det.write_csv` after sorting rows. Dates come from inputs or an explicit
   `build_date` argument (YYYY-MM-DD), never the wall clock. No absolute paths
   in outputs: use `io.det.portable_path`. Blank nodes only via
@@ -326,8 +330,8 @@ needed; `corp:excludes` is (table above).
 | `data/raw/_vocab/` | no | `VocabIndex` | gcdfo and PSC CV caches, `<file>.pin.json` |
 | `build/<slug>/<version>/` | no | executor | `dataset.trig`, `observations.parquet`, `sdp/`, `report.md`, `report.json`, `review-queue.csv`, `manifest.json` |
 | `build/corpus/<corpus-version>/` | no | combine | `store/`, `shared.trig`, `crosswalk.sssom.tsv`, `checks.json`, `summary.json` |
-| `dist/corpus-<version>/` | no | release | `corpus.trig.gz`, `void.ttl`, `observations/`, `schemaorg/`, `sdp/`, `review-queue.csv`, `decisions.csv` (`review.snapshot_decisions`), `ledger.csv`, `ATTRIBUTION.md`, `manifest.json`, `SHA256SUMS` (and `zenodo.json`) |
-| `releases/<version>/manifest.json` | yes | release | the release manifest, byte for byte |
+| `dist/corpus-<version>/` | no | private release | `corpus.trig.gz`, `void.ttl`, `observations/`, `schemaorg/`, `sdp/`, `provenance/`, `review-queue.csv`, unapplied `decisions.csv`, `ledger.csv`, `ATTRIBUTION.md`, `manifest.json`, `SHA256SUMS`; no Zenodo output yet |
+| `releases/<version>/manifest.json` | no for private assembly | private release | the local release manifest, byte for byte; later publication requires separate review |
 | `reviews/decisions.csv` | yes | people, via `review.record_decision` | append-only human review decisions keyed by assertion content (`review.DECISION_COLUMNS`) |
 | `runs/<run_id>/ledger-<dataset>.json` | yes | ledger | one run-ledger record per dataset per run |
 | `runs/ledger.csv` | yes | ledger | derived from the records: one row per dataset per run (`ledger.LEDGER_COLUMNS`) |
@@ -839,7 +843,8 @@ asserted, and a node target not `humanAccepted` whose own content asserts a
 floor predicate, all fail. A later decision on a key may not be dated before the one it
 supersedes; two date-times compare as instants, a date-only value by its
 calendar text. The dataset
-build does not apply decisions; a release applies its snapshot of the ledger.
+build does not apply decisions. Private release assembly retains an explicitly
+unapplied snapshot of the ledger; it does not call `apply_ledger`.
 
 **Views.** In a store `apply_ledger` has decided, both keep pending and rejected
 statements, and the critical (floor) links of pending, rejected or floor-violating
@@ -896,6 +901,21 @@ inputs, never the clock.
 `describe_dataset_release(builder, *, slug, version, graphs, counts, graph)`,
 `describe_corpus_release(builder, *, corpus_version, build_date, datasets, shared_graphs, vocab, counts, graph)`.
 
+All three helpers are implemented. Counts include explicitly empty IRI-named
+graphs, exclude the default graph and refuse blank-node graph names. Descriptions
+preserve supplied member IRIs, require explicit nonnegative counts, and validate
+before extending the caller. They add only structural types, membership and
+counts; no licence, identity or scientific approval is inferred. The destination
+cannot be one of the counted members. Conflicting counts already present for a
+member in that destination are refused before mutation; counts in other catalog
+graphs are preserved. `describe_corpus_release` additionally records explicit
+version/date, dataset/shared/vocabulary membership and supplied path-free pin
+provenance. Vocabulary counts must agree with supplied pins and provenance.
+It accepts the recorded-vocabulary adapter through `cfg`, `pins_dict`, `graph_iri`,
+`provenance`, `is_guarded` and `check`, without loading or rehashing raw sources.
+Both supplied and caller guards run before extension. Conflicting destination
+version/date/membership/pin facts refuse; equal application is idempotent.
+
 ### `salmongraph.release`
 
 `DIST_DIR`, `RELEASES_DIR`, `ReleaseResult`, `dist_dir(corpus_version)`,
@@ -904,14 +924,60 @@ inputs, never the clock.
 every `.gz` file also records `content_sha256` of its uncompressed bytes,
 because compressed bytes can differ between zlib builds.
 
+`dist_dir` uses the existing reversible version-segment encoding. `verify_release`
+checks the supplied manifest's byte/hash inventory offline, including
+`content_sha256` when present. Malformed manifests, unsafe paths, symlinks,
+special files, missing files and unlisted files are reported as problems. An
+empty problem list is integrity evidence against that manifest, not manifest
+authentication, semantic validation, rights clearance or publication approval.
+`build_release` requires explicit `public=False`; its default public mode is
+refused before reading inputs. It checks a recorded current-format CombineResult
+and supplied verified builds, copies their SDP/Parquet/provenance bytes, and adds
+structural catalog descriptions to an in-memory copy of the supplied graph.
+Recorded vocabulary pins must match graph identities, counts and provenance;
+original vocabulary bytes are not supplied or rehashed. Existing graph guards
+remain enforced. Decisions are snapshotted as unapplied evidence. No source
+rebuild, semantic transition or publication occurs.
+
+Both destination directories must be absent. Private 0700 stages are verified
+before native exclusive directory moves; ordinary failure rolls back owned
+outputs. This is not a process-crash transaction across two directories. Inputs
+must remain stable; final detected identity/content changes refuse installation.
+Explicit empty named graphs and default/blank graph forms are unsupported by
+this release path. Darwin has focused execution evidence; the Linux native move
+branch is not execution-verified. Manifests explicitly retain publication and
+scientific-review limitations.
+
 ### `salmongraph.serve`
 
 `sparql_server.query(store_dir, sparql, *, view="reviewed")`,
 `sparql_server.serve(store_dir, *, host="127.0.0.1", port=7878)`,
 `sparql_server.main(argv=None)`;
-`mcp_server.TOOLS` = sparql, sql, describe, datasets, review_queue;
+`mcp_server.TOOLS` = sparql, describe, datasets, review_queue;
 `mcp_server.build_server(store_dir, parquet_dir, *, name="salmon-corpus")`,
 `mcp_server.main(argv=None)`. Default view: reviewed.
+
+The local `sparql_server.query` is implemented for SELECT/ASK. Its parser refuses
+SERVICE (including nested/escaped forms), FROM dataset clauses, updates and
+unsupported query forms before opening the store. Native query evaluation may
+reject additional semantic errors after the source is opened read-only. It uses
+the unchanged reviewed/full view and an explicit union of named graphs, including
+an empty list; stored default-graph quads remain refused by the existing review
+gate. Native SPARQL JSON preserves terms and query ordering. No ledger is applied,
+legacy data converted, source store changed or listener started. Concurrent writers
+are unsupported. CONSTRUCT/DESCRIBE and HTTP `serve`/module `main` remain unsupported.
+
+`mcp_server.build_server` constructs the installed MCP 2.x `MCPServer` with four
+async tool wrappers; it starts no transport. `describe` and `datasets` default to
+reviewed; `review_queue` inspects full pending records through the existing queue
+function. Their dictionary envelopes include view, limit, total, returned and
+truncated. Limits range from 0 to 1000 (default 50), counting matching quads,
+dataset entries or queue items respectively; they do not bound whole-store work
+or nested dataset metadata. RDF terms and graph/review-target IRIs remain explicit.
+Empty review metadata means no recorded mark, not acceptance. `sparql` labels the
+view and wraps the unchanged native query result without a new row cap. Each
+inspection call opens/releases a stable read-only store on the calling loop's
+thread. SQL and `main` stay unsupported; `parquet_dir` is retained but not read.
 
 ### `salmongraph.publish`
 
@@ -922,14 +988,50 @@ because compressed bytes can differ between zlib builds.
 `zenodo.deposition_metadata(manifest)`, `zenodo.write_deposition_metadata(release_dir)`.
 Nothing here uploads; Brett runs uploads.
 
+`schemaorg` projects only stated metadata from `review.view_store(..., "reviewed")`.
+The exact dataset IRI must identify a DCAT dataset with a nonempty title.
+Multivalues, language tags and explicit IRIs are retained in deterministic order;
+conflicting versions or unsupported mapped terms refuse. Distributions require a
+stated `dcat:downloadURL`; an access page alone is insufficient. Complex blank-node
+coverage and `variableMeasured` are unsupported. The writer validates completely
+before canonical atomic local output. It does not apply decisions, change its input
+store, fetch remote contexts, verify source bytes or certify rights/publication.
+
+`knb.plan_dataset_publication` requires an explicit public boolean matching a final
+EML sidecar and confirmed rights with nonempty evidence. These are supplied claims,
+not authenticated permissions. It uses the pinned SDK's dry run and closed input
+inventory on a scratch copy, in the test environment, with offline/schema guards.
+The output is a private, non-executable review wrapper containing the exact SDK
+manifest bytes and generated object bytes; it is not a live-ready publication
+manifest. Raw data can be embedded and must remain local.
+
+Payloads and backups are written through 0600 descriptors under 0700 staging
+directories. Replacements never add permission bits; rollback restores prior
+bytes and modes. Each replacement is atomic, but the two outputs are not a
+concurrent-reader or process-crash transaction. Failed rollback retains private
+recovery copies. Process-global SDK guards require serialized use. Python hook
+checks are not an OS-level network audit. Release-wide KNB planning and Zenodo
+metadata remain stubbed; no credential, provider or upload operation is enabled.
+
+### Local command line
+
+The local command entrypoint `salmongraph.__main__.main(argv=None)` implements
+`python -m salmongraph verify-release PATH` and
+`python -m salmongraph query STORE --query-file FILE [--view reviewed|full]`.
+The verifier emits `{command, ok, problems}`; query emits the unchanged native
+SPARQL result dictionary, with ASK false still a successful query. Exit codes
+are 0 for success, 1 for integrity/runtime refusal and 2 for usage errors.
+Errors are JSON on stderr; help is ordinary argparse text. These are thin local
+adapters to the existing verifier/query, with no server or publication action.
+
 ## 10. Known gaps in this version
 
 - Core interoperability is tested against public metasalmonpy commit
   `943fe1f50d7ac5b88b8be81250dca2e7aeb0f632`, including its canonical
   `semapv:AgentBasedMatching` support. The current dependency URL and lockfile
-  still reference the earlier baseline. Integrate the immutable SDK pin and
-  regenerate a coherent lockfile before claiming a fresh locked installation;
-  source-runtime fixture tests do not establish that installation path.
+  both reference this immutable commit. Current focused checks use the separately
+  verified isolated coordination runtime; they do not certify every existing
+  primary-checkout environment or a fresh installation on another machine.
 - `sdpv:` has no published home (3.2).
 - Decisions are applied to RDF only. Observation Parquet `review_status` is a
   per-row aggregate of column marks with no target IRI, so a reviewed Parquet view
@@ -1001,7 +1103,7 @@ Nothing here uploads; Brett runs uploads.
   holding one fails to load ("review queue disagrees"). The Spec gate keeps the
   executor from building one; the loader's check should still accept what
   `review_queue` lists.
-- A release gate must call `verify_decisions_snapshot` against the previous
+- A future reviewed/public release gate must call `verify_decisions_snapshot` against the previous
   release's snapshot (deleting a ledger row that nothing supersedes still loads
   cleanly), and validate both the decided store and its reviewed view.
 - Rejecting a required slot of a measure column (its `qb:concept`, unit or year
