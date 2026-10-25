@@ -732,6 +732,29 @@ explicit adapter.
   a recognised corpus build of the same version. Nothing is published,
   uploaded or approved.
 
+### `salmongraph.table_bindings`
+
+`inspect_table_bindings(build_dir, *, expected_manifest_sha256) -> dict`
+inspects a caller-pinned current build without modifying it or a caller store.
+It reuses current-build admission in a private store, then binds canonical table
+IRIs and RDF membership/identifiers/paths to the exact SDP table metadata and
+single-file CSV resources. The caller supplies a lowercase SHA-256 of the exact
+manifest bytes; adjacent manifests do not establish that independent pin.
+Malformed, ambiguous, unsafe, conflicting or detected-changing inputs raise
+`ValueError`, with no partial report. Legacy loaders are unchanged.
+
+The deterministic `salmongraph-table-bindings/1` report includes build identity,
+recorded configuration and manifest/metadata pins; sorted `sdp-resource-csv`
+bindings with dataset-release version scope and exact file bytes/hashes; and a
+separate dataset-level `normalized-observation-projection` for the existing
+Parquet output. `full_observation_tables` is empty: this inspection does not
+materialize full-table Parquet or equate projection rows with source rows.
+
+The function hashes the whole build and invokes existing graph/projection
+admission. It is not a fast metadata lookup, benchmark or hostile-writer
+transaction. It does not invoke the SDK, SQL, network, semantic review or
+publication, and establishes no numerical compatibility or scientific approval.
+
 ### `salmongraph.shapes` and `salmongraph.validate`
 
 `shapes.SHAPES_DIR`, `shapes.shape_files()`;
