@@ -1,0 +1,66 @@
+# Engineering flow for the Salmon Research Workbench
+
+Use this project supplement when designing, splitting, implementing or reviewing
+work coordinated through `smn-data-graph`. It preserves the installed skills and
+their invocation requirements. It applies to this workbench, including assigned
+work in its connected repositories; other projects keep their existing workflow.
+
+**Clarify → design/specify → split into coherent slices → implement with tests →
+review behavior and design → capture lessons.**
+
+## Design before decomposition
+
+Before splitting a substantial change, identify the responsibilities, owning
+module, complexity it hides, public contract and failure behavior. Usually a
+paragraph and interface sketch are enough. A module means code with an interface
+and an implementation; its interface includes the assumptions and failure modes
+that callers must understand.
+
+Reuse the approved specification and existing interfaces when they settle these
+questions. Finish this checkpoint when ownership and observable behavior are
+clear enough to divide work without duplicating domain knowledge.
+
+## Preserve cohesion in small slices
+
+Choose complete user or caller workflows that cross real interfaces. Keep related
+knowledge together and assign disjoint files where parallel work is useful.
+Small tasks do not require small, shallow modules. An implementation can remain
+behind one simple interface even when its work is delivered in several steps.
+
+Use the canonical workbench roadmap and assigned tracker; this guide creates no
+additional queue or approval authority.
+
+## Implement and test
+
+Start bugs and clear behavioral requirements with a failing reproduction or
+contract test. Where the interface needs exploration, permit a bounded design
+sketch or prototype before fixing the test structure. Follow exploration promptly
+with meaningful tests of the chosen observable contract.
+
+Refactor within the approved scope during implementation when it improves
+cohesion, information hiding or caller simplicity. Preserve existing behavior
+with appropriate regression tests. A passing test count is not evidence of good
+design, and private-helper call assertions are not substitutes for behavior.
+
+Behavior is complete only after its relevant contract, failure and regression
+checks pass through the real interface. Report test limitations explicitly.
+
+## Review behavior and design separately
+
+Provide this guide as an input to the existing **Standards** review axis. Ask:
+did callers become simpler; does the interface hide meaningful complexity; does
+related knowledge remain local; and did task splitting weaken module cohesion?
+
+Keep **Specification** review separate: verify the approved behavior, failure
+conditions and scope. Assess review findings against actual code and evidence.
+Passing tests alone does not close either axis.
+
+## Capture lessons
+
+At a substantive milestone, propose focused lessons and improvements for human
+selection. Apply only authorized changes. Keep the installed skills and global
+instructions unchanged unless Brett separately approves editing them.
+
+Approved by Brett on 24 October 2026 through the owner reaction on
+`Sentinel_a3977e2d481c81919fa42b5e731fa237`. This guide does not change release,
+deployment, privacy, scientific review or person-contact boundaries.
