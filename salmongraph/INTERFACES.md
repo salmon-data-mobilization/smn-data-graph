@@ -1145,3 +1145,43 @@ adapters to the existing verifier/query, with no server or publication action.
   must state the crosswalk's licence.
 - Checks read whole observation tables into Arrow and the store into one
   in-memory pyoxigraph store before writing `store/`; both are memory-bound.
+
+
+## Local synthetic same-package tracer
+
+`executor.build_dataset_from_package(spec, sdp_dir, *, build_date, vocab=None,
+raw_dir=None, out_dir=None, decisions_path=None)` uses an existing core lexical
+SDP. It shares the ordinary dataset-build artifact assembly, but never invokes
+SDK package writing or inference. The saved Spec must be unmarked, CSV, wholly
+string attributes with no observations, identity, checks or term requests.
+The SDK reader validates the supplied package; identifiers, source metadata,
+headers and every lexical cell must agree with the saved source/Spec. Exact SDP
+bytes are copied and rechecked before committing the build. Ordinary
+`build_dataset` callers and defaults are unchanged.
+
+`workbench.run_request` implements only `synthetic-ocean-tracer-v1` with the saved
+fictional recipe in `recipes/`. `scripts/workbench_tracer.py` is a fixed source
+checkout launcher for `python -I -B`; it bootstraps graph application imports,
+without replacing the installed SDK or its provenance. The process accepts one
+bounded `workbench-local-tracer-request/1` JSON object on stdin, containing
+`recipeId`, the exact `sourceCsv`, and the existing SDK943 package result. No
+client paths, queries, custom parser or Spec are accepted. The six core package
+files include `.sdp-package`; the absent codes table is not fabricated.
+
+The genuine installed SDK3f reader, compiler, SHACL, current-format admission,
+combine, reviewed fixed SELECT/ASK queries and private release verifier produce
+`workbench-local-tracer-result/1`. Results contain structural inspection, exact
+package-file hashes, separately reported creation and verified reader/runtime
+provenance, and a ZIP containing the verified private release plus run receipt.
+Both publication readiness and scientific approval are false. This lexical
+software fixture admits no observations, identity links or review decisions.
+Selected Python DNS/socket hooks are blocked and counted; this is not an OS
+sandbox. The parent application owns a private temporary envelope and removes
+it after child closure; the graph process cleans its nested temporary directory
+on ordinary success/failure. It does not persist source, package or native store.
+
+`release.build_release` additionally accepts optional `out_dir`, `record_dir`,
+`decisions_path` and `ledger_path`. Omitted arguments retain existing project
+locations. Explicit paths permit temporary isolated runs; a tracer uses absent
+per-run decision/ledger inputs, never the operational records. Output directories
+must still be absent and all existing private release guards remain in force.

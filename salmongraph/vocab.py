@@ -146,7 +146,8 @@ class VocabPin:
     ``git-commit-dirty`` (the file differs from that commit), ``release-tag``,
     ``declared`` (given explicitly) or ``unknown`` (``version_note`` says why).
     ``path`` is portable (``io.det.portable_path``); ``url`` is where the
-    bytes are published, when known.
+    bytes are published, when known. ``triples`` counts distinct RDF statements;
+    ``sha256`` still identifies every source byte, including repeated statements.
     """
 
     key: str
@@ -383,7 +384,9 @@ class VocabIndex:
         data = path.read_bytes()
         sha = det.sha256_bytes(data)
         try:
-            triples = list(ox.parse(data, format=ox.RdfFormat.TURTLE))
+            # RDF graphs are sets. Keep source order for stable inspection but
+            # count the same distinct statements that the native store retains.
+            triples = list(dict.fromkeys(ox.parse(data, format=ox.RdfFormat.TURTLE)))
         except (SyntaxError, ValueError) as exc:
             raise VocabularyError(f"{src.key}: cannot parse {det.portable_path(path)}: {exc}") from exc
         ns = src.namespace
@@ -538,7 +541,7 @@ class VocabIndex:
 
             <graph/vocab/gcdfo/sha256-31e7...> a prov:Entity, void:Dataset ;
                 dcterms:title "..."@en ; void:uriSpace "https://w3id.org/gcdfo/salmon#" ;
-                dcterms:identifier "sha256:31e7..." ; void:triples 3610 ;
+                dcterms:identifier "sha256:31e7..." ; void:triples 3608 ;
                 pav:version "4b547fad..." ; owl:versionInfo "0.0.9" ;
                 pav:retrievedFrom <https://raw.githubusercontent.com/...> ;
                 dcterms:source <https://w3id.org/gcdfo/salmon> ;

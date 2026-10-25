@@ -1,0 +1,29 @@
+spec_version: 1
+slug: synthetic-ocean-tracer
+version: lexical-tracer-v1
+title: Fictional ocean table — software demonstration
+description: Entirely fictional lexical software fixture; no measurements or scientific interpretation.
+source:
+  publisher: Fictional software fixture
+  landing_page: https://example.invalid/synthetic-ocean-tracer/
+  licence: null
+  redistribution: unconfirmed
+  attribution: Entirely fictional software fixture; not measurements, cohort evidence or survival data.
+  files:
+    - name: synthetic-ocean.csv
+      url: https://example.invalid/synthetic-ocean-tracer/synthetic-ocean.csv
+      sha256: 5e11891f55f00efc7b931ff0b00e28afc0a65d705e356065a1c1e79c36924063
+parser: csv
+tables:
+  - id: encounters
+    file: synthetic-ocean.csv
+    keys: [station_id]
+    columns:
+      - {name: station_id, role: attribute, datatype: string}
+      - {name: sample_date, role: attribute, datatype: string}
+      - {name: temperature_text, role: attribute, datatype: string}
+      - {name: catch_text, role: attribute, datatype: string}
+identity: []
+observations: []
+cross_source_checks: []
+term_requests: []

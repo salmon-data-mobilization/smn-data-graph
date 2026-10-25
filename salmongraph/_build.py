@@ -39,6 +39,24 @@ _FORMAT = "salmongraph-build/1"
 
 def build_dataset(spec, *, build_date: str, vocab=None, raw_dir=None, out_dir=None,
                   run=None, validate: bool = True):
+    return _execute_dataset(spec, build_date=build_date, vocab=vocab, raw_dir=raw_dir,
+                            out_dir=out_dir, run=run, validate=validate)
+
+
+def build_dataset_from_package(spec, package_dir, *, build_date: str, vocab=None,
+                               raw_dir=None, out_dir=None, decisions_path=None):
+    """Build a lexical saved Spec using exact existing SDP bytes, never a writer."""
+    from .spec import _document, _is_lexical_metadata_only
+    if (spec.parser != "csv" or not _is_lexical_metadata_only(_document(spec))
+            or spec.cross_source_checks or spec.term_requests):
+        raise SpecError("package build: only unmarked lexical CSV specifications are supported")
+    return _execute_dataset(spec, build_date=build_date, vocab=vocab, raw_dir=raw_dir,
+                            out_dir=out_dir, validate=True, package_dir=package_dir,
+                            decisions_path=decisions_path)
+
+
+def _execute_dataset(spec, *, build_date: str, vocab=None, raw_dir=None, out_dir=None,
+                     run=None, validate=True, package_dir=None, decisions_path=None):
     """Execute the public executor contract using genuine local SDK/gate calls."""
     from .executor import BUILD_FILES, BuildResult, build_dir, write_observations
     from ._compile import compile_dataset_graph
@@ -59,7 +77,10 @@ def build_dataset(spec, *, build_date: str, vocab=None, raw_dir=None, out_dir=No
             raise SpecError("build: raw_dir must be a local directory")
         destination = _safe_path(out_dir or build_dir(spec.slug, spec.version))
         _separate(destination, raw, saved.path)
-        decisions = _decision_state()
+        decisions = _decision_state(decisions_path)
+        supplied = _package_snapshot(package_dir) if package_dir is not None else None
+        if supplied is not None:
+            _separate(destination, Path(package_dir))
         sources = _raw_records(spec, raw)
         parser = _parser_source(spec)
         if parser:
@@ -73,7 +94,13 @@ def build_dataset(spec, *, build_date: str, vocab=None, raw_dir=None, out_dir=No
         with tempfile.TemporaryDirectory(prefix=".salmongraph-build-", dir=destination.parent) as temporary:
             stage = Path(temporary)
             sdp = stage / "sdp"
-            sdk_result = _package(spec, frames, sdp, build_date)
+            if supplied is None:
+                sdk_result = _package(spec, frames, sdp, build_date)
+            else:
+                for relative, payload in supplied.items():
+                    det.write_bytes(sdp / relative, payload, gzip=False)
+                sdk_result = _existing_package(spec, frames, sdp, raw)
+
             builder = GraphBuilder(vocab, cfg=vocab.cfg)
             graphs = compile_dataset_graph(spec, sdp, builder=builder, build_date=build_date, run=run)
             builder.assert_vocab()
@@ -104,8 +131,10 @@ def build_dataset(spec, *, build_date: str, vocab=None, raw_dir=None, out_dir=No
             det.write_json(stage / "manifest.json", manifest)
             # Recheck all external mutable inputs immediately before publication.
             _saved_spec(spec)
-            if _raw_records(spec, raw) != sources or _decision_state() != decisions:
+            if _raw_records(spec, raw) != sources or _decision_state(decisions_path) != decisions:
                 raise SpecError("build: source files or review decisions changed during build")
+            if supplied is not None and _package_snapshot(package_dir) != supplied:
+                raise SpecError("package build: supplied SDP bytes changed during build")
             if parser and det.sha256_file(parser[0]) != parser[1]:
                 raise SpecError("build: custom parser changed during build")
             if _sdk_snapshot(ms) != sdk:
@@ -118,6 +147,73 @@ def build_dataset(spec, *, build_date: str, vocab=None, raw_dir=None, out_dir=No
                            files={name: destination / name for name in BUILD_FILES}, graphs=graphs,
                            quads=len(builder), observations=count, review_counts=counts,
                            undeclared=[], shacl_conforms=shacl.conforms if shacl is not None else None)
+
+
+def _package_snapshot(value):
+    root = _safe_path(value, existing=True)
+    if not root.is_dir():
+        raise SpecError("package build: SDP must be a local directory")
+    files = []
+    for path in root.rglob("*"):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise SpecError("package build: symlink or special SDP entry")
+        if path.is_file():
+            files.append(path)
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(files)}
+
+
+def _existing_package(spec, frames, path, raw):
+    import metasalmonpy as ms
+    from metasalmonpy import sdp_schema
+    expected = {".sdp-package", "datapackage.json", "metadata/dataset.csv",
+                "metadata/tables.csv", "metadata/column_dictionary.csv"}
+    expected.update("data/" + table["id"] + ".csv" for table in spec.tables)
+    inventory = set(_package_snapshot(path))
+    if inventory not in (expected, expected | {"metadata/codes.csv"}):
+        raise SpecError("package build: exact core lexical SDP inventory required")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        checked = ms.validate_salmon_datapackage(path, require_iris=False)
+        package = ms.read_salmon_datapackage(path)
+        _same_frames(frames, package["resources"])
+        dataset = package["dataset"].fillna("").to_dict("records")
+        if (len(dataset) != 1 or dataset[0]["dataset_id"] != spec.slug
+                or dataset[0]["title"] != spec.title
+                or dataset[0].get("license", "") != (spec.source.get("licence") or "")
+                or dataset[0].get("source_citation", "") != spec.source["attribution"]):
+            raise SpecError("package build: source metadata disagrees with saved Spec")
+        table_rows = package["tables"].fillna("").to_dict("records")
+        if ({r["table_id"] for r in table_rows} != {t["id"] for t in spec.tables}
+                or len(table_rows) != len(spec.tables)
+                or any(r["dataset_id"] != spec.slug for r in table_rows)):
+            raise SpecError("package build: source table identifiers disagree")
+        dictionary = package["dictionary"].astype(object).fillna("").to_dict("records")
+        keys = {(t["id"], c["name"]) for t in spec.tables for c in t["columns"]}
+        if (len(dictionary) != len(keys)
+                or {(r["table_id"], r["column_name"]) for r in dictionary} != keys
+                or any(r["dataset_id"] != spec.slug or r["column_role"] != "attribute"
+                       or r["value_type"] != "string"
+                       or any(v for k, v in r.items() if k.endswith("_iri") or k == "term_type")
+                       for r in dictionary)
+                or (package["codes"] is not None and len(package["codes"]))):
+            raise SpecError("package build: all columns must remain lexical without semantic bindings/codes")
+        for table in spec.tables:
+            with (raw / table["file"]).open(encoding="utf-8-sig", newline="") as source:
+                source_grid = list(csv.reader(source, strict=True))
+            with (path / "data" / (table["id"] + ".csv")).open(encoding="utf-8-sig", newline="") as supplied:
+                if list(csv.reader(supplied, strict=True)) != source_grid:
+                    raise SpecError("package build: source/package headers or lexical cells disagree")
+        strict = []
+        try:
+            ms.validate_salmon_datapackage(path, require_iris=True)
+        except ValueError as exc:
+            strict = [str(exc).replace(str(path), "sdp")]
+    issues = checked["semantic_validation"].get("issues")
+    messages = sorted(set(str(v) for v in issues["message"])) if isinstance(issues, pd.DataFrame) and "message" in issues else []
+    return {"structural_valid": True, "semantic_issues": messages, "strict_publication_issues": strict,
+            "schema_version": sdp_schema.load_sdp_schema(quiet=True)["version"],
+            "inference": {"seed_semantics": False, "llm_assess": False, "adopted_guesses": False,
+                          "performed": False, "mode": "existing package bytes preserved"}}
 
 
 def _build_date(value):
@@ -173,11 +269,11 @@ def _raw_records(spec, raw):
     return records
 
 
-def _decision_state():
+def _decision_state(path=None):
     # A dataset build validates and records the decision ledger but never
     # applies it: decisions are applied when views are materialised
     # (review.apply_ledger), so a build output stays the agent-built store.
-    path = _safe_path(config.ROOT / "reviews/decisions.csv")
+    path = _safe_path(path if path is not None else config.ROOT / "reviews/decisions.csv")
     if path.exists() and not path.is_file():
         raise SpecError("build: review decisions path must be a regular file")
     try:

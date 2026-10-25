@@ -80,7 +80,9 @@ def dist_dir(corpus_version: str) -> Path:
 
 
 def build_release(combined: "CombineResult", *, build_dirs: Sequence[Path], build_date: str,
-                  public: bool = True) -> ReleaseResult:
+                  public: bool = True, out_dir: Path | None = None,
+                  record_dir: Path | None = None, decisions_path: Path | None = None,
+                  ledger_path: Path | None = None) -> ReleaseResult:
     """Assemble a private local bundle from verified builds and a combined snapshot.
 
     Public mode is deliberately unsupported. Source SDP/Parquet and retained
@@ -89,6 +91,8 @@ def build_release(combined: "CombineResult", *, build_dirs: Sequence[Path], buil
     only. Decisions are snapshotted as *unapplied* provenance. Nothing here
     rebuilds sources, applies decisions, clears rights or approves science.
 
+    Explicit out_dir/record_dir and decisions_path/ledger_path can isolate a
+    temporary run; omitted arguments retain the original project defaults.
     Both output directories must be absent. Complete sibling stages are
     installed with exclusive renames, rolling back the first if the second
     fails. This is exception rollback, not a crash transaction across two
@@ -118,10 +122,12 @@ def build_release(combined: "CombineResult", *, build_dirs: Sequence[Path], buil
 
     corpus_root = _release_path(combined.out_dir)
     roots = [_release_path(path) for path in build_dirs]
-    destination = _release_path(dist_dir(combined.corpus_version))
-    record_dir = _release_path(RELEASES_DIR / iri.segment(combined.corpus_version))
+    destination = _release_path(out_dir if out_dir is not None else dist_dir(combined.corpus_version))
+    record_dir = _release_path(record_dir if record_dir is not None else RELEASES_DIR / iri.segment(combined.corpus_version))
+    decisions_source = _release_path(decisions_path if decisions_path is not None else review.DECISIONS_PATH)
+    ledger_source = _release_path(ledger_path if ledger_path is not None else ledger.LEDGER_PATH)
     for output in (destination, record_dir):
-        for source in [corpus_root, *roots, _release_path(review.DECISIONS_PATH), _release_path(ledger.LEDGER_PATH)]:
+        for source in [corpus_root, *roots, decisions_source, ledger_source]:
             if output.is_relative_to(source) or source.is_relative_to(output):
                 raise ValueError("release: output and inputs must not overlap")
     if destination.is_relative_to(record_dir) or record_dir.is_relative_to(destination):
@@ -257,7 +263,6 @@ def build_release(combined: "CombineResult", *, build_dirs: Sequence[Path], buil
                 det.write_bytes(bundle / "provenance/combined" / name, data, gzip=False)
             det.write_text(bundle / "ATTRIBUTION.md", "".join(attribution))
             review.write_review_queue(review.review_queue(store), bundle / "review-queue.csv")
-            decisions_source = _release_path(review.DECISIONS_PATH)
             decisions, decisions_stamp = _release_optional(decisions_source)
             decisions = decisions if decisions is not None else det.csv_bytes(review.DECISION_COLUMNS, [])
             det.write_bytes(bundle / "decisions.csv", decisions, gzip=False)
@@ -266,7 +271,7 @@ def build_release(combined: "CombineResult", *, build_dirs: Sequence[Path], buil
                 "sha256": det.sha256_bytes(decisions), "bytes": len(decisions), "rows": len(parsed_decisions),
                 "effective": len(review.effective_decisions(parsed_decisions)), "key_scheme": review.KEY_SCHEME,
                 "applied": False, "status": "snapshot only; not applied by release"}
-            ledger_inputs = _release_ledger(bundle, datasets)
+            ledger_inputs = _release_ledger(bundle, datasets, ledger_source)
             trig = det.trig_bytes(store, cfg.prefixes)
             det.write_bytes(bundle / "corpus.trig.gz", trig)
             # Turtle uses the same canonical serializer on default-graph triples.
@@ -581,14 +586,14 @@ def _release_optional(path):
     return payload, (first, hashlib.sha256(payload).hexdigest())
 
 
-def _release_ledger(bundle, datasets):
+def _release_ledger(bundle, datasets, ledger_source=None):
     """Select stated run rows, requiring their authoritative per-run records."""
     import csv
     import io
     from . import ledger
     from .io import det
 
-    path = _release_path(ledger.LEDGER_PATH)
+    path = _release_path(ledger_source if ledger_source is not None else ledger.LEDGER_PATH)
     payload, stamp = _release_optional(path)
     inputs = [(path, stamp)]
     chosen = []

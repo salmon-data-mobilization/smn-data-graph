@@ -74,7 +74,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from .vocab import VocabIndex
 
 __all__ = ["BUILD_DIR", "BUILD_FILES", "AgentRun", "BuildResult", "build_dir", "build_dataset",
-           "compile_dataset_graph", "write_observations"]
+           "compile_dataset_graph", "write_observations", "build_dataset_from_package"]
 
 #: ``build/`` at the repository root.
 BUILD_DIR = ROOT / "build"
@@ -142,6 +142,21 @@ def build_dataset(spec: "DatasetSpec", *, build_date: str, vocab: "VocabIndex | 
 
     return build(spec, build_date=build_date, vocab=vocab, raw_dir=raw_dir,
                  out_dir=out_dir, run=run, validate=validate)
+
+
+def build_dataset_from_package(spec: "DatasetSpec", sdp_dir: Path, *, build_date: str,
+                               vocab: "VocabIndex | None" = None, raw_dir: Path | None = None,
+                               out_dir: Path | None = None, decisions_path: Path | None = None) -> BuildResult:
+    """Build an unmarked lexical saved Spec from exact SDK core SDP bytes.
+
+    Source CSV pins/grid and package metadata are validated; no SDK writer,
+    inference, new semantics or human decision is called. The ordinary shared
+    compiler/SHACL/Parquet/report/current-manifest assembly and admission contract
+    remain in force. Optional decisions_path isolates a private run's evidence.
+    """
+    from ._build import build_dataset_from_package as build
+    return build(spec, sdp_dir, build_date=build_date, vocab=vocab, raw_dir=raw_dir,
+                 out_dir=out_dir, decisions_path=decisions_path)
 
 
 def compile_dataset_graph(spec: "DatasetSpec", sdp_dir: Path, *, builder: "GraphBuilder",
