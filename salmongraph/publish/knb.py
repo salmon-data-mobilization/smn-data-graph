@@ -1,7 +1,7 @@
-"""Isolated local-candidate review planning through exact source-bound SDK05c.
+"""Isolated local-candidate planning through the source-bound SDK3f5320a.
 
-Diagnostic only: this is not a default SDK upgrade. SDK05c lacks the installed
-943 lineage's AgentBasedMatching support; unsupported packages must refuse.
+This additive forward candidate retains the installed943 lineage and its
+AgentBasedMatching support. It is not a default pin change or released binding.
 
 Single-package planning produces a local, non-executable review wrapper with
 the SDK's exact test-environment plan and artifact bytes. It is not a live
@@ -28,8 +28,8 @@ def plan_dataset_publication(sdp_dir: Path, *, manifest_path: Path, eml_path: Pa
     These are supplied claims, not authenticated rights or scientific approval.
     The exact source-bound local candidate SDK prepares its private test plan
     in an absent temporary destination; it never receives the source as a write
-    target. This diagnostic candidate is not compatible with all installed943
-    packages, including AgentBasedMatching supplements.
+    target. This remains an isolated candidate: neither the default consumer
+    pin nor its released-install binding is changed.
 
     Only ``manifest_path`` and an optional ``eml_path`` are installed, outside
     the source package. The JSON contains a distinct, unmodified SDK manifest,

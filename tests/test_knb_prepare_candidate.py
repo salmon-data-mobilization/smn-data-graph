@@ -1,4 +1,4 @@
-"""Diagnostic local05c adapter cases; no default-pin or compatibility claim."""
+"""Local forward-candidate adapter cases; no default-pin or release claim."""
 
 from __future__ import annotations
 
@@ -79,7 +79,7 @@ def test_actual_prepare_native_bytes_provenance_and_input_contract(sdp, tmp_path
     target, eml = tmp_path / "out/plan.json", tmp_path / "out/eml.xml"
     result = plan_dataset_publication(sdp, manifest_path=target, eml_path=eml, public=public)
     assert result["sdk"] == {"name": "metasalmonpy", "commit": candidate.COMMIT,
-                             "version": "0.5.0", "source_sha256": candidate.snapshot(ms)["source_sha256"]}
+                             "version": "0.6.0", "source_sha256": candidate.snapshot(ms)["source_sha256"]}
     assert result["sdk_manifest"] == direct["manifest"]
     assert base64.b64decode(result["sdk_manifest_bytes_base64"]) == Path(direct["manifest_path"]).read_bytes()
     assert result["publication_ready"] is False and result["sdk_manifest_executable"] is False
@@ -254,7 +254,7 @@ def test_drift_during_output_staging_refuses_before_replacement(sdp, tmp_path, m
         return result
 
     monkeypatch.setattr(tempfile, "mkstemp", drift)
-    with pytest.raises(ValueError, match="source SDP changed|source-bound local05c"):
+    with pytest.raises(ValueError, match="source SDP changed|source-bound local3f5320a"):
         plan_dataset_publication(sdp, manifest_path=target, eml_path=eml, public=False)
     assert injected and target.read_bytes() == b"prior" and eml.read_bytes() == b"prior eml"
     assert stat.S_IMODE(target.stat().st_mode) == 0o640
@@ -345,7 +345,7 @@ from salmongraph.publish.knb import plan_dataset_publication
 try:
     plan_dataset_publication(Path(sys.argv[1]), manifest_path=Path(sys.argv[2]), public=False)
 except ValueError as exc:
-    assert "source-bound local05c" in str(exc)
+    assert "source-bound local3f5320a" in str(exc)
 else:
     raise AssertionError("installed943 was not refused")
 ''', sdp, target)
@@ -353,7 +353,7 @@ else:
     assert target.read_bytes() == b"prior" and tree(sdp) == before
 
 
-def test_agent_based_matching_supported_by943_refuses_05c_without_relabeling(sdp, tmp_path):
+def test_agent_based_matching_forward_acceptance_preserves_native_source_bytes(sdp, tmp_path):
     # The installed943 writer creates a real hash-bound supplement. All source
     # pointers/agent evidence below are explicitly fictional software fixtures.
     raw = tmp_path / "agent-proposal.sssom.tsv"
@@ -384,15 +384,24 @@ ms.write_sdp_sssom(sys.argv[1], mapping_sets=[sys.argv[2]])
     before = tree(sdp)
     target = tmp_path / "prior.json"
     target.write_bytes(b"prior")
-    with pytest.raises(ValueError, match="mapping_justification|AgentBasedMatching"):
-        plan_dataset_publication(sdp, manifest_path=target, public=False)
-    assert target.read_bytes() == b"prior" and tree(sdp) == before
-    control = _installed('''import sys
-from pathlib import Path
-sys.path.insert(0, "/Users/brettjohnson/.codex/worktrees/workbench-graph-reconcile/smn-data-graph")
-from salmongraph.publish.knb import plan_dataset_publication
-result = plan_dataset_publication(Path(sys.argv[1]), manifest_path=Path(sys.argv[2]), public=False)
-assert result["sdk"]["commit"] == "943fe1f50d7ac5b88b8be81250dca2e7aeb0f632"
-''', sdp, tmp_path / "baseline-control.json")
-    assert control.returncode == 0, control.stderr
+    import metasalmonpy as ms
+    import zipfile
+    native = ms.prepare_sdp_for_knb(sdp, tmp_path / "native-supplement", public=False)
+    result = plan_dataset_publication(sdp, manifest_path=target, public=False)
+    assert result["sdk"]["commit"] == candidate.COMMIT
+    assert result["sdk"]["version"] == "0.6.0"
+    assert result["sdk_manifest"] == native["manifest"]
+    assert base64.b64decode(result["sdk_manifest_bytes_base64"]) == Path(native["manifest_path"]).read_bytes()
+    assert result["inputs"] == [{"path": x["path"], "bytes": x["size"], "sha256": x["sha256"]}
+                                  for x in native["inputs"]]
+    for obj in result["objects"]:
+        assert base64.b64decode(obj["content_base64"]) == (tmp_path / "native-supplement" / obj["path"]).read_bytes()
+    supplements = [p for p in before if p.startswith("metadata/semantic/") and p.endswith(".sssom.tsv")]
+    assert len(supplements) == 1 and b"AgentBasedMatching" in before[supplements[0]][0]
+    archive = next(o for o in result["objects"] if o["role"] == "sdp_archive")
+    with zipfile.ZipFile(io.BytesIO(base64.b64decode(archive["content_base64"]))) as zipped:
+        assert zipped.read(supplements[0]) == before[supplements[0]][0]
     assert tree(sdp) == before
+    # Successful packaging retains the source-stated candidate; it does not
+    # apply a graph/human decision or grant permission to publish.
+    assert result["publication_ready"] is False and result["sdk_manifest_executable"] is False

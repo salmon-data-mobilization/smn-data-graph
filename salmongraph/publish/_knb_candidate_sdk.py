@@ -1,7 +1,7 @@
 """Development-only binding proof for the isolated local KNB candidate.
 
 This is deliberately not a released-install strategy. Installed943 is neither
-relabeled nor accepted: the caller must bind the exact local05c checkout before
+relabeled nor accepted: the caller must bind the exact local3f5320a checkout before
 graph imports. No SDK source, installed metadata, pin or environment is changed.
 """
 
@@ -14,9 +14,9 @@ import sys
 
 from ..io import det
 
-COMMIT = "05c941f80d1a5f5eb2bf9f2dd64e519dbe1ff3ca"
-TREE = "9abd36ef350fadd583a1dc6325a572fceb399ede"
-ROOT = Path("/Users/brettjohnson/code/hub-worktrees/workbench-metasalmonpy-knb-prepare")
+COMMIT = "3f5320abcc9cba653cee4bd78bae4c580d3b8477"
+TREE = "72326a6e9f65b6a2b896e8fbee2e00f0c2472d99"
+ROOT = Path("/Users/brettjohnson/code/hub-worktrees/workbench-metasalmonpy-knb-prepare-forward")
 
 
 def _git(*args, input=None):
@@ -41,11 +41,11 @@ def snapshot(ms):
     origin = Path(getattr(ms, "__file__", ""))
     expected_init = ROOT / "__init__.py"
     if (origin != expected_init or origin.is_symlink() or ROOT.resolve() != ROOT
-            or getattr(ms, "__version__", None) != "0.5.0"
+            or getattr(ms, "__version__", None) != "0.6.0"
             or list(getattr(ms, "__path__", [])) != [str(ROOT)]
             or getattr(getattr(ms, "__spec__", None), "origin", None) != str(expected_init)
             or sys.modules.get("metasalmonpy") is not ms):
-        raise ValueError("KNB candidate requires the exact source-bound local05c SDK, not installed943")
+        raise ValueError("KNB candidate requires the exact source-bound local3f5320a SDK, not installed943")
     if (_git("rev-parse", "HEAD").decode().strip() != COMMIT
             or _git("rev-parse", "HEAD^{tree}").decode().strip() != TREE
             or _git("rev-parse", "--show-toplevel").decode().strip() != str(ROOT)
