@@ -2,7 +2,10 @@
 
 import gc
 import hashlib
+import json
 import socket
+import time
+import tracemalloc
 
 import pyoxigraph as ox
 import pytest
@@ -35,7 +38,8 @@ def inventory(path):
 
 
 @pytest.fixture
-def stored(tmp_path):
+def stored(tmp_path, request):
+    options = getattr(request, "param", {})
     b = GraphBuilder()
     for slug in ("project", "other", "pending", "same-name", "human", "evidence-only"):
         dataset, table, schema, column, obs = (B + slug + suffix for suffix in
@@ -87,6 +91,29 @@ def stored(tmp_path):
     # Equal labels are deliberately different authority IRIs.
     for node in (B + "meaning/temperature", B + "meaning/different-authority"):
         b.add(node, "rdfs:label", L("temperature"), B + "identity/graph")
+    if options.get("cross_graph_floor"):
+        graph, dataset, obs, predicate = (B + "cross-floor/" + name for name in
+            ("graph", "dataset", "observation", "population-slot"))
+        b.type(dataset, "dcat:Dataset", graph)
+        b.add(obs, "qb:dataSet", dataset, graph)
+        b.type(predicate, "qb:DimensionProperty", graph)
+        b.add(predicate, "rdfs:subPropertyOf", N("smn:populationOf"), B + "floor/graph")
+        provenance.mark_statement(b, B + "proposal/cross-floor", obs, predicate,
+            B + "population/authority-a", graph=graph, agent=B + "fictional-agent",
+            activity=B + "fictional-run", evidence="Fictional cross-graph floor",
+            confidence="high", criticality="non-critical", assert_triple=False)
+    for i in range(options.get("noise_quads", 0)):
+        b.add(B + f"unrelated/{i}", "rdfs:label", L(f"Fictional unrelated row {i}"), B + "noise/graph")
+    if options.get("proof_quads"):
+        b.add(B + "other/column", "prov:wasDerivedFrom", B + "other/proof", B + "other/graph")
+        for i in range(options["proof_quads"]):
+            b.add(B + "other/proof", "prov:value", L(f"Fictional proof item {i}"), B + "other/graph")
+    if options.get("nested_proof"):
+        first, second = ox.BlankNode("fictional-proof-one"), ox.BlankNode("fictional-proof-two")
+        b.add(B + "other/source-statement", "prov:wasDerivedFrom", first, B + "other/graph")
+        b.add(first, "prov:wasDerivedFrom", second, B + "other/graph")
+        b.add(second, "prov:wasDerivedFrom", first, B + "other/graph")
+        b.add(second, "prov:value", L("Fictional nested source evidence"), B + "other/graph")
     # Only a fictional test decision; never a shared or real research decision.
     ledger = tmp_path / "fictional-decisions.csv"
     review.record_decision(b.quads, B + "proposal/human-method", "humanAccepted",
@@ -171,15 +198,16 @@ def test_invalid_or_network_shaped_inputs_refused_before_store_open(tmp_path, ch
 
 def test_query_is_actual_local_engine_and_unknown_dataset_has_no_fallback(stored, monkeypatch):
     observed = []
-    original = discovery.sparql_server.query
-    def query(*args, **kwargs):
-        observed.append((args[1], kwargs))
-        return original(*args, **kwargs)
-    monkeypatch.setattr(discovery.sparql_server, "query", query)
+    original = discovery._Reader.find
+    def find(self, subject=None, predicate=None, obj=None, **kwargs):
+        observed.append((subject, predicate, obj))
+        yield from original(self, subject, predicate, obj, **kwargs)
+    monkeypatch.setattr(discovery._Reader, "find", find)
     result = discovery.discover(stored, project_datasets=[B + "absent/dataset"])
     assert result["paths"] == [] and observed
-    assert all(k == {"view": "reviewed"} for _, k in observed)
-    assert all("SERVICE" not in q and "FROM" not in q for q, _ in observed)
+    assert result["query_engine"] == "pyoxigraph-indexed-patterns"
+    assert result["review_materialization"] == "global_O(total_store)"
+    assert all(any(term is not None for term in pattern) for pattern in observed)
 
 
 def test_scan_cap_reports_partial_without_paths_from_incomplete_evidence(stored, monkeypatch):
@@ -188,3 +216,73 @@ def test_scan_cap_reports_partial_without_paths_from_incomplete_evidence(stored,
     assert result["scan_truncated"] is True and result["has_more"] is True
     assert result["scanned_quads"] == result["scan_limit"] == 1
     assert result["paths"] == []
+
+
+@pytest.mark.parametrize("stored", [{"noise_quads": 0}, {"noise_quads": 50_020}], indirect=True)
+def test_large_admitted_store_loads_only_relevant_discovery_evidence(stored):
+    tracemalloc.start()
+    started = time.perf_counter()
+    try:
+        result = discovery.discover(stored, project_datasets=[B + "project/dataset"])
+        seconds, (_, python_peak) = time.perf_counter() - started, tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert {path["family"] for path in result["paths"]} == set(discovery.FAMILIES)
+    assert any(path["dataset"] == B + "other/dataset" for path in result["paths"])
+    assert result["scan_truncated"] is False
+    assert result["scanned_quads"] < 1_000
+    # Measured whole-call Python allocations INCLUDE the intentionally global
+    # review index; PyOxigraph native allocations are outside tracemalloc.
+    print(json.dumps({"benchmark": "fictional-discovery/1", "reviewed_quads": result["reviewed_quads"],
+        "targeted_distinct_quad_reads": result["scanned_quads"], "evidence_quads": result["evidence_quads"],
+        "indexed_patterns": result["read_pattern_count"], "paths": len(result["paths"]),
+        "seconds": seconds, "python_peak_bytes": python_peak, "native_memory_measured": False}))
+
+
+@pytest.mark.parametrize("stored", [{"cross_graph_floor": True}], indirect=True)
+def test_display_filter_cannot_hide_a_cross_graph_criticality_floor(stored):
+    graphs = [B + name + "/graph" for name in ("project", "cross-floor", "identity")]
+    result = discovery.discover(stored, project_datasets=[B + "project/dataset"],
+        graphs=graphs, families=["population"], include_pending=True)
+    path = next(path for path in result["paths"] if path["dataset"] == B + "cross-floor/dataset")
+    assert path["path_state"] == path["candidate"]["authority"] == "awaiting_review"
+    assert path["candidate"]["recorded_review_status"] == ["agentAccepted"]
+    assert path["candidate"]["asserted"] is False
+    assert query(stored, f"ASK {{ <{B}cross-floor/observation> <{B}cross-floor/population-slot> ?o }}")["boolean"] is False
+
+
+def test_display_graphs_do_not_strip_actual_human_review_proof(stored):
+    result = discovery.discover(stored, project_datasets=[B + "project/dataset"],
+        graphs=[B + "project/graph", B + "human/graph"], families=["procedure"])
+    path = next(path for path in result["paths"] if path["dataset"] == B + "human/dataset")
+    assert path["candidate"]["authority"] == "human_accepted"
+    assert path["candidate"]["recorded_review_status"] == ["humanAccepted"]
+    assert path["candidate"]["graphs"] == [B + "human/graph"]
+
+
+@pytest.mark.parametrize("stored", [{"proof_quads": 1_000}], indirect=True)
+def test_complete_proof_budget_refuses_instead_of_cutting_expanded_evidence(stored, monkeypatch):
+    monkeypatch.setattr(discovery, "MAX_SCAN_QUADS", 400)
+    result = discovery.discover(stored, project_datasets=[B + "project/dataset"])
+    assert result["query_status"] == "partial_evidence_refused"
+    assert result["paths"] == [] and result["evidence_quads"] == 0
+    assert result["scan_truncated"] is result["has_more"] is True
+    assert result["scanned_quads"] == result["scan_limit"] == 400
+    assert result["partial_reason"] == "targeted_quad_limit"
+
+
+def test_indexed_pattern_budget_is_separate_from_unique_quad_budget(stored, monkeypatch):
+    monkeypatch.setattr(discovery, "MAX_READ_PATTERNS", 1)
+    result = discovery.discover(stored, project_datasets=[B + "project/dataset"])
+    assert result["query_status"] == "partial_evidence_refused"
+    assert result["partial_reason"] == "targeted_pattern_limit"
+    assert result["paths"] == [] and result["scan_truncated"] is True
+    assert result["read_pattern_count"] == result["read_pattern_limit"] == 1
+
+
+@pytest.mark.parametrize("stored", [{"nested_proof": True}], indirect=True)
+def test_complete_nested_source_evidence_is_visible_without_cycle_inference(stored):
+    result = discovery.discover(stored, project_datasets=[B + "project/dataset"], families=["measurement"])
+    path = next(path for path in result["paths"] if path["dataset"] == B + "other/dataset")
+    assert path["candidate"]["authority"] == "source_stated"
+    assert '"Fictional nested source evidence"' in path["candidate"]["evidence"]
