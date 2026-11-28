@@ -118,6 +118,8 @@ All rates are counts with denominators.
 
 Graders give their own estimate in the pre-key. Report agreement on estimand facets and on value (within the sealed tolerance) separately. A correct value for the wrong year, unit or estimand fails.
 
+From round 5, facets are structured (a rule 8 repair after round 4, where free-text facets put the joint score at its floor). Life stage, age class, origin, sex, year basis, estimate type and statistical modifier take values from short lists in the mapper brief; unit, spatial support and temporal window are compared by their parts (species, area bounds, dates). `unknown`, `not_applicable` and `unmapped` are separate values, and two `other` values never match only by label. The bridge is a frozen deterministic crosswalk from the round 4 free text, with old and new match counts and crosswalk coverage reported on the sealed round 4 pairs. More matches on equivalent descriptions are expected; they are not better accuracy.
+
 **Other:**
 - discovery by each librarian, after the harvest;
 - tokens, quota units of each family (share of its window) and wall time per role, including the coordinator's, with quota waits apart from work;
@@ -188,6 +190,8 @@ Agreement between models cannot find an error that every model shares, for examp
 
 Before the gate certifies any graph output, it seals the denominators, the minimum coverage by independent cluster, the tolerances, and hard stops for any silent critical failure. Thresholds are never met by abstaining or by flagging everything.
 
+**G2 disputes are annotations only** (round 4). A cell where every role agrees within tolerance and all differ from the target is annotated `consensus_against_target`; if the target also fails a sealed consistency check in its own table (a percentage, row total or column total), it is annotated `target_internal_inconsistency`. The classes, denominators and verdict do not change, and the cell stays nonpassing until independent adjudication resolves it. Consensus never exempts a cell. For adjudication, seal the source locators, file hashes, consistency arithmetic and raw-data lineage.
+
 ### What the gate cannot show
 
 - Errors that all sources share and that no published result, revision or raw data exposes.
@@ -212,3 +216,13 @@ Round 3 (spawner abundance) is the last escapement round. Round 4 is an IYS pilo
 3. *Leakage and partitions:* verbatim hypotheses, generic briefs, the eligible frame, cluster and deduplication rules, seeds, access manifests, controls, the development, confirmation and regression partitions, and the quota-stop and first-pass rules.
 
 G2 recomputes published expedition results (first fixtures: Neville and Beamish 2022, NPAFC Technical Report 18, Table 2; Weitkamp et al. 2024, NPAFC Bulletin 7, Table 4) from the raw Darwin Core records. G7 runs on the event, catch and specimen joins. The hypotheses come verbatim from the cruise plans (NPAFC Doc. 1995, Annex A), not from model memory. The expeditions caught too few Fraser sockeye to follow Fraser cohorts as catches, so IYS data enter the cohort products as conditions, a species-level winter index and validation, and as stage observations only for Bristol Bay sockeye in 2019 and 2022.
+
+**Round 4 result.** G2 found one published cell that is likely a transcription error: the raw data and the table's own percentage disagree with the printed count. The details stay in the local round 4 report until the authors are told. Five of 15 catch cells were outside tolerance for all five roles; G7 found no violations. The 2019 and 2020 sockeye GSI files are not public, and the 2022 GSI groups are too broad to identify a river stock.
+
+**Sealed before round 5 starts** (conditions of the round 4 signature):
+1. *Stock attribution:* group-to-river limits and missing-GSI handling. Broad groups cannot identify Chilko, Egegik or Kvichak; high-seas data enter as ocean-condition covariates, not river abundance.
+2. *Cohort reconstruction:* age and annulus conventions, brood–smolt–return conversions, harvest and jack treatment, denominators, revision precedence and unresolved ages. Versioned Chilko and ADF&G targets and their duplicates are withheld by a separate step.
+3. *Survey comparability:* gear, area, season and effort strata; zero against unsampled; join cardinality; age-selection checks; tolerances, coverage and hard stops; separate development and unseen confirmation clusters.
+4. *Age and calendar crosswalk:* a deterministic table from brood year, freshwater age, ocean age and capture month to ocean-entry and return year, with zero tolerance on years, for Gilbert–Rich and European notation.
+5. *Censoring and leakage:* a completeness cutoff and edition for recent brood years; G2 fixtures from raw components (escapement, catch by age) with the check that ages sum to the total, because brood tables hold inputs and targets together.
+6. *Open from v3:* the stated-estimate bridge on the round 3 sealed decisions, and the frozen facet crosswalk.
