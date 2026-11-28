@@ -46,7 +46,11 @@ Outside-reference tests (protocol section 7). `reference g2 TARGETS ROUND`: TARG
 "value", "tolerance" (relative), "source", "locator"}] (and an optional "case_id"). For each mapper's and each
 pre-key's estimate in that slot the status is reproduced (within tolerance), cited_discrepancy (outside it, with a
 non-empty `discrepancy_note` on the estimate), silent_mismatch, or missing (no estimate, unfit, or no value),
-with counts per role and per target. `reference g7 DWC_DIR`: generic Darwin Core checks on event.txt, occurrence.txt
+with counts per role and per target. With --annotate a target in dispute is also annotated (changing no class, count
+or denominator): `consensus_against_target` when every role has a value, all within the target's tolerance of each
+other, none within it of the target; `target_internal_inconsistency` when the target carries a `consistency` check
+(a printed share, or a row or column total, recomputed from other targets' printed values) that fails. Consensus
+never exempts a cell. `reference g7 DWC_DIR`: generic Darwin Core checks on event.txt, occurrence.txt
 and extendedmeasurementorfact.txt (tab or comma separated): unique eventID, every parentEventID and occurrence
 eventID exists, events with no occurrence counted and reported (zero-catch hauls are kept, not an error),
 individualCount >= 0, eMoF values inside physical bounds for latitude, longitude, depth, temperature, salinity
@@ -743,9 +747,67 @@ def g2_roles(round_dir: Path, case: str) -> dict[str, list[dict]]:
     return roles
 
 
-def reference_g2(targets: list[dict], round_dir: Path) -> dict:
+def consistency_check(target: dict, by_id: dict[str, dict]) -> dict | None:
+    """A target's own consistency check, evaluated on the printed values of the targets it names, or None when it has
+    none. {"kind": "share", "numerator_cell", "denominator_cells", "printed", "tolerance"?} recomputes a printed
+    proportion (default tolerance 0.0005, half a unit of the third decimal); {"kind": "total", "total_cell",
+    "component_cells", "tolerance"?} recomputes a printed row or column total (default tolerance 0, absolute).
+    Raises KeyError for a cell that is not a target and ValueError for a cell with no value or an unknown kind."""
+    check = target.get("consistency")
+    if not check:
+        return None
+
+    def printed(cell: str) -> float:
+        value = number(by_id[cell].get("value"))
+        if value is None:
+            raise ValueError(f"consistency cell {cell} has no value")
+        return value
+
+    kind = check.get("kind")
+    if kind == "share":
+        recomputed = printed(check["numerator_cell"]) / sum(printed(c) for c in check["denominator_cells"])
+        stated, tol = check["printed"], check.get("tolerance", 0.0005)
+    elif kind == "total":
+        recomputed = sum(printed(c) for c in check["component_cells"])
+        stated, tol = printed(check["total_cell"]), check.get("tolerance", 0)
+    else:
+        raise ValueError(f"unknown consistency kind {kind!r}")
+    return {"kind": kind, "printed": stated, "recomputed": recomputed, "tolerance": tol,
+            "holds": abs(recomputed - stated) <= tol}
+
+
+def g2_annotations(targets: list[dict], rows: list[dict]) -> dict:
+    """Dispute annotations (protocol section 7), by target. They explain a nonpassing cell and never change a class,
+    a count or the verdict. consensus_against_target: in some case every role has a value, every pair of values is
+    within the target's tolerance of each other, and none is within tolerance of the target.
+    target_internal_inconsistency: the target carries a consistency check that fails."""
+    by_id = {t["target_id"]: t for t in targets}
+    out = {}
+    for t in targets:
+        notes, detail = [], {}
+        for case in sorted({r["case_id"] for r in rows if r["target_id"] == t["target_id"]}):
+            rs = [r for r in rows if r["target_id"] == t["target_id"] and r["case_id"] == case]
+            tol = t.get("tolerance", TOLERANCE)
+            values = [r["value"] for r in rs]
+            if (len(rs) > 1 and all(v is not None for v in values) and all(r["status"] != "reproduced" for r in rs)
+                    and all(close(a, b, tol) or close(b, a, tol) for a in values for b in values)):
+                notes.append("consensus_against_target")
+                detail["consensus"] = {"case_id": case, "roles": len(rs), "values": sorted(values), "target": t["value"]}
+                break
+        check = consistency_check(t, by_id)
+        if check:
+            detail["consistency"] = check
+            if not check["holds"]:
+                notes.append("target_internal_inconsistency")
+        if notes or check:
+            out[t["target_id"]] = {"annotations": notes, **detail}
+    return out
+
+
+def reference_g2(targets: list[dict], round_dir: Path, annotate: bool = False) -> dict:
     """G2: does each mapper's and pre-key's estimate in a slot reproduce the sealed published target? A target may
-    name a case_id; otherwise it applies to every case in the round. Counts per role and per target."""
+    name a case_id; otherwise it applies to every case in the round. Counts per role and per target. With annotate,
+    an `annotations` block explains disputed cells (g2_annotations); everything else is identical."""
     cases = sorted(json.loads(p.read_text())["case_id"] for p in (round_dir / "coordinator/keys").glob("*.key.json"))
     rows = []
     for t in targets:
@@ -762,10 +824,13 @@ def reference_g2(targets: list[dict], round_dir: Path) -> dict:
         c = Counter(r["status"] for r in subset)
         return {**{s: c[s] for s in G2_STATUSES}, "of": len(subset), "reproduced_rate": rate(c["reproduced"], len(subset))}
 
-    return {"targets": len(targets), "tolerance_default": TOLERANCE, "summary": counts(rows),
-            "by_role": {r: counts([x for x in rows if x["role"] == r]) for r in sorted({x["role"] for x in rows})},
-            "by_target": {t["target_id"]: counts([x for x in rows if x["target_id"] == t["target_id"]]) for t in targets},
-            "rows": rows}
+    out = {"targets": len(targets), "tolerance_default": TOLERANCE, "summary": counts(rows),
+           "by_role": {r: counts([x for x in rows if x["role"] == r]) for r in sorted({x["role"] for x in rows})},
+           "by_target": {t["target_id"]: counts([x for x in rows if x["target_id"] == t["target_id"]]) for t in targets},
+           "rows": rows}
+    if annotate:
+        out["annotations"] = g2_annotations(targets, rows)
+    return out
 
 
 # eMoF measurement types by what their name contains, tested in order; the bounds are inclusive, None is open.
@@ -1045,6 +1110,7 @@ def main(argv: list[str] | None = None) -> int:
     g2.add_argument("round_dir", type=Path)
     g7 = rsub.add_parser("g7")
     g7.add_argument("dwc_dir", type=Path)
+    g2.add_argument("--annotate", action="store_true", help="add dispute annotations; classes and counts do not change")
     for t in (g2, g7):
         t.add_argument("--out", type=Path, help="write the JSON here instead of stdout")
     fb = sub.add_parser("facets", help="bridge report: old exact-string against frozen-crosswalk facet matches on a sealed round")
@@ -1081,7 +1147,7 @@ def main(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     try:
         if a.cmd == "reference":
-            result = (reference_g2(json.loads(a.targets.read_text()), a.round_dir) if a.test == "g2"
+            result = (reference_g2(json.loads(a.targets.read_text()), a.round_dir, a.annotate) if a.test == "g2"
                       else reference_g7(a.dwc_dir))
             text = json.dumps(result, indent=1, ensure_ascii=False)
             if a.out:
@@ -1121,7 +1187,7 @@ def main(argv: list[str] | None = None) -> int:
                 edits = json.loads(a.edits.read_text()) if a.edits else None
                 sheets(scores, a.round_dir, a.sheets, authority, edits)
             print(json.dumps(scores, indent=1, ensure_ascii=False))
-    except (OSError, json.JSONDecodeError, KeyError, csv.Error) as e:
+    except (OSError, json.JSONDecodeError, KeyError, ValueError, csv.Error) as e:
         print(f"input error: {e!r}", file=sys.stderr)
         return 2
     return 0
