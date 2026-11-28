@@ -52,7 +52,14 @@ These folders are local and are not in git.
 - **Plant verifier** (a family other than the author's; neither a mapper nor a grader): checks each new control before it enters the bank, and again when its source changes.
 - **Graders** (three, one per family): first a sealed pre-key with their own stated estimates, then blind labels on the pooled items.
 
-**Model assignment** (v3; changed only on return-on-tokens evidence, §4):
+**What v3 changes, under §5** (amendments of the v3 signer, openai/gpt-6.2-sol, 2026-11-28):
+- **Evaluation changes: two only.** Both were signed in the round 3 retrospective: stated estimates replace the fit categories, and plants become an operational control check (G1). Each is bridged: legacy fitness and stated estimates are reported on the same sealed cases, and fresh and banked controls are reported side by side with exact labels and both detection rates. Every realised mutation is verified in its packet context; controls rotate, and a first-pass failure is quarantined, never rerun clean.
+- **Operational changes** (orchestrator, harvest, schedule, report tables) must be behaviour-equivalent. Before use, the orchestrator replays rounds 2 and 3 from their sealed inputs and must reproduce their scores and seals exactly.
+- **Model and effort changes are trials, not adoptions.** Until the return-on-tokens experiment gives paired evidence, every role keeps its round 3 model and effort. The table below gives the candidates under test; they do not replace the baseline.
+- **Generic tools are counted as they are,** not by file name or subcommand. G2 recipes are sealed reference fixtures, never case-specific mapper checkers.
+- **Blinding.** The harvest is frozen, and each gap search is sealed on its own before the union. Each role reads only its own mount. Targets, duplicates, keys, arm labels and earlier verdicts are never in a role's view. After a quota stop, a role resumes on the identical sealed inputs, and Gemini never sees provisional outputs. Two-family results stay internal and incomplete, and never count toward the gate.
+
+**Candidate model assignment** (under test; round 3 settings are the baseline until §4 gives evidence):
 
 | Work | Who |
 |---|---|
@@ -197,4 +204,11 @@ Before the gate certifies any graph output, it seals the denominators, the minim
 
 ### Route to the IYS High Seas Expeditions graph
 
-Round 3 (spawner abundance) is the last escapement round. Round 4 is an IYS pilot on the 2019, 2020 and 2022 expeditions. G2 recomputes published expedition results (first targets: Neville and Beamish 2022, NPAFC Technical Report 18, Table 2; Weitkamp et al. 2024, NPAFC Bulletin 7, Table 4) from the raw Darwin Core records. G7 runs on the event, catch and specimen joins. The hypotheses come verbatim from the cruise plans (NPAFC Doc. 1995, Annex A), not from model memory. The expeditions caught too few Fraser sockeye to follow Fraser cohorts as catches, so IYS data enter the cohort products as conditions, a species-level winter index and validation, and as stage observations only for Bristol Bay sockeye in 2019 and 2022.
+Round 3 (spawner abundance) is the last escapement round. Round 4 is an IYS pilot on the 2019, 2020 and 2022 expeditions. A pass on G2 and G7 in the pilot is not graduation: G2 tests reproduction, not source truth, and G7 tests integrity, not accuracy.
+
+**Sealed before round 4 starts** (conditions of the v3 signature):
+1. *Reference fixtures:* for each G2 cell, the source, version and hash, the raw-field lineage (including separate GSI files), filters, units, denominators, coverage by cluster and tolerance. Outcomes are reproduced, explained, failed or untestable, defined in advance; a missing input never passes. The target publications are fixed reference fixtures, never unseen cases.
+2. *Join and biology rules:* cruise and gear sampling strata, effort, zero-catch versus unsampled, key cardinality, specimen and GSI checks, hard stops, the age and calendar conventions, probabilistic stock and cohort crosswalks, provenance and CARE holds. Bristol Bay catches are sampled observations, not river-cohort abundance.
+3. *Leakage and partitions:* verbatim hypotheses, generic briefs, the eligible frame, cluster and deduplication rules, seeds, access manifests, controls, the development, confirmation and regression partitions, and the quota-stop and first-pass rules.
+
+G2 recomputes published expedition results (first fixtures: Neville and Beamish 2022, NPAFC Technical Report 18, Table 2; Weitkamp et al. 2024, NPAFC Bulletin 7, Table 4) from the raw Darwin Core records. G7 runs on the event, catch and specimen joins. The hypotheses come verbatim from the cruise plans (NPAFC Doc. 1995, Annex A), not from model memory. The expeditions caught too few Fraser sockeye to follow Fraser cohorts as catches, so IYS data enter the cohort products as conditions, a species-level winter index and validation, and as stage observations only for Bristol Bay sockeye in 2019 and 2022.
