@@ -5,9 +5,11 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+import urllib.parse
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1] / "scripts/blind_loop"
@@ -290,6 +292,46 @@ class PoolTest(unittest.TestCase):
     def test_fleiss_perfect_and_chance(self):
         self.assertEqual(pool.fleiss([["true"] * 3, ["false"] * 3]), 1.0)
 
+    def test_old_format_round_is_byte_identical(self):
+        """Behaviour-equivalence: the legacy fitness path, pooled and scored, must not change (v3 section 2)."""
+        self.label_all()
+        sha = lambda b: hashlib.sha256(b if isinstance(b, bytes) else b.encode()).hexdigest()
+        golden = {"pool/c1/items.json": "88898ac066e06678f3f75e33a86fd504b5774c32d1a07797798f7646bab1a8bd",
+                  "pool/c1/fitness.json": "64b3b29006f5f75b92b0c6bfd313cddff77638af7359347e10eecc23bb374ca8",
+                  "coordinator/keys/c1.key.json": "cb3dae5e9d21105ca9d5e62de4f694a40d80f43ab1444d5f292b6e0e812cd164"}
+        for rel, digest in golden.items():
+            self.assertEqual(sha((self.r / rel).read_bytes()), digest, rel)
+        scored = json.dumps(json.loads(json.dumps(pool.score(self.r, self.GRADERS), default=dict)),
+                            indent=1, ensure_ascii=False)
+        self.assertEqual(sha(scored), "9a53ffd4c897df57ae294e33a76217087698efd916a0e18ce6bb3a16b3cd61c5")
+
+    def test_report_tables_from_a_scored_round(self):
+        self.label_all()
+        (self.r / "coordinator/score.json").write_text(json.dumps(
+            json.loads(json.dumps(pool.score(self.r, self.GRADERS), default=dict))))
+        (self.r / "coordinator/citation-check").mkdir()
+        for tag, n in (("openai-astra", 2), ("anthropic-fable", 3)):
+            (self.r / f"coordinator/citation-check/{tag}-c1.json").write_text(json.dumps({
+                "folder": f"mappers/{tag}/c1", "quotes": {"exact_on_page": n, "not_found": 1}, "values": {"exact_on_page": n}}))
+        (self.r / "coordinator/usage.json").write_text(json.dumps({"roles": [
+            {"role": "Mapper A", "model": "openai/gpt-6.2-astra", "tokens": 300, "quota_units": 2.5,
+             "minutes_work": 8, "minutes_wait": 0},
+            {"role": "Grader G", "model": "antigravity/gemini-4-carbon", "tokens": 100, "quota_units": 40,
+             "minutes_work": 23, "minutes_wait": 60}]}))
+        text = loop.report_tables(self.r)
+        self.assertIn("| 4 |", text)  # natural items in the agreement table
+        self.assertIn("| anthropic/fable | 2 | 2 of 2 (1.000)", text)
+        self.assertIn("| natural | 4 |", text)
+        self.assertIn("| control | 3 |", text)
+        self.assertIn("| scope transfer | 3 of 3 (1.000) |", text)
+        self.assertIn("| anthropic-fable | 4 | 3 | 1 |", text)
+        self.assertIn("| all | 7 | 5 | 2 |", text)
+        self.assertIn("| All roles |  | 400 | 42.5 | 31 | 60 |", text)
+        self.assertIn("| google | 100 of 400 (0.250) | 40 | 23 | 60 |", text)
+        path = loop.write_report(self.r)
+        self.assertEqual(path, self.r / "coordinator/report-tables.md")
+        self.assertEqual(path.read_text(), text)
+
 
 loop = load("loop")
 
@@ -332,6 +374,72 @@ class LoopSealTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(loop.main(["status", str(self.r)]), 0)
             self.assertEqual(loop.main(["seal", str(self.r), "X", str(self.r / "nope")]), 2)
+
+
+class HarvestCkanTest(unittest.TestCase):
+    PACKAGES = [
+        {"id": "a", "name": "a-set", "title": "A", "license_id": "cc-by", "metadata_modified": "2024-01-01",
+         "organization": {"title": "NPAFC", "name": "npafc"},
+         "extras": [{"key": "identifier", "value": "https://doi.org/10.1234/abc.5."},
+                    {"key": "temporal_start", "value": "2019"}, {"key": "spatial", "value": "{\"type\": \"Point\"}"}],
+         "resources": [{"name": "r", "format": "CSV", "url": "https://x/r.csv", "size": 3}]},
+        {"id": "b", "name": "b-set", "title": "B", "doi": "10.5555/zz", "resources": []},
+        {"id": "c", "name": "c-set", "title": "C", "extras": [{"key": "note", "value": "10.9999/not-a-doi-field"}]}]
+
+    def opener(self, calls):
+        def fake(url):
+            calls.append(url)
+            start = int(urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["start"][0])
+            page = self.PACKAGES[start:start + 2]
+            return io.BytesIO(json.dumps({"success": True, "result": {"count": 3, "results": page}}).encode())
+        return fake
+
+    def test_pages_until_count_and_flattens_records(self):
+        calls = []
+        records = loop.harvest_ckan("https://ckan.example/", "salmon iys", self.opener(calls), rows=2)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(calls[0].startswith("https://ckan.example/api/3/action/package_search?"))
+        self.assertIn("q=salmon+iys", calls[0])
+        self.assertIn("rows=2", calls[0])
+        self.assertIn("start=2", calls[1])
+        a, b, c = records
+        self.assertEqual((a["doi"], b["doi"], c["doi"]), ("10.1234/abc.5", "10.5555/zz", None))
+        self.assertEqual((a["organization"], a["license_id"]), ("NPAFC", "cc-by"))
+        self.assertEqual((a["temporal"], list(a["spatial"])), ({"temporal_start": "2019"}, ["spatial"]))
+        self.assertEqual(a["resources"], [{"name": "r", "format": "CSV", "url": "https://x/r.csv"}])
+        self.assertEqual((b["organization"], b["resources"], b["temporal"]), (None, [], {}))
+
+    def test_failure_is_an_input_error(self):
+        bad = lambda url: io.BytesIO(b'{"success": false, "error": {"message": "no"}}')
+        with self.assertRaises(ValueError):
+            loop.harvest_ckan("https://ckan.example", "q", bad)
+
+
+R3 = Path(os.environ.get("BLIND_LOOP_R3", "/Users/brettjohnson/code/smn-data-graph/data/intake/crossmodel-r3-20261127"))
+
+
+@unittest.skipUnless((R3 / "coordinator/score.json").exists(), "round 3 folder not present")
+class RoundThreeSmokeTest(unittest.TestCase):
+    """Behaviour-equivalence on the sealed round 3 inputs (read-only; outputs go to a temporary folder)."""
+
+    def test_score_is_byte_identical_and_report_reproduces_the_reported_numbers(self):
+        graders = {"openai-gpt-6.2-sol": "openai/gpt-6.2-sol", "anthropic-opus-5": "anthropic/opus-5",
+                   "google-gemini-4-carbon": "antigravity/gemini-4-carbon"}
+        authority = json.loads((R3.parent / "authority.json").read_text())
+        scored = json.dumps(json.loads(json.dumps(pool.score(R3, graders, authority), default=dict)),
+                            indent=1, ensure_ascii=False)
+        self.assertEqual(scored + "\n", (R3 / "coordinator/score.json").read_text())
+        with tempfile.TemporaryDirectory() as d:
+            text = loop.write_report(R3, Path(d) / "report-tables.md").read_text()
+        for expected in ("| 132 | 0.387 | 0.970 | 0.969 | 0.400 |",
+                         "k=1: 7, k=2: 2, k=3: 1",
+                         "| openai-gpt-6.2-sol | 12 of 12 (1.000) | 10 of 12 (0.833) | 11 of 11 (1.000) |",
+                         "| natural | 132 | 169 | 207 | 244 |", "| control | 23 | 176 | 183 | 194 |",
+                         "| anthropic/fable-5-2 | 80 | 79 of 80 (0.988) |", "| openai/gpt-6.2-astra | 52 | 51 of 52 (0.981) |",
+                         "| all | 367 | 361 | 1 | 5 |", "| all | 77 | 73 | 4 |",
+                         "24 decisions, 20 unanimous defensible, 4 with at least one incorrect",
+                         "| anthropic/fable-5-2 | 12 of 12 (1.000) | 12 of 12 (1.000) |"):
+            self.assertIn(expected, text)
 
 
 if __name__ == "__main__":
