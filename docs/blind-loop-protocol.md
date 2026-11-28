@@ -1,13 +1,17 @@
-# Blind loop protocol, v2.3 (2026-11-27)
+# Blind loop protocol, v3 (2026-11-28)
 
-This protocol tests whether AI agents can read published salmon figures and tell a researcher which figure is fit for which use, with evidence. Integrating those figures naively produces wrong numbers. They come in competing editions, and they differ in how they treat jacks, effective females, origin, gross and net, expansions and overlapping aggregates.
+This protocol tests whether AI agents can read published salmon data and state, with evidence, what each value estimates and whether it is fit for a given use. Integrating those values naively produces wrong numbers. They come in competing editions, and they differ in how they treat jacks, effective females, origin, gross and net, expansions, effort, zero catches and overlapping aggregates.
 
-A second or third AI model is a robustness check. It is not scientific sign-off. Only data custodians and assessment scientists can confirm a critical claim.
+Agreement between AI models is a robustness check, not accuracy. Accuracy claims rest only on the outside-reference tests of section 7. There is no human answer key (Brett's decision, 2026-11-27).
+
+The loop's output is the evidence ledger (L1) that the cohort tables and model inputs read, as set out in the strategic plan of 2026-11-28 (kept locally in `data/intake/strategy/`).
 
 Histories:
 - v1 was a single-model loop run in Codex, recorded in `data/intake/*-202611{26,27}`.
 - v2 round 1 is in `data/intake/crossmodel-blind-20261127/`.
 - v2.1 round 2 is in `data/intake/crossmodel-r2-20261127/`.
+- v2.2 round 3 is in `data/intake/crossmodel-r3-20261127/`; v2.3 came from its retrospective and Brett's no-human-key decision.
+- v3 came from a five-member swarm review (`data/intake/strategy/`, 2026-11-28).
 - The reviews behind each version are in `data/intake/loop-reviews/`.
 
 These folders are local and are not in git.
@@ -31,34 +35,52 @@ These folders are local and are not in git.
 | **v2r2:** graders split on whether an inference counts as true (specific agreement on "not true" 0.39) | Graders judge the whole item: false if the packet contradicts a substantive clause, otherwise unsupported if a substantive clause is not established. A warranted inference from packet evidence can be true |
 | **v2r2:** stock_recruit was ambiguous, and fitness grades agreed at chance | stock_recruit judges the spawner value S, with the recruit status and any missing harvest, age allocation or cohort coverage stated. Grades are defensible or incorrect |
 | **v2r3:** planted sensitivity and the fitness choice were at their ceiling for a second round | Plants become an operational check with positive controls. Fitness becomes a stated estimate (estimand, value, units, cited inputs, a scriptable adjustment, or a bound), which graders compute on their own in the pre-key |
+| **v3 (swarm, 2026-11-28):** the coordinator used about 31% of all tokens, mostly on steps a script can do; manual transcription caused the round 2 κ error | An orchestrator script seals, pools, scores, writes report tables and cost receipts, and resumes after a quota stop. The coordinator handles exceptions only |
+| **v3:** fresh LLM plants cost 3.6M a round and sat at their ceiling | A reused, verified control bank: one negative and one true control per packet, with scripted value, unit and stratum mutations. An LLM author only refreshes contextual traps |
+| **v3:** fitness prose cannot be joined to cohort tables | Mappers write stated estimates with estimand facet fields; graders compute their own estimate in the pre-key |
+| **v3:** Gemini's quota blocked the round; OpenAI and Anthropic roles differ 5 to 7 times in tokens for the same job | A quota-aware schedule, and costs reported in each family's quota units as well as tokens |
 | **v2r2:** sheets asked custodians to endorse AI inferences, and routed by the first document's publisher | Custodian sheets come from the mappers' factual questions, at most five per sheet. They are routed through a hand-kept authority table, by case where the table says so, with a series-level answer option. A separate sheet, one case each, goes to an assessment scientist |
 
 ## 2. Roles
 
-- **Coordinator** (not blind): seals, draws, freezes packets, pools and scores. Writes no answers, keys or plants.
+- **Coordinator** (not blind): runs the orchestrator and handles its exceptions. Writes no answers, keys or plants.
+- **Harvester** (a script): enumerates structured catalogues (for IYS, the NPAFC CKAN API, OBIS and ERDDAP) into the frame and the packets before any librarian runs.
 - **Frame scout:** lists every eligible case against fixed criteria, without screening for interest, and records reported values. Those values are never shown to any role.
-- **Librarians** (two, from different families): find and download documents. They don't interpret them.
-- **Mappers** (two or more families): write atomic claims and three fitness decisions per case from the packet alone.
-- **Plant author** (neither a mapper nor a grader): writes the planted items from the packet, without seeing any mapper output.
-- **Plant verifier** (a family other than the author's; neither a mapper nor a grader): tries to overturn every plant's label before pooling.
-- **Graders** (three, one per family): first a sealed pre-key, then blind labels on the pooled items.
-- **People:**
-  - *custodians* answer factual questions about their cells;
-  - an *assessment scientist* records their own decisions on one case, then judges the flagged items and a random sample of unanimous accepts.
+- **Librarians** (two, from different families): search only for what the harvest missed, separately, before their results are merged. They don't interpret documents.
+- **Mappers** (two families): write atomic claims and one stated estimate per use from the packet alone.
+- **Control bank** (replaces the plant author for routine rounds): verified negative and true controls reused across packets, plus scripted mutations. An LLM plant author (neither a mapper nor a grader) writes new contextual traps only to refresh the bank.
+- **Plant verifier** (a family other than the author's; neither a mapper nor a grader): checks each new control before it enters the bank, and again when its source changes.
+- **Graders** (three, one per family): first a sealed pre-key with their own stated estimates, then blind labels on the pooled items.
 
-  Their answers are attached to graph nodes as context. No step waits for them, and they are not an answer key (v2.3).
+**Model assignment** (v3; changed only on return-on-tokens evidence, §4):
+
+| Work | Who |
+|---|---|
+| Draw, harvest, packet, seals, pooling, scoring, citation checks, scripted controls, G2 and G7, report tables, cost receipts | Scripts |
+| Gap search | Sonnet 5.5 (low or medium) and GPT-6.1 Sol (low) |
+| Control verification, first-pass review, narrating orchestrator exceptions, PDF table extraction drafts | Sonnet 5.5 or GPT-6.1 Sol (medium) |
+| Mapping | Fable 5.2 (high) and GPT-6.2 Astra (high) |
+| Pre-keys | Opus 5 (high) and GPT-6.2 Sol (medium); Gemini 4 Carbon |
+| Blind labels | GPT-6.2 Sol, Opus 5 (Sonnet 5.5 under test) and Gemini 4 Carbon |
+| Gold panel; retrospective signature | Fable, Astra and Opus at maximum; a non-coordinating family signs |
+
+**Quota rule.** Gemini runs out first, then OpenAI; Anthropic has the most headroom. Gemini starts its pre-key as soon as the first packet seals and labels as soon as its pool seals, and is used only for full blind grading. OpenAI capacity is reserved first for mapping, grading and signing. If Gemini has no window, outputs are marked two-family provisional and back-filled at reset. No role is ever moved to a second Anthropic model to cover a missing family.
+
+**Budget per four-case round:** about 37M tokens for roles, 5M for the coordinator and 3M for review. A role that hits its cap yields an incomplete scope, logged as such. Packets and denominators are never shortened silently.
+
+**People.** Custodian questions are drafted from the mappers' factual questions and attached to graph nodes as open questions. Nothing is sent without Brett's approval of the recipient, no step waits for an answer, and an answer is context, not an answer key (v2.3).
 
 ## 3. Procedure for one round
 
-1. Seal the design, briefs, predictions and tools.
-2. Draw with `draw.py --cases`, then seal the draw and the case files.
-3. Run the librarians. Freeze each packet with `packet.py`, then seal.
-4. Run the mappers, the graders' pre-keys and the plant author in parallel. Seal each when it finishes.
-5. Run the plant verifier. The coordinator drops any plant whose label the verifier overturns, fixes quotes that are not exact, and records each change. Then seal the plants.
-6. Pool with `pool.py blind`, then seal.
-7. Run grader phase 2 and seal the labels.
-8. Run `pool.py score --authority … --edits … --sheets …` and `check_citations.py`. Write the report.
-9. Reviewers from at least two families, one of which did not coordinate, review the round. The coordinator writes the retrospective (§5).
+1. Seal the design, briefs, predictions, tools and the G2 targets (which stay hidden from mappers and graders).
+2. Harvest, then draw with `draw.py --cases`; seal the draw and the case files.
+3. Run the librarians' gap searches. Freeze each packet with `packet.py`, then seal. Start Gemini's pre-key on the first sealed packet.
+4. Run the mappers and the other pre-keys in parallel. Seal each when it finishes.
+5. Draw the controls for each packet from the bank (and any scripted mutations); seal them.
+6. Pool with `pool.py blind`, then seal. Each grader starts phase 2 as soon as its own pre-key and the pool are sealed.
+7. Seal the labels. Run the scorer, `check_citations.py`, G2 and G7. The orchestrator writes the report tables and cost receipts; the coordinator writes only the prose.
+8. Review in one pass (report, retrospective and signature together) by at least two families, one of which did not coordinate.
+9. Update the ideas register (§5 rule 11).
 
 ## 4. Measures
 
@@ -82,10 +104,21 @@ All rates are counts with denominators.
 - fitness grades. When a scale or definition changes, report the old and new versions on the same sealed cases. Report decisions under a new definition separately, never by collapsing the old grades. Unanimity is a reliability diagnostic only;
 - scripted quote and value checks.
 
+**Stated estimates** (v3; replaces the fit categories). Each use gets either an estimate or "unfit" with the reason. An estimate has:
+- estimand facets: population or unit, life stage, age class (including jacks), origin, sex, year basis (brood, ocean entry, return or calendar), spatial support, temporal window, estimate type, statistical modifier, and a free-text remainder;
+- value or bound, units, uncertainty and its kind;
+- input figure IDs and the adjustment as arithmetic a script can run.
+
+Graders give their own estimate in the pre-key. Report agreement on estimand facets and on value (within the sealed tolerance) separately. A correct value for the wrong year, unit or estimand fails.
+
 **Other:**
-- discovery by each librarian;
-- tokens and wall time per role, including the coordinator's;
+- discovery by each librarian, after the harvest;
+- tokens, quota units of each family (share of its window) and wall time per role, including the coordinator's, with quota waits apart from work;
 - the outside-reference tests of section 7. Agreement between models is never reported as accuracy.
+
+**Return on tokens** (a separate experiment, never a graduation criterion). Screening: one role at a time, models and effort levels (low, medium, high, max) on fixed evidence bundles, two paired clusters per cell, run order randomised, scorers blind to the arm. Confirmation: one challenger against one baseline per role, paired on four unseen clusters per round for five rounds. Plot quota units per cluster (log scale) against gold agreement and must-find recall, with the section 7 results alongside. A cheaper setting is adopted only if it loses no more than 5 points on recall and on externally supported agreement.
+
+**Gold bank** (a separate experiment). Two models of different families at maximum propose each answer independently, attack each other's best case by a different evidence path, and a third family solves contested items before reading the attacks. A deterministic check settles what it can; otherwise alternatives and dissent are stored, or the item is "indeterminate", with no majority tie-break. Externally supported and panel-only keys are separate strata. The bank is sealed, versioned and retires exposed items. Rounds 1 to 3 seed a regression bank only. The gold measures conformance to an argued reading of a fixed packet, not scientific truth.
 
 Report intervals only once there are 20 or more independent document clusters. Planted and known-answer rates are never pooled with natural rates.
 
@@ -110,6 +143,8 @@ Report intervals only once there are 20 or more independent document clusters. P
 9. No change may be justified by a rise in majority precision or κ alone. Precision is always reported with recall and the hypothesis count. Model recall is not completeness.
 10. Sheets for people are judged by the people who answer them: response, time taken and objections to wording. Rule 3's evidence types do not apply to them. This exemption covers sheet wording, routing and answer format only. It does not exempt changes to evaluation sampling, key eligibility or scoring from rules 3 and 4. No sheet reaches anyone until Brett approves the recipient.
 
+11. The retrospective ends by updating the ideas register: each change and next step becomes an idea with impact, confidence and effort scores (1 to 5) and its evidence; only ideas the round gave evidence on are rescored; a model from another family reviews the score diff. Until Brett rules on a hub `I-` item kind, the register is section 10 of the strategic plan.
+
 Rules 8–10 were accepted, with the amendments above, by the round 2 signer (openai/gpt-6.2-sol).
 
 ## 6. Tools
@@ -119,6 +154,8 @@ Rules 8–10 were accepted, with the amendments above, by the round 2 signer (op
 - `packet.py`;
 - `pool.py`: `blind`, and `score` with `--authority`, `--edits` and `--sheets`;
 - `check_citations.py`.
+
+Planned for v3 (each replaces manual coordinator work, so the five-tool limit of rule 4 counts the orchestrator as the one new tool; the others are subcommands of it or of `pool.py`): `loop.py` (orchestrator: seals, resume, report tables, cost receipts), `loop.py harvest`, `pool.py controls`, and `pool.py reference` for G2 and G7.
 
 Tests are in `tests/test_blind_loop.py`. The authority table, `data/intake/authority.json`, is kept by a person. Each round's edits to custodian questions are in its `coordinator/sheet-edits.json`.
 
@@ -160,4 +197,4 @@ Before the gate certifies any graph output, it seals the denominators, the minim
 
 ### Route to the IYS High Seas Expeditions graph
 
-Round 3 (spawner abundance) is the last escapement round. Round 4 is an IYS pilot that uses the same machinery on the 2019, 2020 and 2022 expeditions. G2 uses the published expedition results as the outside reference. The hypotheses come from the expedition plans and reports, not from model memory.
+Round 3 (spawner abundance) is the last escapement round. Round 4 is an IYS pilot on the 2019, 2020 and 2022 expeditions. G2 recomputes published expedition results (first targets: Neville and Beamish 2022, NPAFC Technical Report 18, Table 2; Weitkamp et al. 2024, NPAFC Bulletin 7, Table 4) from the raw Darwin Core records. G7 runs on the event, catch and specimen joins. The hypotheses come verbatim from the cruise plans (NPAFC Doc. 1995, Annex A), not from model memory. The expeditions caught too few Fraser sockeye to follow Fraser cohorts as catches, so IYS data enter the cohort products as conditions, a species-level winter index and validation, and as stage observations only for Bristol Bay sockeye in 2019 and 2022.
