@@ -164,6 +164,8 @@ Rules 8–10 were accepted, with the amendments above, by the round 2 signer (op
 - `pool.py`: `blind`, and `score` with `--authority`, `--edits` and `--sheets`;
 - `check_citations.py`.
 
+Added after round 4: `pool.py facets` (the frozen facet crosswalk in `facets.py`, with its bridge report), `pool.py bridge-r3`, `pool.py reference g2 --annotate` (dispute annotations and consistency checks), `calendar.py crosswalk` (age notation and brood, ocean-entry and return years) and packet data-file summaries (`summaries/`).
+
 Planned for v3 (each replaces manual coordinator work, so the five-tool limit of rule 4 counts the orchestrator as the one new tool; the others are subcommands of it or of `pool.py`): `loop.py` (orchestrator: seals, resume, report tables, cost receipts), `loop.py harvest`, `pool.py controls`, and `pool.py reference` for G2 and G7.
 
 Tests are in `tests/test_blind_loop.py`. The authority table, `data/intake/authority.json`, is kept by a person. Each round's edits to custodian questions are in its `coordinator/sheet-edits.json`.
@@ -226,3 +228,14 @@ G2 recomputes published expedition results (first fixtures: Neville and Beamish 
 4. *Age and calendar crosswalk:* a deterministic table from brood year, freshwater age, ocean age and capture month to ocean-entry and return year, with zero tolerance on years, for Gilbert–Rich and European notation.
 5. *Censoring and leakage:* a completeness cutoff and edition for recent brood years; G2 fixtures from raw components (escapement, catch by age) with the check that ages sum to the total, because brood tables hold inputs and targets together.
 6. *Open from v3:* the stated-estimate bridge on the round 3 sealed decisions, and the frozen facet crosswalk.
+
+**Round 5 result.** Two clusters: Chilko (the PSC stock-recruit dataset; mostly reading) and Egegik and Kvichak (published returns by age withheld, reconstruction inputs kept). Bristol Bay escapement was reproduced by every role. Returns by age reconstructed from the raw inputs came close to the withheld published cells for some roles (best median error 5.4% for Kvichak) but reproduced only 9 of 50 at the sealed tolerances; that proximity is descriptive, not a G2 pass. Graders split on whether an unpublished reconstruction is usable (claim-label κ 0.179 in that cluster).
+
+**Amendments from round 5** (signed with amendments by openai/gpt-6.2-sol):
+- *G2 "explained" needs a locator:* a discrepancy note counts only if it cites a packet document and page for a competing printed value or a stated estimand difference. Bridged on rounds 4 and 5.
+- *Usable, clarified:* a value is defensible only with cited inputs, runnable arithmetic and a warranted allocation; where the allocation is not identified, a bound or `unfit` is defensible. Bridged by a blind regrade of the round 5 estimates under both definitions.
+- *Bounds:* a bound that contains the target passes G2 under the existing rule, so bound widths are reported with G2.
+- *Relative error* on derived targets is descriptive only; it never relaxes a G2 threshold.
+- *Facet crosswalk v2* is deferred to a later retrospective (rule 3 allows two changes).
+
+**Round 6** builds local, provisional cohort products (D1 rows for Chilko, Egegik and Kvichak, brood years 2015 to 2019) from published values in a sealed, twice-read pass, with reconstructions kept as labelled computed cross-checks. They are not certified model inputs.
