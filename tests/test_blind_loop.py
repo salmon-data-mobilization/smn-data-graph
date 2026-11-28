@@ -1,6 +1,9 @@
 """Fixtures for the blind-loop draw and citation checker."""
 
+import contextlib
+import hashlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -286,6 +289,49 @@ class PoolTest(unittest.TestCase):
 
     def test_fleiss_perfect_and_chance(self):
         self.assertEqual(pool.fleiss([["true"] * 3, ["false"] * 3]), 1.0)
+
+
+loop = load("loop")
+
+
+class LoopSealTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.r = Path(self.tmp.name)
+        (self.r / "protocol").mkdir()
+        (self.r / "protocol/design.md").write_text("design")
+        (self.r / "protocol/mapper-brief.md").write_text("brief")
+        (self.r / "frame").mkdir()
+        (self.r / "frame/draw.json").write_text("{}")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_seal_appends_sections_with_relative_paths(self):
+        loop.seal(self.r, "Design seal", [self.r / "protocol"])
+        loop.seal(self.r, "Draw seal", [self.r / "frame/draw.json"])
+        text = (self.r / "seals.md").read_text()
+        self.assertRegex(text, r"(?m)^## Design seal \d{4}-\d\d-\d\d \d\d:\d\d:\d\d \S+$")
+        self.assertIn(hashlib.sha256(b"design").hexdigest() + "  protocol/design.md", text)
+        self.assertLess(text.index("protocol/mapper-brief.md"), text.index("## Draw seal"))
+        self.assertIn("\n\n## Draw seal", text)  # a blank line between sections, as in the old seals
+        with self.assertRaises(FileNotFoundError):
+            loop.seal(self.r, "Nope", [self.r / "missing.json"])
+
+    def test_status_reports_sealed_changed_and_unsealed_files(self):
+        steps = lambda: {s["step"][:2]: s for s in loop.status(self.r)}
+        self.assertEqual(loop.step_state(steps()["1."]), "unsealed")
+        self.assertEqual(loop.step_state(steps()["3."]), "not started")
+        loop.seal(self.r, "Design", [self.r / "protocol"])
+        self.assertEqual(steps()["1."]["patterns"][0]["sealed"], ["protocol/design.md", "protocol/mapper-brief.md"])
+        self.assertEqual(loop.step_state(steps()["1."]), "partly sealed")  # the G2 targets do not exist yet
+        (self.r / "protocol/design.md").write_text("design, edited")
+        row = steps()["1."]["patterns"][0]
+        self.assertEqual((row["sealed"], row["changed"]), (["protocol/mapper-brief.md"], ["protocol/design.md"]))
+        self.assertIn("changed: protocol/design.md", loop.render_status(loop.status(self.r)))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(loop.main(["status", str(self.r)]), 0)
+            self.assertEqual(loop.main(["seal", str(self.r), "X", str(self.r / "nope")]), 2)
 
 
 if __name__ == "__main__":
