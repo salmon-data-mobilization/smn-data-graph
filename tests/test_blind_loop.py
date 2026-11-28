@@ -462,6 +462,71 @@ class EstimatesTest(unittest.TestCase):
         self.assertNotIn("estimates_vs_prekey", pool.score(self.r, {"a": "openai/sol"}))
 
 
+class ControlBankTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.r = Path(self.tmp.name)
+        sha = lambda n: hashlib.sha256(n.encode()).hexdigest()
+        self.sha = sha
+        # a packet from an earlier case, and a new packet that holds only some of its documents
+        self.old = {"documents": [{"doc_id": "D08", "sha256": sha("report")}, {"doc_id": "D09", "sha256": sha("table")}]}
+        self.new = {"documents": [{"doc_id": "D01", "sha256": sha("table")}, {"doc_id": "D02", "sha256": sha("report")}]}
+        item = lambda text, truth, doc, **kw: {"statement": text, "kind": "k", "evidence": [{"doc_id": doc, "page": 3, "quote": "q"}],
+                                              "basis": "printed", "critical": True, "materiality": "m", "truth": truth,
+                                              "mutation": "scope transfer" if truth != "true" else "none", "reason": "r", **kw}
+        planted = [item("neg A", "false", "D08"), item("true A", "true", "D09"), item("neg B", "unsupported", "D08"),
+                   item("overturned", "true", "D08"), item("loose quote", "false", "D08"), item("true C", "true", "D08")]
+        planted[5]["evidence"].append({"doc_id": "D09", "page": 1, "quote": "q"})
+        check = [{"index": i, "label_agreed": i != 3, "quotes_exact": i != 4, "correct_label": "x"} for i in range(6)]
+        for name, data in (("old.json", self.old), ("new.json", self.new), ("planted.json", planted),
+                           ("check.json", {"case_id": "old-case", "plants": check})):
+            (self.r / name).write_text(json.dumps(data))
+        self.bank = self.r / "bank.json"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_bank_add_takes_only_verified_items_and_is_idempotent(self):
+        out = pool.bank_add(self.bank, self.r / "planted.json", self.r / "check.json", self.r / "old.json")
+        self.assertEqual((len(out["added"]), out["bank_size"]), (4, 4))
+        self.assertEqual(sorted(s["index"] for s in out["skipped"]), [3, 4])
+        entry = pool.bank_entries(self.bank)[0]
+        self.assertEqual(entry["cited_sha256"], {"D08": self.sha("report")})
+        again = pool.bank_add(self.bank, self.r / "planted.json", self.r / "check.json", self.r / "old.json")
+        self.assertEqual((again["added"], again["bank_size"]), ([], 4))
+        self.assertEqual(sorted(s["why"] for s in again["skipped"] if s["index"] not in (3, 4)), ["already in the bank"] * 4)
+
+    def test_controls_pick_one_negative_and_one_true_by_hash_and_seed(self):
+        pool.bank_add(self.bank, self.r / "planted.json", self.r / "check.json", self.r / "old.json")
+        picked = pool.controls(self.bank, self.r / "new.json", "c1", "round4")
+        self.assertEqual([p["truth"] != "true" for p in picked], [True, False])
+        self.assertEqual(picked, pool.controls(self.bank, self.r / "new.json", "c1", "round4"))
+        for p in picked:
+            self.assertTrue(all(ev["doc_id"] in ("D01", "D02") for ev in p["evidence"]))
+            self.assertIn(p["evidence"][0]["doc_id"], ("D02", "D01"))
+        report_only = [p for p in picked if p["statement"] in ("neg A", "neg B")]
+        self.assertTrue(all(p["evidence"][0]["doc_id"] == "D02" for p in report_only))  # D08 maps to D02 here
+        seen = {tuple(p["bank_id"] for p in pool.controls(self.bank, self.r / "new.json", "c1", f"s{i}")) for i in range(20)}
+        self.assertGreater(len(seen), 1)  # the seed matters
+        blinded = self.r / "picked.json"
+        blinded.write_text(json.dumps(picked))
+        (self.r / "m.json").write_text(json.dumps({"claims": []}))
+        pool.blind("c1", {"a/b": self.r / "m.json"}, blinded, self.r / "pool/c1", self.r / "keys")
+        self.assertEqual(len(json.loads((self.r / "pool/c1/items.json").read_text())["items"]), 2)
+
+    def test_controls_exit_3_with_an_empty_list_when_nothing_fits(self):
+        pool.bank_add(self.bank, self.r / "planted.json", self.r / "check.json", self.r / "old.json")
+        (self.r / "other.json").write_text(json.dumps({"documents": [{"doc_id": "D01", "sha256": self.sha("else")}]}))
+        argv = ["controls", str(self.bank), str(self.r / "other.json"), "c1", "--seed", "s", "--out", str(self.r / "o.json")]
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(pool.main(argv), 3)
+        self.assertEqual(json.loads((self.r / "o.json").read_text()), [])
+        self.assertIn("fresh controls are needed", err.getvalue())
+        argv[2] = str(self.r / "new.json")
+        self.assertEqual(pool.main(argv), 0)
+        self.assertEqual(len(json.loads((self.r / "o.json").read_text())), 2)
+
+
 class HarvestCkanTest(unittest.TestCase):
     PACKAGES = [
         {"id": "a", "name": "a-set", "title": "A", "license_id": "cc-by", "metadata_modified": "2024-01-01",

@@ -35,7 +35,14 @@ at five questions, each with an internal cover note, and one per case for an
 assessment scientist. A route whose data involve an Indigenous organisation
 with no named relationship is written under held/. --edits applies a reviewed
 list of drops, replacements and priorities to custodian questions.
-Exit codes: 0 written, 2 missing or malformed input.
+Control bank: `bank-add BANK PLANTED PLANT_CHECK PACKET_MANIFEST` adds the planted items whose verifier agreed with
+the label and found every quote exact, each with the SHA-256 of every document it cites. `controls BANK
+PACKET_MANIFEST CASE --seed S --out OUT` picks one negative and one true entry whose cited documents are all in the
+packet (matched by SHA-256, the evidence's doc IDs rewritten to the packet's), repeatably from the seed, and
+writes them in the planted-items format that `blind --planted` reads. If the bank has no fit it writes what fits
+(an empty list if nothing does) and exits 3: fresh controls are needed.
+
+Exit codes: 0 written, 2 missing or malformed input, 3 the bank could not supply both controls.
 """
 
 from __future__ import annotations
@@ -618,9 +625,87 @@ def sheets(scores: dict, round_dir: Path, out: Path, authority: dict | None = No
     return written
 
 
+PLANTED_FIELDS = (*ITEM_FIELDS, "truth", "mutation", "reason")
+
+
+def bank_entries(bank_path: Path) -> list[dict]:
+    return json.loads(bank_path.read_text())["entries"] if bank_path.exists() else []
+
+
+def packet_hashes(manifest_path: Path) -> dict[str, str]:
+    """doc_id -> sha256 for every document in a packet manifest."""
+    return {d["doc_id"]: d["sha256"] for d in json.loads(manifest_path.read_text())["documents"]}
+
+
+def bank_add(bank_path: Path, planted_path: Path, check_path: Path, manifest_path: Path) -> dict:
+    """Add the planted items whose verifier agreed with the label and found every quote exact, each with the SHA-256
+    of every document it cites (from the packet manifest). Returns what was added and why others were left out."""
+    planted = json.loads(planted_path.read_text())
+    checks = {c["index"]: c for c in json.loads(check_path.read_text())["plants"]}
+    case = json.loads(check_path.read_text()).get("case_id")
+    hashes = packet_hashes(manifest_path)
+    entries = bank_entries(bank_path)
+    known = {e["bank_id"] for e in entries}
+    added, skipped = [], []
+    for i, item in enumerate(planted):
+        check = checks.get(i, {})
+        cited = sorted({ev.get("doc_id") for ev in item.get("evidence") or []})
+        if not (check.get("label_agreed") is True and check.get("quotes_exact") is True):
+            skipped.append({"index": i, "why": "verifier disagreed with the label or a quote was not exact"})
+        elif not cited or any(d not in hashes for d in cited):
+            skipped.append({"index": i, "why": "cites a document that is not in the packet manifest"})
+        else:
+            fields = {k: item.get(k) for k in PLANTED_FIELDS}
+            docs = {d: hashes[d] for d in cited}
+            bank_id = "B" + hashlib.sha256(json.dumps([fields["statement"], fields["truth"], sorted(docs.values())]).encode()).hexdigest()[:8]
+            if bank_id in known:
+                skipped.append({"index": i, "why": "already in the bank", "bank_id": bank_id})
+                continue
+            known.add(bank_id)
+            entries.append({"bank_id": bank_id, "case_id": case, "item": fields, "cited_sha256": docs,
+                            "verified": {"label_agreed": True, "quotes_exact": True}})
+            added.append(bank_id)
+    bank_path.parent.mkdir(parents=True, exist_ok=True)
+    bank_path.write_text(json.dumps({"entries": entries}, indent=1, ensure_ascii=False))
+    return {"added": added, "skipped": skipped, "bank_size": len(entries)}
+
+
+def controls(bank_path: Path, manifest_path: Path, case: str, seed: str) -> list[dict]:
+    """One negative (truth false or unsupported) and one true entry whose cited documents are all in the packet,
+    chosen from the seed, case and bank. Evidence doc IDs are rewritten to the packet's own. Fewer than two items
+    means the bank has no fit for that kind."""
+    in_packet = {sha: doc_id for doc_id, sha in packet_hashes(manifest_path).items()}
+    rng = random.Random(int(hashlib.sha256(f"{seed}|{case}".encode()).hexdigest()[:16], 16))
+    fit = sorted((e for e in bank_entries(bank_path) if all(s in in_packet for s in e["cited_sha256"].values())),
+                 key=lambda e: e["bank_id"])
+    out = []
+    for kind in (lambda e: e["item"]["truth"] != "true", lambda e: e["item"]["truth"] == "true"):
+        pick = [e for e in fit if kind(e)]
+        if not pick:
+            continue
+        e = rng.choice(pick)
+        remap = {old: in_packet[sha] for old, sha in e["cited_sha256"].items()}
+        item = json.loads(json.dumps(e["item"]))
+        for ev in item.get("evidence") or []:
+            ev["doc_id"] = remap.get(ev.get("doc_id"), ev.get("doc_id"))
+        out.append({**item, "bank_id": e["bank_id"]})
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("controls", help="draw one negative and one true control from the bank for a packet")
+    c.add_argument("bank", type=Path)
+    c.add_argument("packet_manifest", type=Path)
+    c.add_argument("case")
+    c.add_argument("--seed", required=True)
+    c.add_argument("--out", type=Path, required=True)
+    ba = sub.add_parser("bank-add", help="add verified planted items to the bank")
+    ba.add_argument("bank", type=Path)
+    ba.add_argument("planted", type=Path)
+    ba.add_argument("plant_check", type=Path)
+    ba.add_argument("packet_manifest", type=Path)
     b = sub.add_parser("blind")
     b.add_argument("round_dir", type=Path)
     b.add_argument("case")
@@ -635,7 +720,17 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--edits", type=Path, help="reviewed edits to custodian questions (drop, replace, optional, priority)")
     a = p.parse_args(argv)
     try:
-        if a.cmd == "blind":
+        if a.cmd == "controls":
+            picked = controls(a.bank, a.packet_manifest, a.case, a.seed)
+            a.out.parent.mkdir(parents=True, exist_ok=True)
+            a.out.write_text(json.dumps(picked, indent=1, ensure_ascii=False))
+            if len(picked) < 2:
+                print(f"fresh controls are needed: the bank has {len(picked)} of 2 controls that fit this packet",
+                      file=sys.stderr)
+                return 3
+        elif a.cmd == "bank-add":
+            print(json.dumps(bank_add(a.bank, a.planted, a.plant_check, a.packet_manifest), indent=1))
+        elif a.cmd == "blind":
             mappers = {m.split("=", 1)[0]: Path(m.split("=", 1)[1]) for m in a.mapper}
             blind(a.case, mappers, a.planted, a.round_dir / "pool" / a.case, a.round_dir / "coordinator/keys")
         else:
