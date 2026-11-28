@@ -376,6 +376,92 @@ class LoopSealTest(unittest.TestCase):
             self.assertEqual(loop.main(["seal", str(self.r), "X", str(self.r / "nope")]), 2)
 
 
+class EstimatesTest(unittest.TestCase):
+    FACETS = {"unit_of_analysis": "Sarita River", "life_stage": "adult", "age_class": "all ages", "origin": "Natural",
+              "sex": "both", "year_basis": "return", "spatial_support": "river", "temporal_window": "Aug-Dec 2019",
+              "estimate_type": "count", "statistical_modifier": "point", "remainder": "excludes jacks"}
+
+    def estimate(self, slot, value, unfit=None, **facets):
+        return {"slot": slot, "unfit": unfit, "facets": {**self.FACETS, **facets}, "value": value, "bound": None,
+                "units": "fish", "uncertainty": None, "inputs": ["F1"], "adjustment": "F1 - 398"}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.r = Path(self.tmp.name)
+        figure = [{"figure_id": "F1", "doc_id": "D08", "page": 31, "value": 1727, "unit": "fish", "quantity": "return"}]
+        subs = {"openai/astra": [self.estimate("S1", 1329), self.estimate("regional_sum", None, unfit="no neighbours")],
+                "anthropic/fable": [self.estimate("S1", 1340, year_basis=" Brood ", remainder="other words")]}
+        paths = {}
+        for model, estimates in subs.items():
+            paths[model] = self.r / f"{model.split('/')[1]}.json"
+            paths[model].write_text(json.dumps({"figures": figure, "estimates": estimates,
+                                                "claims": [{"claim_id": "C1", "statement": "s", "evidence": []}]}))
+        pool.blind("c1", paths, None, self.r / "pool/c1", self.r / "coordinator/keys")
+        self.sets = json.loads((self.r / "pool/c1/fitness.json").read_text())["sets"]
+        self.key = json.loads((self.r / "coordinator/keys/c1.key.json").read_text())
+        prekeys = {"a": [self.estimate("S1", 1329, year_basis="brood"),
+                         self.estimate("regional_sum", None, unfit="single stock")],
+                   "b": [self.estimate("S1", 1500)]}
+        for g, estimates in prekeys.items():
+            (self.r / "grading" / g).mkdir(parents=True)
+            (self.r / "grading" / g / "c1.prekey.json").write_text(json.dumps({"estimates": estimates}))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_blind_carries_estimates_without_identity_or_claim_links(self):
+        text = (self.r / "pool/c1/fitness.json").read_text()
+        for leak in ("astra", "fable", "claim", '"inputs"'):
+            self.assertNotIn(leak, text)
+        by_model = {self.key["sets"][s["set_id"]]: s for s in self.sets}
+        e = by_model["openai/astra"]["estimates"][0]
+        self.assertEqual(e["figures"], [{"figure_id": "F1", "doc_id": "D08", "page": 31, "value": 1727,
+                                         "unit": "fish", "quantity": "return"}])
+        self.assertEqual((e["slot"], e["value"], e["adjustment"]), ("S1", 1329, "F1 - 398"))
+
+    def test_score_compares_facets_value_and_unfit_with_denominators(self):
+        graders = {"a": "openai/sol", "b": "google/gemini"}
+        out = pool.score(self.r, graders)["estimates_vs_prekey"]
+        astra = out["openai/astra"]
+        self.assertEqual((astra["pairs"], astra["unfit"]), (3, {"n": 3, "of": 3, "rate": 1.0}))
+        self.assertEqual(astra["value"], {"n": 1, "of": 2, "rate": 0.5})  # 1329 vs 1329 and 1500
+        self.assertEqual(astra["facets"]["year_basis"], {"n": 1, "of": 2, "rate": 0.5})  # grader a says brood
+        self.assertEqual(astra["facets"]["life_stage"], {"n": 2, "of": 2, "rate": 1.0})
+        self.assertEqual(astra["facets_and_value"], {"n": 0, "of": 2, "rate": 0.0})
+        self.assertEqual(astra["by_slot"]["regional_sum"]["unfit"], {"n": 1, "of": 1, "rate": 1.0})
+        self.assertEqual(astra["by_slot"]["regional_sum"]["value"], {"n": 0, "of": 0, "rate": None})
+        fable = out["anthropic/fable"]
+        self.assertEqual(fable["value"], {"n": 1, "of": 2, "rate": 0.5})  # 1340 is within 1% of 1329, not of 1500
+        self.assertEqual(fable["facets"]["year_basis"], {"n": 1, "of": 2, "rate": 0.5})  # " Brood " equals "brood"
+        self.assertEqual(fable["facets"]["remainder"], {"n": 0, "of": 2, "rate": 0.0})
+        self.assertEqual(fable["facets_and_value"], {"n": 1, "of": 2, "rate": 0.5})  # remainder does not decide
+        tight = pool.score(self.r, graders, tolerance=0.001)["estimates_vs_prekey"]["anthropic/fable"]
+        self.assertEqual(tight["value"]["n"], 0)
+
+    def test_value_agrees_with_bounds_and_zero(self):
+        agree = lambda a, b, t=0.01: pool.value_agrees(a, b, t)
+        self.assertTrue(agree({"value": 100}, {"value": 100.9}))
+        self.assertFalse(agree({"value": 100}, {"value": 102}))
+        self.assertTrue(agree({"value": 0}, {"value": 0}))
+        self.assertFalse(agree({"value": 1}, {"value": 0}))
+        self.assertTrue(agree({"value": 50}, {"bound": [40, 60]}))
+        self.assertFalse(agree({"value": 70}, {"bound": [40, 60]}))
+        self.assertTrue(agree({"bound": [40, 60]}, {"bound": [40.1, 60]}))
+        self.assertFalse(agree({"value": "n/a"}, {"value": 1}))
+
+    def test_estimate_grades_and_rounds_without_estimates(self):
+        sid = next(s for s, m in self.key["sets"].items() if m == "openai/astra")
+        for g, grade in (("a", "defensible"), ("b", "incorrect")):
+            (self.r / "grading" / g / "c1.labels.json").write_text(json.dumps({"items": [], "estimate_grades": [
+                {"slot": "S1", "set_id": sid, "grade": grade}]}))
+        out = pool.score(self.r, {"a": "openai/sol", "b": "google/gemini"})
+        self.assertEqual(out["estimate_grades"]["openai/astra"],
+                         {"decisions": 1, "defensible": {"n": 0, "of": 1, "rate": 0.0},
+                          "incorrect": {"n": 1, "of": 1, "rate": 1.0}})  # a tie has no majority
+        (self.r / "pool/c1/fitness.json").write_text(json.dumps({"case_id": "c1", "sets": []}))
+        self.assertNotIn("estimates_vs_prekey", pool.score(self.r, {"a": "openai/sol"}))
+
+
 class HarvestCkanTest(unittest.TestCase):
     PACKAGES = [
         {"id": "a", "name": "a-set", "title": "A", "license_id": "cc-by", "metadata_modified": "2024-01-01",

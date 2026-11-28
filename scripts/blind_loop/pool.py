@@ -22,6 +22,14 @@ unanimous accepts, for an assessment scientist; and the mappers' custodian
 questions, grouped by cell and routed through a hand-kept authority table to
 whoever holds the cell.
 
+Stated estimates (protocol section 4): a mapper's claims.json may carry `estimates`, [{"slot", "unfit",
+"facets", "value", "bound", "units", "uncertainty", "inputs" (figure IDs), "adjustment"}]. blind carries them into
+fitness.json, blinded like the fitness sets (the legacy `fitness` path is unchanged). A grader's pre-key may carry
+`estimates` in the same shape, and its labels `estimate_grades` [{"slot", "set_id", "grade"}]. score then adds
+`estimates_vs_prekey`: per mapper and slot, each facet's agreement (equal after lower-casing and stripping, or
+both empty), value agreement within a relative tolerance (--tolerance, default 0.01), and unfit agreement, all as
+counts with denominators; and `estimate_grades`. Rounds with no estimates score exactly as before.
+
 With --sheets, score also writes draft sheets: one per custodian route, capped
 at five questions, each with an internal cover note, and one per case for an
 assessment scientist. A route whose data involve an Indigenous organisation
@@ -46,6 +54,10 @@ ITEM_FIELDS = ("statement", "kind", "evidence", "basis", "critical", "materialit
 USES = ("trend", "stock_recruit", "regional_sum")
 DEFENSIBLE = {"correct": "defensible", "acceptable": "defensible", "defensible": "defensible", "incorrect": "incorrect"}
 USABLE = {"fit": "usable", "fit_with_adjustment": "usable", "unfit": "unfit", "abstain": "abstain"}
+FACETS = ("unit_of_analysis", "life_stage", "age_class", "origin", "sex", "year_basis", "spatial_support",
+          "temporal_window", "estimate_type", "statistical_modifier", "remainder")
+ESTIMATE_FIELDS = ("slot", "unfit", "facets", "value", "bound", "units", "uncertainty", "adjustment")
+TOLERANCE = 0.01
 AUDIT_PER_CASE = 3
 # Candidates only: a person confirms each organisation in the authority table. Word boundaries keep
 # "National Marine Fisheries Service" out.
@@ -55,6 +67,15 @@ ERRATA = re.compile(r"transpos|as printed|misprint|typo", re.I)
 
 def family(model: str) -> str:
     return model.split("/", 1)[0].replace("antigravity", "google")
+
+
+def blind_estimate(e: dict, figures: dict[str, dict]) -> dict:
+    """A stated estimate without its claim links: its inputs become the cited figures, keeping their figure IDs so
+    that the adjustment (arithmetic on input values) can still be read."""
+    out = {k: e.get(k) for k in ESTIMATE_FIELDS}
+    out["figures"] = [{k: figures[f].get(k) for k in ("figure_id", "doc_id", "page", "value", "unit", "quantity")}
+                      for f in e.get("inputs") or [] if f in figures]
+    return out
 
 
 def blind(case: str, mappers: dict[str, Path], planted: Path | None, out: Path, keydir: Path) -> None:
@@ -74,6 +95,8 @@ def blind(case: str, mappers: dict[str, Path], planted: Path | None, out: Path, 
                             for f in v.pop("figure_ids", []) if f in figures]
             v.pop("claim_ids", None)
             fit[use] = v
+        if sub.get("estimates"):
+            fit["estimates"] = [blind_estimate(e, figures) for e in sub["estimates"]]
         sets.append((fit, model))
     for pl in json.loads(planted.read_text()) if planted else []:
         items.append(({f: pl.get(f) for f in ITEM_FIELDS},
@@ -180,12 +203,93 @@ def mean(xs: list[float]) -> dict:
     return {"items": len(xs), "mean": round(sum(xs) / len(xs), 3) if xs else None}
 
 
-def score(round_dir: Path, graders: dict[str, str], authority: dict | None = None) -> dict:
+def text_key(x) -> str:
+    return "" if x is None else str(x).strip().lower()
+
+
+def number(x) -> float | None:
+    return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+
+
+def close(a: float, b: float, tolerance: float) -> bool:
+    """Within a relative tolerance of the reference b (exactly equal when b is 0)."""
+    return abs(a - b) <= tolerance * abs(b)
+
+
+def value_agrees(a: dict, b: dict, tolerance: float) -> bool:
+    """Values agree when both are within the relative tolerance; a value agrees with a bound that contains it
+    (allowing the tolerance at each end); two bounds agree when both ends do."""
+    (va, vb), (ba, bb) = (number(a.get("value")), number(b.get("value"))), (a.get("bound"), b.get("bound"))
+    if va is not None and vb is not None:
+        return close(va, vb, tolerance)
+    for v, bound in ((va, bb), (vb, ba)):
+        if v is not None and isinstance(bound, list) and len(bound) == 2 and all(number(x) is not None for x in bound):
+            return bound[0] * (1 - tolerance) <= v <= bound[1] * (1 + tolerance)
+    if all(isinstance(x, list) and len(x) == 2 and all(number(y) is not None for y in x) for x in (ba, bb)):
+        return all(close(x, y, tolerance) for x, y in zip(ba, bb))
+    return False
+
+
+def compare_estimates(m: dict, g: dict, tolerance: float) -> dict:
+    """One mapper estimate against one pre-key estimate of the same slot."""
+    out = {"unfit": (m.get("unfit") is None) == (g.get("unfit") is None)}
+    if m.get("unfit") is None and g.get("unfit") is None:
+        mf, gf = m.get("facets") or {}, g.get("facets") or {}
+        out["facets"] = {f: text_key(mf.get(f)) == text_key(gf.get(f)) for f in FACETS}
+        out["value"] = value_agrees(m, g, tolerance)
+        # the free-text remainder is reported but does not decide the whole-estimate match
+        out["match"] = out["value"] and all(v for f, v in out["facets"].items() if f != "remainder")
+    return out
+
+
+def estimate_stats(pairs: list[dict], tolerance: float) -> dict:
+    fit = [p for p in pairs if "value" in p]
+    return {"pairs": len(pairs), "tolerance": tolerance,
+            "unfit": rate(sum(p["unfit"] for p in pairs), len(pairs)),
+            "value": rate(sum(p["value"] for p in fit), len(fit)),
+            "facets": {f: rate(sum(p["facets"][f] for p in fit), len(fit)) for f in FACETS},
+            "facets_and_value": rate(sum(p["match"] for p in fit), len(fit))}
+
+
+def estimates_vs_prekey(round_dir: Path, keys: dict, graders: dict[str, str], tolerance: float) -> dict:
+    """Per mapper and slot: whether each estimate agrees with each grader's pre-key estimate of the same slot, on
+    unfit versus estimate, on each estimand facet and on the value (a facet-by-facet and value-by-value comparison,
+    never a single fit category). Denominators are the mapper-by-grader pairs; facet and value agreement are counted
+    only where both give an estimate rather than 'unfit'."""
+    pairs = defaultdict(lambda: defaultdict(list))
+    for case in keys:
+        fp = round_dir / "pool" / case / "fitness.json"
+        sets = json.loads(fp.read_text())["sets"] if fp.exists() else []
+        for g in graders:
+            p = round_dir / "grading" / g / f"{case}.prekey.json"
+            theirs = json.loads(p.read_text()).get("estimates", []) if p.exists() else []
+            for s in sets:
+                for m in s.get("estimates", []):
+                    for t in (t for t in theirs if text_key(t.get("slot")) == text_key(m.get("slot"))):
+                        pairs[keys[case]["sets"][s["set_id"]]][text_key(m.get("slot"))].append(
+                            compare_estimates(m, t, tolerance))
+    return {model: {**estimate_stats([x for v in slots.values() for x in v], tolerance),
+                    "by_slot": {slot: estimate_stats(v, tolerance) for slot, v in sorted(slots.items())}}
+            for model, slots in sorted(pairs.items())}
+
+
+def estimate_grade_summary(grades: dict, keys: dict) -> dict:
+    """Per mapper: estimates whose grader majority is defensible, and those any grader called incorrect."""
+    by_model = defaultdict(list)
+    for (case, sid, _slot), by_g in sorted(grades.items()):
+        by_model[keys[case]["sets"][sid]].append([DEFENSIBLE.get(v, v) for v in by_g.values()])
+    return {m: {"decisions": len(c), "defensible": rate(sum(majority(x) == "defensible" for x in c), len(c)),
+                "incorrect": rate(sum("incorrect" in x for x in c), len(c))} for m, c in by_model.items()}
+
+
+def score(round_dir: Path, graders: dict[str, str], authority: dict | None = None,
+          tolerance: float = TOLERANCE) -> dict:
     authority = authority or {}
     keys = {json.loads(p.read_text())["case_id"]: json.loads(p.read_text())
             for p in sorted((round_dir / "coordinator/keys").glob("*.key.json"))}
     labels = defaultdict(dict)  # (case, item) -> grader -> label dict
     fit_grades = defaultdict(dict)
+    estimate_grades = defaultdict(dict)
     for g in graders:
         for case in keys:
             p = round_dir / "grading" / g / f"{case}.labels.json"
@@ -196,6 +300,8 @@ def score(round_dir: Path, graders: dict[str, str], authority: dict | None = Non
                 labels[(case, it["item_id"])][g] = it
             for fg in lab.get("fitness", []):
                 fit_grades[(case, fg["set_id"], fg["use"])][g] = fg["grade"]
+            for eg in lab.get("estimate_grades", []):
+                estimate_grades[(case, eg["set_id"], text_key(eg["slot"]))][g] = eg["grade"]
     rows, case_rows = [], defaultdict(list)
     planted = {g: Counter() for g in graders}
     by_mutation = defaultdict(Counter)
@@ -297,7 +403,7 @@ def score(round_dir: Path, graders: dict[str, str], authority: dict | None = Non
                               "any_incorrect": sum("incorrect" in c for c in collapsed)}
     choice, splits = defaultdict(Counter), []
     for case in keys:
-        pk = {g: json.loads(p.read_text())["fitness"] for g in graders
+        pk = {g: json.loads(p.read_text()).get("fitness", {}) for g in graders
               if (p := round_dir / "grading" / g / f"{case}.prekey.json").exists()}
         fp = round_dir / "pool" / case / "fitness.json"
         sets = json.loads(fp.read_text())["sets"] if fp.exists() else []
@@ -318,6 +424,11 @@ def score(round_dir: Path, graders: dict[str, str], authority: dict | None = Non
                                                     "usable_or_unfit": rate(c["usable"], c["decisions"])}
                                                 for m, c in choice.items()}
     out["prekey_fitness_splits"] = splits
+    stated = estimates_vs_prekey(round_dir, keys, graders, tolerance)
+    if stated:  # rounds that predate stated estimates keep their scores byte for byte
+        out["estimates_vs_prekey"] = stated
+    if estimate_grades:
+        out["estimate_grades"] = estimate_grade_summary(estimate_grades, keys)
     cells = defaultdict(lambda: {"questions": [], "asked_by": set()})
     for claims in sorted(round_dir.glob("mappers/*/*/claims.json")):
         case = claims.parent.name
@@ -519,6 +630,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("round_dir", type=Path)
     s.add_argument("--grader", action="append", required=True, metavar="LABEL=MODEL")
     s.add_argument("--authority", type=Path, help="hand-kept authority table (routes, Indigenous organisations)")
+    s.add_argument("--tolerance", type=float, default=TOLERANCE, help="relative tolerance for estimate values")
     s.add_argument("--sheets", type=Path, help="also write the draft sheets here")
     s.add_argument("--edits", type=Path, help="reviewed edits to custodian questions (drop, replace, optional, priority)")
     a = p.parse_args(argv)
@@ -529,7 +641,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             graders = dict(g.split("=", 1) for g in a.grader)
             authority = json.loads(a.authority.read_text()) if a.authority else {}
-            scores = json.loads(json.dumps(score(a.round_dir, graders, authority), default=dict))
+            scores = json.loads(json.dumps(score(a.round_dir, graders, authority, a.tolerance), default=dict))
             if a.sheets:
                 edits = json.loads(a.edits.read_text()) if a.edits else None
                 sheets(scores, a.round_dir, a.sheets, authority, edits)

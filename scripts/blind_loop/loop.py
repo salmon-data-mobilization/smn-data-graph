@@ -220,14 +220,15 @@ def estimate_lines(score: dict) -> list[str]:
         facets = sorted({f for m in evp.values() for f in m.get("facets", {})})
         tol = ", ".join(sorted({str(v.get("tolerance")) for v in evp.values()}))
         lines += [f"## Stated estimates against the pre-keys (relative value tolerance {tol})", ""]
-        lines += table(["Mapper", "Pairs", "Unfit agreement", "Value agreement", *facets],
-                       [[m, v.get("pairs"), frac(v.get("unfit")), frac(v.get("value")),
+        lines += table(["Mapper", "Pairs", "Unfit agreement", "Value agreement", "Value and structured facets", *facets],
+                       [[m, v.get("pairs"), frac(v.get("unfit")), frac(v.get("value")), frac(v.get("facets_and_value")),
                          *(frac(v.get("facets", {}).get(f)) for f in facets)] for m, v in sorted(evp.items())])
     grades = score.get("estimate_grades")
     if grades:
         lines += ["## Estimate grades", ""]
-        lines += table(["Mapper", "Defensible", "Incorrect"],
-                       [[m, frac(g.get("defensible")), frac(g.get("incorrect"))] for m, g in sorted(grades.items())])
+        lines += table(["Mapper", "Estimates graded", "Majority defensible", "Any grader incorrect"],
+                       [[m, g.get("decisions"), frac(g.get("defensible")), frac(g.get("incorrect"))]
+                        for m, g in sorted(grades.items())])
     return lines
 
 
