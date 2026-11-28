@@ -177,7 +177,8 @@ def crosswalk(freshwater: int, ocean: int, brood: int | None = None, capture_yea
     Returns the brood year, ocean-entry year (the spring of smolt outmigration, brood + f + 1), return year (entry + w)
     and the age in both notations; given a month, also the capture year or month used. Fish caught November to April
     with annulus unset are ambiguous: the result is computed with the winter in progress counted, `ambiguous` is true,
-    `flags` holds winter_in_progress and `alternative` the years if it was not counted."""
+    `flags` holds winter_in_progress and `alternative` the years if it was not counted. For a fish caught at sea,
+    the return year assumes it matures at the ocean age on its scale; each later winter at sea adds one year."""
     if (brood is None) == (capture_year is None):
         raise ValueError("give the brood year or the capture year, one of them")
     if brood is not None and capture_year is not None:
