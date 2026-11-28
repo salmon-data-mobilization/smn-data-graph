@@ -3,6 +3,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import unittest
 
@@ -109,6 +110,90 @@ class OverlapTest(unittest.TestCase):
         self.assertIn("age 1.2 (4_2), ocean winter 2: brood 2015, entered sea 2017, returns 2019", text)
         self.assertIn("winter 2022", text)
         self.assertIn("no windows for 'chum'", err.getvalue())
+
+
+class CrosswalkTest(unittest.TestCase):
+    def test_brood_year_to_entry_and_return_years(self):
+        out = cal.crosswalk(1, 2, brood=2015)
+        self.assertEqual((out["entry_year"], out["return_year"], out["brood_year"]), (2017, 2019, 2015))
+        self.assertEqual(out["age"], {"european": "1.2", "gilbert_rich": "4_2", "gilbert_rich_subscript": "4\u2082", "total_age": 4})
+        self.assertFalse(out["ambiguous"])
+        out = cal.crosswalk(0, 1, brood=2020)  # pink, or a sea-type sockeye: 3_1 style
+        self.assertEqual((out["entry_year"], out["return_year"]), (2021, 2022))
+
+    def test_gilbert_rich_both_ways(self):
+        self.assertEqual(cal.crosswalk(2, 2, brood=2014)["age"]["gilbert_rich"], "5_3")
+        self.assertEqual(cal.crosswalk(*cal.parse_age("5_3"), brood=2014)["age"]["european"], "2.2")
+        self.assertEqual(cal.crosswalk(*cal.parse_age("4_2"), brood=2015)["age"]["gilbert_rich_subscript"], "4\u2082")
+        self.assertEqual(cal.crosswalk(*cal.parse_age("4_2"), brood=2015)["age"]["european"], "1.2")
+
+    def test_one_one_caught_in_march_2022_counts_the_winter_in_progress(self):
+        out = cal.crosswalk(1, 1, capture_year=2022, month=3)
+        self.assertEqual((out["brood_year"], out["entry_year"], out["return_year"]), (2019, 2021, 2022))
+        self.assertEqual(out["annulus"], "counted")
+        self.assertTrue(out["ambiguous"])  # the reader's convention is not stated
+        self.assertEqual(out["flags"], ["winter_in_progress"])
+        self.assertEqual((out["alternative"]["brood_year"], out["alternative"]["entry_year"],
+                          out["alternative"]["return_year"]), (2018, 2020, 2021))
+
+    def test_a_stated_convention_settles_the_case(self):
+        counted = cal.crosswalk(1, 1, capture_year=2022, month=3, annulus="counted")
+        self.assertEqual((counted["brood_year"], counted["ambiguous"], "alternative" in counted), (2019, False, False))
+        not_counted = cal.crosswalk(1, 1, capture_year=2022, month=3, annulus="not_counted")
+        self.assertEqual((not_counted["brood_year"], not_counted["entry_year"], not_counted["ambiguous"]), (2018, 2020, False))
+
+    def test_only_november_to_april_is_ambiguous(self):
+        for month in range(1, 13):
+            out = cal.crosswalk(1, 1, capture_year=2022, month=month)
+            self.assertEqual(out["ambiguous"], month in (11, 12, 1, 2, 3, 4), month)
+        july = cal.crosswalk(1, 1, capture_year=2022, month=7)
+        self.assertEqual((july["brood_year"], july["entry_year"], july["return_year"]), (2019, 2021, 2022))
+        self.assertIsNone(july["annulus"])
+
+    def test_november_and_december_belong_to_the_winter_that_ends_next_year(self):
+        out = cal.crosswalk(1, 1, capture_year=2021, month=11)
+        self.assertEqual((out["brood_year"], out["entry_year"], out["return_year"], out["ambiguous"]), (2019, 2021, 2022, True))
+        self.assertEqual(cal.crosswalk(1, 1, capture_year=2021, month=11, annulus="not_counted")["brood_year"], 2018)
+
+    def test_agrees_with_brood_year_for_every_month(self):
+        for month in range(1, 13):
+            for f, w in ((0, 1), (1, 1), (1, 2), (2, 3)):
+                self.assertEqual(cal.crosswalk(f, w, capture_year=2022, month=month, annulus="counted")["brood_year"],
+                                 cal.brood_year(f"2022-{month:02d}-15", w, f, "european"), (month, f, w))
+
+    def test_forward_and_back_agree_for_every_month_and_convention(self):
+        for brood in (2015, 2019):
+            for f, w in ((0, 1), (1, 1), (1, 2), (2, 2)):
+                for month in range(1, 13):
+                    for annulus in cal.ANNULUS:
+                        fwd = cal.crosswalk(f, w, brood=brood, month=month, annulus=annulus)
+                        back = cal.crosswalk(f, w, capture_year=fwd["capture_year"], month=month, annulus=annulus)
+                        self.assertEqual((back["brood_year"], back["entry_year"], back["return_year"]),
+                                         (brood, brood + f + 1, brood + f + 1 + w), (brood, f, w, month, annulus))
+
+    def test_invalid_input(self):
+        for kwargs in ({"brood": 2015, "capture_year": 2022, "month": 3}, {}, {"capture_year": 2022},
+                       {"brood": 2015, "month": 13}, {"brood": 2015, "annulus": "maybe"}):
+            with self.assertRaises(ValueError, msg=kwargs):
+                cal.crosswalk(1, 1, **kwargs)
+        with self.assertRaises(ValueError):
+            cal.crosswalk(1, 0, brood=2015)
+
+    def test_cli(self):
+        def run(*argv):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                return cal.main(["crosswalk", *argv]), out.getvalue(), err.getvalue()
+        code, out, _ = run("--age", "1.1", "--capture", "2022-03")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["brood_year"], 2019)
+        code, out, _ = run("--freshwater", "2", "--ocean", "2", "--brood", "2014", "--annulus", "counted")
+        self.assertEqual((code, json.loads(out)["age"]["gilbert_rich"]), (0, "5_3"))
+        self.assertEqual(json.loads(run("--age", "5_3", "--brood", "2014")[1])["age"]["european"], "2.2")
+        self.assertEqual(run("--age", "1.1")[0], 2)
+        self.assertEqual(run("--age", "1.1", "--brood", "2019", "--capture", "2022-03")[0], 2)
+        self.assertEqual(run("--age", "1.1", "--capture", "March 2022")[0], 2)
+        self.assertEqual(run("--brood", "2019")[0], 2)
 
 
 if __name__ == "__main__":

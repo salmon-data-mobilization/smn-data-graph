@@ -19,10 +19,26 @@ Conventions.
   winter Y has brood year Y - 2 and returns in Y.
 - Return year is the calendar year of the spawning migration: entry year plus ocean winters.
 
+Annulus convention for fish caught at sea. A scale age w counts the ocean winters whose annulus is on the scale. For
+a fish caught from May to October all w winters are complete and nothing is ambiguous. For a fish caught from
+November to April the winter in progress (the one that ends in the winter year) is in the scale's edge growth, and
+the rule here, as in ADF&G and IYS scale ages, is that the winter in progress is counted: w includes it. So a
+sockeye aged 1.1 caught in March 2022 is in its first ocean winter (November 2021 to April 2022), entered the sea in
+2021, has brood year 2019 and returns in 2022. Zero tolerance on years: everything is integer arithmetic. If the
+reader did not count the winter in progress, the same record means a cohort one year earlier (entered 2020, brood
+2018). A record caught from November to April whose convention is not stated is therefore ambiguous: crosswalk
+computes it under the rule above, sets ambiguous, names the flag winter_in_progress and gives the other reading as
+`alternative`; pass annulus="counted" or "not_counted" to settle it. Months May to October are never flagged.
+
 Windows are approximate (typical timing for Fraser and Gulf of Alaska stocks, not stock-specific) and are meant for
 asking which cohorts could have been at sea during a survey, not for dating an individual fish. Only sockeye and
 pink are tabled. This file is named calendar.py by the project's choice and shadows the standard library module when
 its folder is first on sys.path; it imports only modules that do not need the standard one, and is best run with -I.
+
+crosswalk(freshwater, ocean, brood=..., month=...) gives the ocean-entry year, the return year and the Gilbert-Rich
+form of an age from its brood year; with a capture year and month instead of the brood year (capture_year=...,
+month=...) it gives the brood year. CLI: `calendar.py crosswalk --age 1.1 --capture 2022-03` and
+`calendar.py crosswalk --freshwater 1 --ocean 2 --brood 2015 --month 7`.
 
 CLI: `calendar.py overlap --species sockeye --winters 2019,2020,2022 --ages 1.1,1.2,1.3,2.2,2.3` prints, for each
 winter, the brood years and return years of every age class that was at sea.
@@ -33,10 +49,13 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import re
 import sys
 
 CONVENTIONS = ("european", "gilbert_rich")
+ANNULUS = ("counted", "not_counted")  # whether a winter in progress at capture is in the scale age
+SUBSCRIPTS = str.maketrans("0123456789", "\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089")
 WINTER_START_MONTH = 11  # a capture from November on belongs to the winter that ends next calendar year
 
 # (month, day) windows per species. Spawning and incubation fall in the brood year and the following spring;
@@ -146,6 +165,64 @@ def overlap(species: str, winters: list[int], ages: list[str]) -> list[dict]:
     return rows
 
 
+def in_winter(month: int) -> bool:
+    """Whether the month falls in the ocean winter (November to April), when a winter is in progress."""
+    return month >= WINTER_START_MONTH or month <= OCEAN_WINTER[1][0]
+
+
+def crosswalk(freshwater: int, ocean: int, brood: int | None = None, capture_year: int | None = None,
+              month: int | None = None, annulus: str | None = None) -> dict:
+    """The calendar of one age class, from the brood year or from a capture year and month (not both). European
+    freshwater age f and ocean age w (the ocean winters on the scale; see the module note on the winter in progress).
+    Returns the brood year, ocean-entry year (the spring of smolt outmigration, brood + f + 1), return year (entry + w)
+    and the age in both notations; given a month, also the capture year or month used. Fish caught November to April
+    with annulus unset are ambiguous: the result is computed with the winter in progress counted, `ambiguous` is true,
+    `flags` holds winter_in_progress and `alternative` the years if it was not counted."""
+    if (brood is None) == (capture_year is None):
+        raise ValueError("give the brood year or the capture year, one of them")
+    if brood is not None and capture_year is not None:
+        raise ValueError("give the brood year or the capture year, not both")
+    if freshwater < 0 or ocean < 1:
+        raise ValueError("freshwater age must be at least 0 and ocean age at least 1")
+    if annulus is not None and annulus not in ANNULUS:
+        raise ValueError(f"annulus must be one of {ANNULUS}")
+    if month is not None and not 1 <= month <= 12:
+        raise ValueError("month must be 1 to 12")
+    if capture_year is not None and month is None:
+        raise ValueError("a capture year needs the capture month")
+
+    def years(counted: bool) -> dict:
+        shift = 0 if counted or month is None or not in_winter(month) else 1  # a winter not in the scale age
+        if capture_year is not None:
+            winter = capture_year + (month >= WINTER_START_MONTH)
+            entry = winter - ocean - shift
+        else:
+            entry = brood + freshwater + 1
+        out = {"brood_year": entry - freshwater - 1, "entry_year": entry, "return_year": entry + ocean}
+        if month is not None:
+            out["capture_year"] = capture_year if capture_year is not None else entry + ocean + shift - (month >= WINTER_START_MONTH)
+        return out
+
+    ambiguous = month is not None and in_winter(month) and annulus is None
+    total, years_fw = european_to_gilbert_rich(freshwater, ocean)
+    result = {"age": {"european": f"{freshwater}.{ocean}", "gilbert_rich": f"{total}_{years_fw}",
+                      "gilbert_rich_subscript": f"{total}{str(years_fw).translate(SUBSCRIPTS)}", "total_age": total},
+              **years(annulus != "not_counted"), "month": month,
+              "annulus": annulus or ("counted" if month is not None and in_winter(month) else None),
+              "ambiguous": ambiguous, "flags": ["winter_in_progress"] if ambiguous else []}
+    if ambiguous:
+        result["alternative"] = {"annulus": "not_counted", **years(False)}
+    return result
+
+
+def parse_capture(text: str) -> tuple[int, int]:
+    """(year, month) from "2022-03" or a full ISO date."""
+    m = re.match(r"^\s*(\d{4})-(\d{2})(?:-\d{2})?\s*$", text)
+    if not m or not 1 <= int(m.group(2)) <= 12:
+        raise ValueError(f"cannot read capture {text!r}: use YYYY-MM or YYYY-MM-DD")
+    return int(m.group(1)), int(m.group(2))
+
+
 def render_overlap(rows: list[dict]) -> str:
     lines = []
     for y in dict.fromkeys(r["winter"] for r in rows):
@@ -163,7 +240,27 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("--species", required=True)
     o.add_argument("--winters", required=True, help="comma-separated winter years, e.g. 2019,2020,2022")
     o.add_argument("--ages", required=True, help="comma-separated ages, European (1.2) or Gilbert-Rich (4_2)")
+    x = sub.add_parser("crosswalk", help="brood year, ocean-entry year, return year and Gilbert-Rich form of an age")
+    x.add_argument("--age", help="European f.w (1.2) or Gilbert-Rich T_s (4_2)")
+    x.add_argument("--freshwater", type=int, help="European freshwater age f, instead of --age")
+    x.add_argument("--ocean", type=int, help="ocean age w, instead of --age")
+    x.add_argument("--brood", type=int, help="brood year; the capture month is then optional")
+    x.add_argument("--capture", help="capture year and month (2022-03) or date, instead of --brood")
+    x.add_argument("--month", type=int, help="capture month, with --brood")
+    x.add_argument("--annulus", choices=ANNULUS, help="whether the winter in progress is in the scale age")
     a = p.parse_args(argv)
+    if a.cmd == "crosswalk":
+        try:
+            f, w = parse_age(a.age) if a.age else (a.freshwater, a.ocean)
+            if f is None or w is None:
+                raise ValueError("give --age, or --freshwater and --ocean")
+            year, month = parse_capture(a.capture) if a.capture else (None, a.month)
+            print(json.dumps(crosswalk(f, w, brood=a.brood, capture_year=year, month=month, annulus=a.annulus),
+                             indent=1, ensure_ascii=False))
+        except ValueError as e:
+            print(f"input error: {e}", file=sys.stderr)
+            return 2
+        return 0
     try:
         rows = overlap(a.species, [int(y) for y in a.winters.split(",")], [x for x in a.ages.split(",") if x.strip()])
     except ValueError as e:
