@@ -57,6 +57,11 @@ Facet bridge (protocol section 4): `facets ROUND_DIR [--frozen-commit H] [--out 
 and pre-key estimates and compares each facet by the old rule (exact text) and by the frozen crosswalk in facets.py,
 with crosswalk coverage; it records the crosswalk's git blob hash and the commit that froze it.
 
+Stated-estimate bridge (protocol section 4, round 3): `bridge-r3 ROUND_DIR [--tolerance T] [--out F]` reports, for each
+sealed fitness decision, the old category against the pre-key majority and whether the decision's own conditions state
+a value (a few explicit patterns: "S = 1,329", "Use 333 once", "to get 10,903"). Decisions with no stated value are
+counted apart and never imputed; where two roles both state one it reports agreement within the tolerance.
+
 Exit codes: 0 written, 2 missing or malformed input, 3 the bank could not supply both controls.
 """
 
@@ -923,6 +928,106 @@ def facet_bridge(round_dir: Path, frozen_commit: str | None = None) -> dict:
             "coverage": {f: coverage(f) for f in FACET_COMPARED}, "estimates_covered": len(estimates)}
 
 
+NUM = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+# Ways a decision's conditions can state a value outright; nothing else is read, and nothing is filled in.
+STATED_VALUE = (("S =", rf"\bS\s*=\s*{NUM}"),
+                ("S for brood is", rf"\bS for brood \d{{4}} is (?:about |roughly |approximately )?{NUM}"),
+                ("use once", rf"\b(?i:use) {NUM} once\b"),
+                ("to get", rf"\b(?:to get|sums? to|adding up to) {NUM}"),
+                ("sum =", rf"\+[^=;.]*?\d\s*=\s*{NUM}"))
+
+
+def stated_value(text: str | None) -> dict:
+    """The value a decision's conditions state outright (see STATED_VALUE): {"value", "pattern", "text"}, or
+    {"value": None, "reason"} when there is none ("no stated value") or when the patterns give more than one distinct
+    value ("ambiguous")."""
+    found = [(name, float(m.group(1).replace(",", "")), m.group(0)) for name, pat in STATED_VALUE
+             for m in re.finditer(pat, text or "")]
+    values = sorted({v for _, v, _ in found})
+    if len(values) > 1:
+        return {"value": None, "reason": "ambiguous", "candidates": values}
+    if not found:
+        return {"value": None, "reason": "no stated value"}
+    return {"value": values[0], "pattern": found[0][0], "text": found[0][2]}
+
+
+def round3_bridge(round_dir: Path, tolerance: float = TOLERANCE) -> dict:
+    """The round 3 sealed fitness decisions under the v3 stated-estimate rule. Old: each mapper's category against
+    the sealed pre-key majority, exact and as usable or unfit. New: whether the decision's own conditions state a
+    value, and where two roles both state one for the same case and use, whether the values agree within the
+    relative tolerance. Decisions without a stated value are counted apart; no value is imputed (the figures a decision
+    links are listed for reference and never used)."""
+    mappers = {}
+    for path in sorted(round_dir.glob("mappers/*/*/claims.json")):
+        sub = json.loads(path.read_text())
+        mappers[(path.parent.parent.name, sub["case_id"])] = sub
+    prekeys = {}
+    for path in sorted(round_dir.glob("grading/*/*.prekey.json")):
+        sub = json.loads(path.read_text())
+        prekeys[(path.parent.name, sub["case_id"])] = sub.get("fitness", {})
+    rows, old = [], defaultdict(Counter)
+    for case in sorted({c for _, c in mappers}):
+        pk = {g: f for (g, c), f in sorted(prekeys.items()) if c == case}
+        for use in USES:
+            choices = {g: f[use]["choice"] for g, f in pk.items() if use in f}
+            exact = majority(list(choices.values())) if choices else None
+            usable = majority([USABLE.get(c, c) for c in choices.values()]) if choices else None
+            row = {"case_id": case, "use": use, "prekey_choices": choices, "prekey_majority_exact": exact,
+                   "prekey_majority_usable": usable, "mappers": {}, "prekeys": {}}
+            for (model, c), sub in sorted(mappers.items()):
+                d = sub.get("fitness", {}).get(use)
+                if c != case or d is None:
+                    continue
+                figures = {f["figure_id"]: f for f in sub.get("figures", [])}
+                row["mappers"][model] = {
+                    "choice": d.get("choice"), "exact_match": d.get("choice") == exact,
+                    "usable_match": USABLE.get(d.get("choice"), d.get("choice")) == usable,
+                    "stated": stated_value(d.get("conditions")),
+                    "linked_figure_values": sorted({figures[i].get("value") for i in d.get("figure_ids", [])
+                                                    if i in figures and number(figures[i].get("value")) is not None})}
+                if choices:
+                    old[model]["decisions"] += 1
+                    old[model]["exact"] += row["mappers"][model]["exact_match"]
+                    old[model]["usable"] += row["mappers"][model]["usable_match"]
+            for g, f in pk.items():
+                if use in f:
+                    row["prekeys"][g] = {"choice": f[use].get("choice"), "stated": stated_value(f[use].get("conditions"))}
+            rows.append(row)
+
+    def agree(a: dict, b: dict) -> dict | None:
+        va, vb = a["stated"]["value"], b["stated"]["value"]
+        return None if va is None or vb is None else {"values": [va, vb], "agree": close(va, vb, tolerance)}
+
+    pairs = {"mapper_vs_mapper": [], "mapper_vs_prekey": []}
+    for row in rows:
+        names = sorted(row["mappers"])
+        for i, m in enumerate(names):
+            others = [("mapper_vs_mapper", n, row["mappers"][n]) for n in names[i + 1:]] + \
+                     [("mapper_vs_prekey", g, d) for g, d in sorted(row["prekeys"].items())]
+            for kind, other, d in others:
+                if a := agree(row["mappers"][m], d):
+                    pairs[kind].append({"case_id": row["case_id"], "use": row["use"], "a": m, "b": other, **a})
+    decisions = [(role, d) for row in rows for role, ds in (("mapper", row["mappers"]), ("prekey", row["prekeys"]))
+                 for d in ds.values()]
+
+    def read(role: str) -> dict:
+        ds = [d for r, d in decisions if r == role]
+        reasons = Counter(d["stated"].get("reason") for d in ds if d["stated"]["value"] is None)
+        return {"decisions": len(ds), "stated": rate(sum(d["stated"]["value"] is not None for d in ds), len(ds)),
+                "missing": {"no_stated_value": reasons["no stated value"], "ambiguous": reasons["ambiguous"]}}
+
+    return {"round": round_dir.name, "tolerance": tolerance, "tolerance_kind": "relative, to the second value",
+            "old_category_vs_prekey_majority": {m: {"decisions": c["decisions"],
+                                                    "exact": rate(c["exact"], c["decisions"]),
+                                                    "usable_or_unfit": rate(c["usable"], c["decisions"])}
+                                                for m, c in sorted(old.items())},
+            "new_stated_value": {"patterns": [n for n, _ in STATED_VALUE], "mapper": read("mapper"),
+                                 "prekey": read("prekey")},
+            "agreement_on_value": {k: {"pairs": len(v), "agree": sum(x["agree"] for x in v), "listed": v}
+                                   for k, v in pairs.items()},
+            "decisions": rows}
+
+
 def number_text(text: str) -> float | None:
     try:
         return float(text)
@@ -946,6 +1051,10 @@ def main(argv: list[str] | None = None) -> int:
     fb.add_argument("round_dir", type=Path)
     fb.add_argument("--frozen-commit", help="git commit that froze scripts/blind_loop/facets.py")
     fb.add_argument("--out", type=Path, help="write the JSON here instead of stdout")
+    b3 = sub.add_parser("bridge-r3", help="round 3 sealed fitness decisions: old category and new stated-value readings")
+    b3.add_argument("round_dir", type=Path)
+    b3.add_argument("--tolerance", type=float, default=TOLERANCE, help="relative tolerance for stated values")
+    b3.add_argument("--out", type=Path, help="write the JSON here instead of stdout")
     c = sub.add_parser("controls", help="draw one negative and one true control from the bank for a packet")
     c.add_argument("bank", type=Path)
     c.add_argument("packet_manifest", type=Path)
@@ -981,6 +1090,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(text)
         elif a.cmd == "facets":
             text = json.dumps(facet_bridge(a.round_dir, a.frozen_commit), indent=1, ensure_ascii=False)
+            if a.out:
+                a.out.write_text(text)
+            else:
+                print(text)
+        elif a.cmd == "bridge-r3":
+            text = json.dumps(round3_bridge(a.round_dir, a.tolerance), indent=1, ensure_ascii=False)
             if a.out:
                 a.out.write_text(text)
             else:
