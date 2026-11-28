@@ -53,6 +53,10 @@ individualCount >= 0, eMoF values inside physical bounds for latitude, longitude
 and probability types, and per-occurrence probability sums <= 1.0001. Each violation is listed with its row.
 Both write JSON to stdout, or to --out.
 
+Facet bridge (protocol section 4): `facets ROUND_DIR [--frozen-commit H] [--out F]` reads the round's sealed mapper
+and pre-key estimates and compares each facet by the old rule (exact text) and by the frozen crosswalk in facets.py,
+with crosswalk coverage; it records the crosswalk's git blob hash and the commit that froze it.
+
 Exit codes: 0 written, 2 missing or malformed input, 3 the bank could not supply both controls.
 """
 
@@ -62,6 +66,7 @@ import argparse
 from collections import Counter, defaultdict
 import csv
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import random
@@ -840,6 +845,84 @@ def reference_g7(dwc_dir: Path) -> dict:
             "violations": violations}
 
 
+FACET_COMPARED = tuple(f for f in FACETS if f != "remainder")
+
+
+def load_facets():
+    """The frozen facet crosswalk (facets.py, beside this file), loaded by path so that isolated mode works."""
+    spec = importlib.util.spec_from_file_location("blind_loop_facets", Path(__file__).resolve().with_name("facets.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def git_blob_hash(path: Path) -> str:
+    """The hash git gives the file's content (git hash-object), so the frozen crosswalk can be found in history."""
+    data = path.read_bytes()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def fit_estimates(round_dir: Path, case: str) -> dict[str, dict[str, dict]]:
+    """Each role's estimates that carry a value (not unfit), by slot, for one case."""
+    return {role: {text_key(e.get("slot")): e for e in estimates if e.get("unfit") is None}
+            for role, estimates in g2_roles(round_dir, case).items()}
+
+
+def facet_bridge(round_dir: Path, frozen_commit: str | None = None) -> dict:
+    """Old (exact string after lower-casing and stripping, or both empty) against new (frozen crosswalk) facet
+    matches on a sealed round's pairs: each mapper against each pre-key of the same slot, and each pair of mappers
+    on the same slot. Per facet: pairs, old and new matches, matches gained and lost by the crosswalk, and the
+    crosswalk coverage of every distinct estimate (mapped to a list value or to parts, of which `other`; empty text;
+    text no rule could map)."""
+    fx = load_facets()
+    cases = sorted(json.loads(p.read_text())["case_id"] for p in (round_dir / "coordinator/keys").glob("*.key.json"))
+    pairs: dict[str, list[tuple[dict, dict]]] = {"mapper_vs_prekey": [], "mapper_vs_mapper": []}
+    estimates: list[dict] = []
+    for case in cases:
+        roles = fit_estimates(round_dir, case)
+        mappers = [r for r in roles if r.startswith("mapper:")]
+        estimates += [e for by_slot in roles.values() for e in by_slot.values()]
+        for i, m in enumerate(mappers):
+            for other in [r for r in roles if r.startswith("prekey:")] + mappers[i + 1:]:
+                kind = "mapper_vs_prekey" if other.startswith("prekey:") else "mapper_vs_mapper"
+                pairs[kind] += [(e, roles[other][slot]) for slot, e in roles[m].items() if slot in roles[other]]
+
+    def stats(subset: list[tuple[dict, dict]]) -> dict:
+        out = {}
+        for f in FACET_COMPARED:
+            ta = [((a.get("facets") or {}).get(f), (b.get("facets") or {}).get(f)) for a, b in subset]
+            old = [text_key(x) == text_key(y) for x, y in ta]
+            new = [fx.facets_match(f, x, y, (a.get("facets") or {}).get("remainder"), (b.get("facets") or {}).get("remainder"))
+                   for (x, y), (a, b) in zip(ta, subset)]
+            empty = [not text_key(x) and not text_key(y) for x, y in ta]
+            out[f] = {"pairs": len(subset), "both_stated": sum(bool(text_key(x) and text_key(y)) for x, y in ta),
+                      "old_match": sum(old), "old_match_both_empty": sum(empty),
+                      "new_match": sum(new), "gained": sum(n and not o for o, n in zip(old, new)),
+                      "lost_excluding_both_empty": sum(o and not n and not e for o, n, e in zip(old, new, empty))}
+        return out
+
+    def coverage(f: str) -> dict:
+        texts = [(e.get("facets") or {}).get(f) for e in estimates]
+        values = [fx.facet_value(f, t) for t in texts]
+        empty = sum(not str(t or "").strip() for t in texts)
+        mapped = sum(v != fx.UNMAPPED for v in values)
+        return {"total": len(texts), "mapped": mapped, "coverage": round(mapped / len(texts), 3) if texts else None,
+                "of_which_other": sum(v == "other" for v in values), "empty": empty,
+                "unmapped_with_text": len(texts) - mapped - empty}
+
+    every = [p for ps in pairs.values() for p in ps]
+    path = Path(__file__).resolve().with_name("facets.py")
+    return {"crosswalk": {"file": "scripts/blind_loop/facets.py", "git_blob_sha1": git_blob_hash(path),
+                          "frozen_in_commit": frozen_commit},
+            "round": round_dir.name, "cases": cases,
+            "note": "More matches on equivalent descriptions are expected; they are not better accuracy. Empty facet "
+                    "text is unmapped, so pairs where both sides are empty match in old_match and never in new_match; compare "
+                    "the two over both_stated.",
+            "pairs": {k: len(v) for k, v in pairs.items()},
+            "all_pairs": stats(every), "by_pairing": {k: stats(v) for k, v in pairs.items()},
+            "coverage": {f: coverage(f) for f in FACET_COMPARED}, "estimates_covered": len(estimates)}
+
+
 def number_text(text: str) -> float | None:
     try:
         return float(text)
@@ -859,6 +942,10 @@ def main(argv: list[str] | None = None) -> int:
     g7.add_argument("dwc_dir", type=Path)
     for t in (g2, g7):
         t.add_argument("--out", type=Path, help="write the JSON here instead of stdout")
+    fb = sub.add_parser("facets", help="bridge report: old exact-string against frozen-crosswalk facet matches on a sealed round")
+    fb.add_argument("round_dir", type=Path)
+    fb.add_argument("--frozen-commit", help="git commit that froze scripts/blind_loop/facets.py")
+    fb.add_argument("--out", type=Path, help="write the JSON here instead of stdout")
     c = sub.add_parser("controls", help="draw one negative and one true control from the bank for a packet")
     c.add_argument("bank", type=Path)
     c.add_argument("packet_manifest", type=Path)
@@ -888,6 +975,12 @@ def main(argv: list[str] | None = None) -> int:
             result = (reference_g2(json.loads(a.targets.read_text()), a.round_dir) if a.test == "g2"
                       else reference_g7(a.dwc_dir))
             text = json.dumps(result, indent=1, ensure_ascii=False)
+            if a.out:
+                a.out.write_text(text)
+            else:
+                print(text)
+        elif a.cmd == "facets":
+            text = json.dumps(facet_bridge(a.round_dir, a.frozen_commit), indent=1, ensure_ascii=False)
             if a.out:
                 a.out.write_text(text)
             else:
