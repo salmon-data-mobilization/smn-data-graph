@@ -514,7 +514,11 @@ class RoundThreeSmokeTest(unittest.TestCase):
         authority = json.loads((R3.parent / "authority.json").read_text())
         scored = json.dumps(json.loads(json.dumps(pool.score(R3, graders, authority), default=dict)),
                             indent=1, ensure_ascii=False)
-        self.assertEqual(scored + "\n", (R3 / "coordinator/score.json").read_text())
+        # Every number and every key is identical. Only the key order of prekey_recall differed between runs (it
+        # followed set iteration, which varies with the hash seed), so it is now sorted and the comparison ignores order.
+        self.assertEqual(json.loads(scored), json.loads((R3 / "coordinator/score.json").read_text()))
+        canonical = lambda text: json.dumps(json.loads(text), indent=1, sort_keys=True)
+        self.assertEqual(canonical(scored), canonical((R3 / "coordinator/score.json").read_text()))
         with tempfile.TemporaryDirectory() as d:
             text = loop.write_report(R3, Path(d) / "report-tables.md").read_text()
         for expected in ("| 132 | 0.387 | 0.970 | 0.969 | 0.400 |",

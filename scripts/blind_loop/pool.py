@@ -459,7 +459,7 @@ def score(round_dir: Path, graders: dict[str, str], authority: dict | None = Non
             for fact in json.loads(p.read_text()).get("prekey_matches", []):
                 hit_models = {keys[case]["items"][i]["model"] for i in fact.get("item_ids", [])
                               if keys[case]["items"].get(i, {}).get("source") == "mapper"}
-                for m in {s["model"] for s in keys[case]["items"].values() if s["source"] == "mapper"}:
+                for m in sorted({s["model"] for s in keys[case]["items"].values() if s["source"] == "mapper"}):
                     recall[g][m][1] += 1
                     recall[g][m][0] += m in hit_models
     out["prekey_recall"] = {g: {m: rate(*v) for m, v in ms.items()} for g, ms in recall.items()}
