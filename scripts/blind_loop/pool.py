@@ -42,6 +42,17 @@ packet (matched by SHA-256, the evidence's doc IDs rewritten to the packet's), r
 writes them in the planted-items format that `blind --planted` reads. If the bank has no fit it writes what fits
 (an empty list if nothing does) and exits 3: fresh controls are needed.
 
+Outside-reference tests (protocol section 7). `reference g2 TARGETS ROUND`: TARGETS is [{"target_id", "slot",
+"value", "tolerance" (relative), "source", "locator"}] (and an optional "case_id"). For each mapper's and each
+pre-key's estimate in that slot the status is reproduced (within tolerance), cited_discrepancy (outside it, with a
+non-empty `discrepancy_note` on the estimate), silent_mismatch, or missing (no estimate, unfit, or no value),
+with counts per role and per target. `reference g7 DWC_DIR`: generic Darwin Core checks on event.txt, occurrence.txt
+and extendedmeasurementorfact.txt (tab or comma separated): unique eventID, every parentEventID and occurrence
+eventID exists, events with no occurrence counted and reported (zero-catch hauls are kept, not an error),
+individualCount >= 0, eMoF values inside physical bounds for latitude, longitude, depth, temperature, salinity
+and probability types, and per-occurrence probability sums <= 1.0001. Each violation is listed with its row.
+Both write JSON to stdout, or to --out.
+
 Exit codes: 0 written, 2 missing or malformed input, 3 the bank could not supply both controls.
 """
 
@@ -49,6 +60,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -692,9 +704,161 @@ def controls(bank_path: Path, manifest_path: Path, case: str, seed: str) -> list
     return out
 
 
+G2_STATUSES = ("reproduced", "cited_discrepancy", "silent_mismatch", "missing")
+
+
+def g2_status(est: dict | None, target: dict) -> str:
+    """One estimate against one target: reproduced within the target's relative tolerance; else a cited discrepancy
+    when the estimate carries a non-empty discrepancy_note; else a silent mismatch. No usable value is missing."""
+    if not est or est.get("unfit") is not None:
+        return "missing"
+    value, bound = number(est.get("value")), est.get("bound")
+    tol = target.get("tolerance", TOLERANCE)
+    if value is None and isinstance(bound, list) and len(bound) == 2 and all(number(x) is not None for x in bound):
+        value = target["value"] if bound[0] <= target["value"] <= bound[1] else bound[0]
+    if value is None:
+        return "missing"
+    if close(value, target["value"], tol):
+        return "reproduced"
+    return "cited_discrepancy" if str(est.get("discrepancy_note") or "").strip() else "silent_mismatch"
+
+
+def g2_roles(round_dir: Path, case: str) -> dict[str, list[dict]]:
+    """Each mapper's and each grader's pre-key estimates for a case, from the sealed outputs (not the blinded pool)."""
+    roles = {}
+    for claims in sorted(round_dir.glob(f"mappers/*/{case}/claims.json")):
+        roles[f"mapper:{claims.parent.parent.name}"] = json.loads(claims.read_text()).get("estimates") or []
+    for prekey in sorted(round_dir.glob(f"grading/*/{case}.prekey.json")):
+        roles[f"prekey:{prekey.parent.name}"] = json.loads(prekey.read_text()).get("estimates") or []
+    return roles
+
+
+def reference_g2(targets: list[dict], round_dir: Path) -> dict:
+    """G2: does each mapper's and pre-key's estimate in a slot reproduce the sealed published target? A target may
+    name a case_id; otherwise it applies to every case in the round. Counts per role and per target."""
+    cases = sorted(json.loads(p.read_text())["case_id"] for p in (round_dir / "coordinator/keys").glob("*.key.json"))
+    rows = []
+    for t in targets:
+        for case in [t["case_id"]] if t.get("case_id") else cases:
+            for role, estimates in g2_roles(round_dir, case).items():
+                found = [e for e in estimates if text_key(e.get("slot")) == text_key(t["slot"])]
+                outcomes = [(g2_status(e, t), e) for e in found] or [("missing", None)]
+                status_, est = min(outcomes, key=lambda o: G2_STATUSES.index(o[0]))
+                rows.append({"target_id": t["target_id"], "case_id": case, "role": role, "status": status_,
+                             "target": t["value"], "tolerance": t.get("tolerance", TOLERANCE),
+                             "value": number(est.get("value")) if est else None})
+
+    def counts(subset: list[dict]) -> dict:
+        c = Counter(r["status"] for r in subset)
+        return {**{s: c[s] for s in G2_STATUSES}, "of": len(subset), "reproduced_rate": rate(c["reproduced"], len(subset))}
+
+    return {"targets": len(targets), "tolerance_default": TOLERANCE, "summary": counts(rows),
+            "by_role": {r: counts([x for x in rows if x["role"] == r]) for r in sorted({x["role"] for x in rows})},
+            "by_target": {t["target_id"]: counts([x for x in rows if x["target_id"] == t["target_id"]]) for t in targets},
+            "rows": rows}
+
+
+# eMoF measurement types by what their name contains, tested in order; the bounds are inclusive, None is open.
+EMOF_BOUNDS = (("probability", 0, 1), ("latitude", -90, 90), ("longitude", -180, 180), ("depth", 0, None),
+               ("temperature", -2, 35), ("salinity", 0, 42))
+PROBABILITY_SUM_MAX = 1.0001
+
+
+def read_dwc(dwc_dir: Path, stem: str) -> tuple[str | None, list[tuple[int, dict]]]:
+    """A Darwin Core table as (line number, row) pairs; tab or comma separated, detected from the header line.
+    Returns (None, []) when no file of that name exists."""
+    path = next((p for ext in (".txt", ".tsv", ".csv") if (p := dwc_dir / f"{stem}{ext}").is_file()), None)
+    if path is None:
+        return None, []
+    with path.open(newline="", encoding="utf-8-sig") as f:
+        header = f.readline()
+        f.seek(0)
+        reader = csv.DictReader(f, delimiter="\t" if header.count("\t") >= header.count(",") else ",")
+        return path.name, [(reader.line_num, {k: (v or "").strip() for k, v in row.items() if k}) for row in reader]
+
+
+def reference_g7(dwc_dir: Path) -> dict:
+    """G7 on a Darwin Core archive: generic checks that hold whatever any model says. Zero-catch hauls (events with
+    no occurrence) are counted and reported, not violations."""
+    csv.field_size_limit(1 << 24)
+    files, tables = {}, {}
+    for stem in ("event", "occurrence", "extendedmeasurementorfact"):
+        files[stem], tables[stem] = read_dwc(dwc_dir, stem)
+    violations: list[dict] = []
+
+    def flag(check: str, stem: str, line: int, row: dict, detail: str) -> None:
+        violations.append({"check": check, "file": files[stem], "line": line, "detail": detail, "row": row})
+
+    first_line: dict[str, int] = {}
+    for line, row in tables["event"]:
+        eid = row.get("eventID", "")
+        if not eid:
+            flag("event_id_missing", "event", line, row, "eventID is empty")
+        elif eid in first_line:
+            flag("event_id_not_unique", "event", line, row, f"eventID {eid} also on line {first_line[eid]}")
+        else:
+            first_line[eid] = line
+    parents = {row["parentEventID"] for _, row in tables["event"] if row.get("parentEventID")}
+    for line, row in tables["event"]:
+        if row.get("parentEventID") and row["parentEventID"] not in first_line:
+            flag("parent_event_missing", "event", line, row, f"parentEventID {row['parentEventID']} is not an eventID")
+    with_occurrence = set()
+    for line, row in tables["occurrence"]:
+        eid = row.get("eventID", "")
+        with_occurrence.add(eid)
+        if tables["event"] and eid not in first_line:
+            flag("occurrence_event_missing", "occurrence", line, row, f"eventID {eid or '(empty)'} is not in the event table")
+        count = row.get("individualCount", "")
+        if count and (number_text(count) is None or number_text(count) < 0):
+            flag("individual_count_negative_or_not_numeric", "occurrence", line, row, f"individualCount {count}")
+    # parents hold their children's occurrences, so only events that are nobody's parent can be zero-catch hauls
+    without = [eid for eid in first_line if eid not in with_occurrence]
+    zero = [eid for eid in without if eid not in parents]
+    probability: dict[str, float] = defaultdict(float)
+    for line, row in tables["extendedmeasurementorfact"]:
+        mtype, text = row.get("measurementType", "").lower(), row.get("measurementValue", "")
+        bounds = next(((lo, hi) for key, lo, hi in EMOF_BOUNDS if key in mtype), None)
+        if bounds is None or not text:
+            continue
+        value = number_text(text)
+        lo, hi = bounds
+        if value is None:
+            flag("emof_value_not_numeric", "extendedmeasurementorfact", line, row, f"{row.get('measurementType')} = {text}")
+        elif (lo is not None and value < lo) or (hi is not None and value > hi):
+            flag("emof_out_of_bounds", "extendedmeasurementorfact", line, row,
+                 f"{row.get('measurementType')} = {text}, allowed {'-inf' if lo is None else lo} to {'inf' if hi is None else hi}")
+        elif "probability" in mtype and row.get("occurrenceID"):
+            probability[row["occurrenceID"]] += value
+    for occ, total in sorted(probability.items()):
+        if total > PROBABILITY_SUM_MAX:
+            violations.append({"check": "probability_sum_above_one", "file": files["extendedmeasurementorfact"], "line": None,
+                               "detail": f"occurrenceID {occ}: probability rows sum to {total:.4f}", "row": {"occurrenceID": occ}})
+    return {"files": {s: {"file": files[s], "rows": len(tables[s])} for s in files},
+            "events_without_occurrence": {"events": len(first_line), "without_occurrence": len(without),
+                                          "zero_catch_hauls_kept": len(zero), "zero_catch_event_ids": zero},
+            "violation_counts": dict(sorted(Counter(v["check"] for v in violations).items())),
+            "violations": violations}
+
+
+def number_text(text: str) -> float | None:
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
+    ref = sub.add_parser("reference", help="outside-reference tests: g2 (published targets) and g7 (Darwin Core invariants)")
+    rsub = ref.add_subparsers(dest="test", required=True)
+    g2 = rsub.add_parser("g2")
+    g2.add_argument("targets", type=Path)
+    g2.add_argument("round_dir", type=Path)
+    g7 = rsub.add_parser("g7")
+    g7.add_argument("dwc_dir", type=Path)
+    for t in (g2, g7):
+        t.add_argument("--out", type=Path, help="write the JSON here instead of stdout")
     c = sub.add_parser("controls", help="draw one negative and one true control from the bank for a packet")
     c.add_argument("bank", type=Path)
     c.add_argument("packet_manifest", type=Path)
@@ -720,7 +884,15 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--edits", type=Path, help="reviewed edits to custodian questions (drop, replace, optional, priority)")
     a = p.parse_args(argv)
     try:
-        if a.cmd == "controls":
+        if a.cmd == "reference":
+            result = (reference_g2(json.loads(a.targets.read_text()), a.round_dir) if a.test == "g2"
+                      else reference_g7(a.dwc_dir))
+            text = json.dumps(result, indent=1, ensure_ascii=False)
+            if a.out:
+                a.out.write_text(text)
+            else:
+                print(text)
+        elif a.cmd == "controls":
             picked = controls(a.bank, a.packet_manifest, a.case, a.seed)
             a.out.parent.mkdir(parents=True, exist_ok=True)
             a.out.write_text(json.dumps(picked, indent=1, ensure_ascii=False))
@@ -741,7 +913,7 @@ def main(argv: list[str] | None = None) -> int:
                 edits = json.loads(a.edits.read_text()) if a.edits else None
                 sheets(scores, a.round_dir, a.sheets, authority, edits)
             print(json.dumps(scores, indent=1, ensure_ascii=False))
-    except (OSError, json.JSONDecodeError, KeyError) as e:
+    except (OSError, json.JSONDecodeError, KeyError, csv.Error) as e:
         print(f"input error: {e!r}", file=sys.stderr)
         return 2
     return 0

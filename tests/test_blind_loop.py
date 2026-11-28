@@ -527,6 +527,79 @@ class ControlBankTest(unittest.TestCase):
         self.assertEqual(len(json.loads((self.r / "o.json").read_text())), 2)
 
 
+class ReferenceTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.r = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, rel, text):
+        path = self.r / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def test_g2_counts_per_role_and_target(self):
+        est = lambda slot, value=None, **kw: {"slot": slot, "unfit": None, "value": value, "bound": None, **kw}
+        self.write("coordinator/keys/c1.key.json", json.dumps({"case_id": "c1"}))
+        self.write("mappers/openai-astra/c1/claims.json", json.dumps({"estimates": [
+            est("S1", 1329), est("S2", 130, discrepancy_note="the report's total double counts jacks")]}))
+        self.write("mappers/anthropic-fable/c1/claims.json", json.dumps({"estimates": [
+            est("S1", 1400), est("S2", unfit="no data")]}))
+        self.write("grading/a/c1.prekey.json", json.dumps({"fitness": {}, "estimates": [est("s1", 1335)]}))
+        targets = [{"target_id": "T1", "slot": "S1", "value": 1329, "tolerance": 0.01, "source": "s", "locator": "l"},
+                   {"target_id": "T2", "slot": "S2", "value": 100, "tolerance": 0.05, "source": "s", "locator": "l"}]
+        out = pool.reference_g2(targets, self.r)
+        self.assertEqual({k: out["summary"][k] for k in pool.G2_STATUSES + ("of",)},
+                         {"reproduced": 2, "cited_discrepancy": 1, "silent_mismatch": 1, "missing": 2, "of": 6})
+        self.assertEqual(out["by_role"]["mapper:openai-astra"]["reproduced"], 1)
+        self.assertEqual(out["by_role"]["mapper:openai-astra"]["cited_discrepancy"], 1)
+        self.assertEqual(out["by_role"]["mapper:anthropic-fable"]["silent_mismatch"], 1)
+        self.assertEqual(out["by_role"]["prekey:a"]["missing"], 1)  # a has no S2
+        self.assertEqual(out["by_target"]["T1"]["reproduced"], 2)
+        self.assertEqual(out["by_target"]["T1"]["reproduced_rate"], {"n": 2, "of": 3, "rate": 0.667})
+        self.assertEqual(out["by_target"]["T2"]["missing"], 2)
+        bound = pool.g2_status({"unfit": None, "value": None, "bound": [1300, 1400]}, targets[0])
+        self.assertEqual(bound, "reproduced")
+        self.assertEqual(pool.g2_status(None, targets[0]), "missing")
+        out_file = self.r / "g2.json"
+        self.write("targets.json", json.dumps(targets))
+        self.assertEqual(pool.main(["reference", "g2", str(self.r / "targets.json"), str(self.r), "--out", str(out_file)]), 0)
+        self.assertEqual(json.loads(out_file.read_text())["targets"], 2)
+
+    def test_g7_darwin_core_checks(self):
+        self.write("dwc/event.txt", "eventID\tparentEventID\tdecimalLatitude\n"
+                                    "E1\t\t50\nE2\tE1\t51\nE3\tE1\t52\nE2\tE7\t53\n")
+        self.write("dwc/occurrence.txt", "occurrenceID,eventID,individualCount\nO1,E2,5\nO2,E2,-1\nO3,E9,2\nO4,E2,\n")
+        self.write("dwc/extendedmeasurementorfact.txt",
+                   "eventID\toccurrenceID\tmeasurementType\tmeasurementValue\n"
+                   "E2\t\tSea surface temperature\t12\nE2\t\tLatitude start\t95\nE2\t\tbottom depth\t-3\n"
+                   "E2\t\tlongitude\t-200\nE2\t\tsalinity\tNA\nE2\t\tcatch weight\t-1\n"
+                   "E2\tO1\tstock probability: A\t0.7\nE2\tO1\tstock probability: B\t0.5\n"
+                   "E2\tO2\tstock probability: A\t0.5\nE2\tO2\tstock probability: B\t0.5\n"
+                   "E2\tO4\tstock probability: A\t1.5\n")
+        out = pool.reference_g7(self.r / "dwc")
+        self.assertEqual(out["violation_counts"], {
+            "emof_out_of_bounds": 4, "emof_value_not_numeric": 1, "event_id_not_unique": 1,
+            "individual_count_negative_or_not_numeric": 1, "occurrence_event_missing": 1, "parent_event_missing": 1,
+            "probability_sum_above_one": 1})
+        self.assertEqual(out["events_without_occurrence"], {"events": 3, "without_occurrence": 2, "zero_catch_hauls_kept": 1,
+                                                            "zero_catch_event_ids": ["E3"]})
+        self.assertEqual(out["files"]["occurrence"], {"file": "occurrence.txt", "rows": 4})
+        dup = next(v for v in out["violations"] if v["check"] == "event_id_not_unique")
+        self.assertEqual((dup["line"], dup["row"]["parentEventID"]), (5, "E7"))
+        self.assertIn("also on line 3", dup["detail"])
+        self.assertEqual(pool.main(["reference", "g7", str(self.r / "dwc"), "--out", str(self.r / "g7.json")]), 0)
+        self.assertEqual(json.loads((self.r / "g7.json").read_text())["violation_counts"], out["violation_counts"])
+
+    def test_g7_clean_archive_with_missing_tables(self):
+        self.write("dwc/event.csv", "eventID,parentEventID\nE1,\nE2,E1\n")
+        out = pool.reference_g7(self.r / "dwc")
+        self.assertEqual((out["violations"], out["files"]["occurrence"]["file"]), ([], None))
+        self.assertEqual(out["events_without_occurrence"]["zero_catch_hauls_kept"], 1)
+
+
 class HarvestCkanTest(unittest.TestCase):
     PACKAGES = [
         {"id": "a", "name": "a-set", "title": "A", "license_id": "cc-by", "metadata_modified": "2024-01-01",
