@@ -12,6 +12,8 @@ uv pip install --python .cache/cohort-env/bin/python 'duckdb==2.0.0' './python[t
 
 [The adapter](../cohort/slice.py) consumes the existing D1 `observations.csv` and `manifest.json`. For a local Chilko integration, set `COHORT_D1_FIXTURE` to the existing export directory and run the tests. No private input path, raw table, receipt or generated output belongs in Git. The adapter verifies the export hash against its manifest; it does not re-extract raw sources, compute calendar conversions, or establish the trustworthiness of a manifest. For SDPs with declared observation structures the projection belongs to `metasalmonpy.extract_sdp_observations`; direct SDP input is **not implemented** here.
 
+**SDK acceptance test.** With MetaSalmonPy 0.6.0, pandas, DuckDB 2.0.0 and PyOxigraph 0.5.13 available, run `PYTHONPATH=python/src python -m unittest discover -s tests -p sdk_cohort_acceptance.py` from the root. The [test](../tests/sdk_cohort_acceptance.py) writes a fictional mixed-grain package with the official SDK and passes its extracted measures through the existing D1 builder. The SDK drops blank measures and does not return physical locators. For this fixture only, a pinned intermediate table records all matching CSV records and the explicit blank. The test reopens Parquet and RDF and follows the links to the source cells. It checks no scientific or publication approval; the SDK warning about unbound semantic fields is expected.
+
 | Output | Grain and use |
 |---|---|
 | `cohort.parquet` | One source cell, including missing cells. Stock, brood and event years, age basis, stage, estimand, unit, version, exact decimal and source precision remain available. No inferred stock equivalence, age total or uncertainty. |
