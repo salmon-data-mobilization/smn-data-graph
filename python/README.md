@@ -24,6 +24,39 @@ not a scientific compatibility or pooling claim. Actual source, reifier, review,
 scope and provenance evidence remains inspectable; pending relationships remain
 unasserted. Layout, labels and proximity infer no identity.
 
+### Declared DataCite relations (local source intake)
+
+`salmongraph.datacite.read_record` reads the bytes of a saved [DataCite REST DOI
+record](https://support.datacite.org/docs/api) plus its requested DOI and retrieval
+timestamp. Pass `None` only when the metadata could not be obtained; keep the
+transport receipt separately. `add_record(builder, record)` compiles its
+`data.attributes.relatedIdentifiers` into one snapshot-scoped named graph using
+the existing `GraphBuilder`. Neither function fetches URLs or admits to a store.
+
+```python
+from salmongraph.datacite import read_record, add_record
+from salmongraph.graph import GraphBuilder
+
+record = read_record(requested_doi, saved_response_bytes, retrieved=retrieved_iso_datetime)
+builder = GraphBuilder()
+snapshot_iri = add_record(builder, record)
+```
+
+Follow `source DOI → dcat:qualifiedRelation → dcterms:relation → target`.
+`dcat:hadRole/skos:notation` on the relation gives the **source-to-target**
+DataCite relation type (e.g. `IsNewVersionOf`, not its inverse). To recover the
+exact target spelling and scheme for that declaration, follow
+`<urn:datacite-field:relatedIdentifier>` from the relation to its qualified
+identifier (`skos:notation`, `dcterms:type`). Each declaration has an array
+offset and a source snapshot with the API endpoint, UTC-offset retrieval time,
+digest, and resource/metadata versions where supplied. Repeated declarations
+retain their offsets. Invalid DOI targets and non-DOI schemes retain literal
+identities without assuming resolvability. `metadata-unavailable`,
+`field-unavailable` and `declared-empty` never establish independence.
+`alternateIdentifiers`, `relatedItems`, catalogue links, inferred lineage and
+reverse links are not promoted to `relatedIdentifiers`. Version labels alone
+do not establish version links; overlay any analysis separately.
+
 ## Supported scope and dependencies
 
 The wheel contains only the allowlisted query/review kernel copied from reviewed

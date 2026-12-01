@@ -11,6 +11,8 @@ It discovers connections in an already admitted graph and needs PyOxigraph only;
 no Claude account, API key or private SDK is required. The corpus-building setup
 below is a separate workflow.
 
+For dataset intake, use the [declared-provenance contract and adapter entrypoints](docs/entrypoints.md).
+
 ## Setup
 
 1. Store the Console API key in the macOS Keychain (one time):
