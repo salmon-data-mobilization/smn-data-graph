@@ -1,0 +1,4 @@
+Fictional check records for a software test only. These are not external scientific evidence.
+A. The trend check reproduced the 2040 parent count, including the reported zero.
+B. The trend check found a discrepancy in the 2041 parent count.
+C. The young-fish quote for the 2041 trend was located, but no numerical reproduction was done.

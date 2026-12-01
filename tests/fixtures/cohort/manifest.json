@@ -1,0 +1,9 @@
+{
+  "scope": "Fictional D1 export for testing, not salmon observations.",
+  "inputs": {
+    "fictional-source.csv": "20c8dc9afe8fbdf63651dded80e5f50cb3c636185d3585ffc2f91b4300582ea6"
+  },
+  "outputs": {
+    "observations.csv": "10e35fd261a73e5dd9ae21be8ba655e20c2f60090b57983e1c446661e915c06c"
+  }
+}

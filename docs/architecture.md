@@ -1,5 +1,7 @@
 # Salmon data corpus: architecture (initial design, 2026-10-23)
 
+Current cohort path: [ADR-0002](adr/0002-cohort-evidence-and-graph-home.md) and [runnable entrypoints](entrypoints.md). The dated inventories and PICES plans below describe the original design, not the current status of every branch.
+
 This document describes the initial architecture of the salmon data corpus: what
 exists, the design it is moving to, and why. It is written for people and agents
 who will review and improve it. Decisions are recorded separately in
@@ -77,15 +79,14 @@ about 20 seconds.
    pinned inputs and code.
 7. **Two engines for two jobs.** SPARQL answers what something means and where
    it is. SQL over Parquet answers what the numbers are.
-8. **Generic code belongs upstream.** If another project would need it, it goes
-   to metasalmonpy/metasalmon (§12.1).
+8. **Graph code stays here.** The SDKs own the exchange contract; this repository owns the Python graph implementation (§12.1).
 
 ## 4. System context
 
 | Component | Role in the corpus | Owner / home |
 |---|---|---|
 | Salmon Data Package spec (`smn-data-pkg`) | Exchange contract per dataset | salmon-data-mobilization |
-| metasalmonpy / metasalmon | Build, seed, validate and publish SDPs; NuSEDS crosswalks; SSSOM; observation structures; KNB publication. Future home of the generic graph code | salmon-data-mobilization (mirror contract) |
+| metasalmonpy / metasalmon | Build, seed, validate and publish SDPs; NuSEDS crosswalks; SSSOM; observation structures; KNB publication | salmon-data-mobilization (SDK mirror contract) |
 | Salmon Domain Ontology (`smn:`) | Shared atomic semantics (abundance, year and age bases, procedures, notations) | salmon-data-mobilization (shared) |
 | DFO Salmon Ontology (`gcdfo:`) | DFO profile: methods, estimate types, CU and SMU concepts | dfo-pacific-science (shared with DFO) |
 | PSC Common Data Definitions | PSC profile: stock–recruit compound variables (PSC-CV-000035 to 000038), CTC stock schemes; reuses gcdfo methods | Pacific Salmon Commission (public GitLab) |
@@ -422,6 +423,8 @@ inside it.
 
 ## 11. Agent-derived content and review (ADR-0001 D6)
 
+This section governs graph assertions. It is not the cohort selection rule. For estimates use [ADR-0002](adr/0002-cohort-evidence-and-graph-home.md): keep the source status, check evidence for the intended use, and apply holds separately.
+
 Every agent-generated assertion carries:
 - `prov:wasAttributedTo` (agent and model);
 - `prov:wasGeneratedBy` (run activity, date);
@@ -445,44 +448,27 @@ Every agent-generated assertion carries:
 **Non-critical** examples are labels, descriptions, keywords and documentation
 links.
 
-Reviewed and unreviewed content live in the same graphs and are told apart by
-status. Every query exposed through the agent endpoint and every release offers
-two views:
+Reviewed and unreviewed assertions live in the same graphs and are told apart by status. The graph review contract has two views:
 - the **reviewed view**: only `humanAccepted` or `humanAmended`, plus
   `agentAccepted`;
 - the **full view**: everything, with status shown.
 
-Review is batched. A queue lists each pending item with its evidence and a
-one-line suggested decision, sorted by criticality and by how many downstream
-joins depend on it. Brett, or a named steward, records decisions as data. That is
-the lever on the main human cost.
+Review is batched. A queue lists pending items and their evidence, not suggested decisions. A steward records decisions in the ledger. Changing a cohort evidence record does not write to that ledger.
 
 ## 12. Weaknesses identified on 2026-10-23 and their remedies
 
 | # | Weakness | Remedy | When |
 |---|---|---|---|
-| 1 | Generic code (`corpuslib.py`, compile, crosswalk and quality logic) lives in a demo repository, so it risks becoming a second implementation beside metasalmon | Stage it in `salmongraph/` with clean interfaces and tests. Open hub items to move it into metasalmonpy (and metasalmon by mirror) | staged; upstream planned |
+| 1 | Duplicate graph implementations across projects | Keep the graph implementation in this repository; use the SDK for its existing package contracts | ADR-0002 |
 | 2 | The contract is prose, not checks | SHACL shapes and a failing build (§10) | staged |
 | 3 | About 1,000 lines of agent-written code per dataset; conventions will drift at 50 datasets | Declarative dataset specs plus a shared executor (§12.3); bespoke parsing only behind the executor's interface | staged for new datasets |
 | 4 | Identity is unowned and rebuilt in each run | Identity layers and published sources (§8); identity registry as a product | staged (DFO SMU–CU–DU first); product planned |
 | 5 | Namespace and ownership undecided | Home decided (D2); namespace proposal (D10, §6.2) | decision pending |
 | 6 | Ontology coverage is narrow (DFO- and BC-centric; 56% of Salmon Prize columns resolved only to local terms) | PSC CV in the guard; ranked term-request backlog per release (§9); profile schemes as interim homes | staged |
 
-### 12.1 Upstreaming plan
+### 12.1 Graph code ownership
 
-`salmongraph/` modules map onto future metasalmonpy modules:
-
-| `salmongraph/` | metasalmonpy (future) |
-|---|---|
-| `compile.py` (SDP → RDF) | `graph_compile.py` |
-| `vocab.py` (guard, pins, PSC loader) | `ontology_fetch.py` extension |
-| `shapes/` | package data |
-| `crosswalk.py`, `quality.py` | `graph_crosswalk.py` |
-| `release.py` | `graph_release.py` |
-
-Each move is a hub queue item and follows the mirror contract. The R port is
-behavioural, not literal, and differences are recorded in PARITY.md and
-`knowledge/parity-deviations.md`.
+The former upstreaming and R mirror plan for graph code is superseded by [ADR-0002](adr/0002-cohort-evidence-and-graph-home.md). Keep the graph builder, identities, review and deterministic serialization together here. The separate vocabulary repositories are not part of this change.
 
 ### 12.2 PSC controlled vocabulary findings (2026-10-23)
 
@@ -586,7 +572,7 @@ with its sha256, the input pins, the tool versions and the review-status counts.
 - the run ledger.
 
 **After PICES:**
-- upstream moves into metasalmonpy/metasalmon;
+- graph-code upstream moves (since cancelled by ADR-0002);
 - the identity registry as a product;
 - the w3id PR (once D10 is accepted) and GitHub Pages resolution;
 - a PSC term-search source in metasalmonpy;

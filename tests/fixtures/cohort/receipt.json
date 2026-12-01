@@ -1,0 +1,28 @@
+{
+  "dataset": "fictional-d1",
+  "manifest_sha256": "927891376a76345c89a4d81617d9b65cedede9bcd6050f416066a2bf3157593d",
+  "holds": {
+    "20c8dc9afe8fbdf63651dded80e5f50cb3c636185d3585ffc2f91b4300582ea6": [],
+    "3344a9fc985419f68101a935ee9291fb95f6f3b5a3652dc5c5112e2260f63281": []
+  },
+  "checks": [
+    {
+      "source_sha256": "20c8dc9afe8fbdf63651dded80e5f50cb3c636185d3585ffc2f91b4300582ea6",
+      "source_record": 2, "source_column": "all_parents", "use": "trend",
+      "test": "G2", "outcome": "reproduced", "locator": "A",
+      "reference_sha256": "3344a9fc985419f68101a935ee9291fb95f6f3b5a3652dc5c5112e2260f63281"
+    },
+    {
+      "source_sha256": "20c8dc9afe8fbdf63651dded80e5f50cb3c636185d3585ffc2f91b4300582ea6",
+      "source_record": 3, "source_column": "all_parents", "use": "trend",
+      "test": "G2", "outcome": "cited_discrepancy", "locator": "B",
+      "reference_sha256": "3344a9fc985419f68101a935ee9291fb95f6f3b5a3652dc5c5112e2260f63281"
+    },
+    {
+      "source_sha256": "20c8dc9afe8fbdf63651dded80e5f50cb3c636185d3585ffc2f91b4300582ea6",
+      "source_record": 3, "source_column": "young_fish", "use": "trend",
+      "test": "G4", "outcome": "resolved", "locator": "C",
+      "reference_sha256": "3344a9fc985419f68101a935ee9291fb95f6f3b5a3652dc5c5112e2260f63281"
+    }
+  ]
+}
