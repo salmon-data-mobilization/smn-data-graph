@@ -1,11 +1,8 @@
-# salmon-demo-corpus
+# smn-data-graph
 
-Agent-built corpus of interoperable Pacific salmon datasets for the PICES-2026
-S12 demo of the salmon data integration toolkit (talk: Wed 28 Oct 2026).
+This repository packages Pacific salmon datasets and records the evidence for connections between them. It began as `salmon-demo-corpus`, the corpus for the PICES 2026 S12 demonstration of the salmon data integration toolkit.
 
-Agents run through the Claude Agent SDK and are paid by the monthly
-promotional API credit of the Console organization "Brett's Individual Org"
-(not by a Claude subscription).
+The optional corpus-building workflow uses the Claude Agent SDK and requires a Console API key.
 
 ## Read-only connected discovery
 
