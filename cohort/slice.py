@@ -77,14 +77,9 @@ def evidence_status(value, checks):
 def evidence(receipt, slug, manifest_hash):
     """Normalize trusted, already performed checks, never synthesize G2/G4/G5 results."""
     if receipt is None:
-        return {}, {}
-    require(receipt.keys() == {'dataset', 'manifest_sha256', 'holds', 'checks'} and
+        return {}
+    require(receipt.keys() == {'dataset', 'manifest_sha256', 'checks'} and
             receipt['dataset'] == slug and receipt['manifest_sha256'] == manifest_hash, 'wrong receipt basis')
-    holds = {}
-    for sha, ids in receipt['holds'].items():
-        require(isinstance(ids, list) and all(isinstance(i, str) and re.fullmatch(r'hold:[\w.-]+', i) for i in ids)
-                and len(set(ids)) == len(ids), 'invalid hold declaration')
-        holds[digest(sha)] = ids
     indexed = {}
     for c in receipt['checks']:
         require(c.keys() == {'source_sha256', 'source_record', 'source_column', 'use', 'test', 'outcome',
@@ -98,10 +93,10 @@ def evidence(receipt, slug, manifest_hash):
         rows = indexed.setdefault((*cell, c['use']), [])
         require(item not in rows, 'duplicate check')
         rows.append(item)
-    return indexed, holds
+    return indexed
 
 
-def populate(db, source, slug, receipt):
+def populate(db, source, slug, receipt, rights):
     manifest_bytes = (source / 'manifest.json').read_bytes()
     manifest_hash = det.sha256_bytes(manifest_bytes)
     manifest = read_record(manifest_bytes)
@@ -110,7 +105,15 @@ def populate(db, source, slug, receipt):
     # Manifest keys may refer to private paths. Never follow them or export them.
     sources = {Path(k).name: digest(v) for k, v in manifest['inputs'].items()}
     require(len(sources) == len(manifest['inputs']), 'ambiguous source basename')
-    checks, holds = evidence(receipt, slug, manifest_hash)
+    checks = evidence(receipt, slug, manifest_hash)
+    holds = {}
+    if rights is not None:
+        require(rights.keys() == {'dataset', 'manifest_sha256', 'holds'} and rights['dataset'] == slug and
+                rights['manifest_sha256'] == manifest_hash, 'wrong rights basis')
+        for sha, ids in rights['holds'].items():
+            require(isinstance(ids, list) and all(isinstance(i, str) and re.fullmatch(r'hold:[\w.-]+', i) for i in ids)
+                    and len(set(ids)) == len(ids), 'invalid hold declaration')
+            holds[digest(sha)] = ids
     dependencies = set(sources.values()) | {c['reference_sha256'] for items in checks.values() for c in items}
     require(holds.keys() <= dependencies, 'hold declaration without a matching input')
     rows = csv.DictReader(io.StringIO(raw.decode('utf-8-sig'), newline=''))
@@ -189,32 +192,47 @@ def project(db, folder):
     return graph.nquads()
 
 
-def build(source, out, slug, receipt=None):
+def pinned(record, expected):
+    if record is None and expected is None:
+        return None
+    require(record is not None and expected == det.sha256_bytes(det.json_bytes(record)), 'missing or wrong trusted pin')
+    return expected
+
+
+def build(source, out, slug, receipt=None, *, receipt_pin=None, rights=None, rights_pin=None):
+    pinned(receipt, receipt_pin)
+    pinned(rights, rights_pin)
     require(not out.exists(), 'output already exists; choose a new directory')
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp, duckdb.connect(config={'threads': 1}) as db:
         folder = Path(tmp) / 'slice'
         folder.mkdir(mode=0o700)
-        pin, count = populate(db, source, slug, receipt)
+        pin, count = populate(db, source, slug, receipt, rights)
         for table, order in [('cohort', 'obs_iri'), ('evidence_use', 'obs_iri, intended_use')]:
             db.sql(f'SELECT * FROM {table} ORDER BY {order}').write_parquet(
                 str(folder / f'{table}.parquet'), compression='zstd')
         (folder / 'discovery.nq').write_bytes(project(db, folder))
         det.write_json(folder / 'manifest.json', {
-            'format': 'cohort-slice/1', 'scope': 'local diagnostic; not a model-input or public release',
-            'input_manifest_sha256': pin, 'receipt_sha256': det.sha256_bytes(det.json_bytes(receipt)) if receipt else None,
+            'format': 'cohort-slice/2', 'scope': 'local diagnostic; not a model-input or public release',
+            'input_manifest_sha256': pin, 'receipt_sha256': receipt_pin, 'rights_sha256': rights_pin,
             'dataset': slug, 'cells': count, 'duckdb': duckdb.__version__,
             'outputs': {f.name: det.sha256_file(f) for f in sorted(folder.iterdir())},
         })
         folder.rename(out)
 
 
-def candidates(folder, use):
+def candidates(folder, use, *, receipt_pin=None, rights_pin=None, manifest_pin=None):
     """A narrow local evidence filter, not review, authorization or model fitness."""
     require(use in USES, 'an explicit supported use is required')
-    manifest = read_record((folder / 'manifest.json').read_bytes())
-    require(manifest['format'] == 'cohort-slice/1' and all(
+    raw_manifest = (folder / 'manifest.json').read_bytes()
+    manifest = read_record(raw_manifest)
+    require(manifest['format'] == 'cohort-slice/2' and all(
         det.sha256_file(folder / f) == manifest['outputs'][f] for f in TABLES), 'cohort slice hash mismatch')
+    if receipt_pin is None or rights_pin is None or manifest_pin is None:
+        return []
+    require(digest(manifest_pin) == det.sha256_bytes(raw_manifest), 'untrusted output manifest')
+    require(digest(receipt_pin) == manifest['receipt_sha256'] and digest(rights_pin) == manifest['rights_sha256'],
+            'evidence or rights pin has changed')
     with duckdb.connect() as db:
         return db.execute('''SELECT obs_iri, value FROM read_parquet(?) c JOIN read_parquet(?) e USING (obs_iri)
             WHERE intended_use = ? AND evidence_status = 'reproduced' AND value IS NOT NULL
@@ -230,14 +248,30 @@ def main():
     make.add_argument('out', type=Path)
     make.add_argument('--dataset', required=True)
     make.add_argument('--receipt', type=Path, help='optional trusted, pinned estimate/use check records')
+    make.add_argument('--rights', type=Path, help='separate rights decision, assessed by input digest')
     select = commands.add_parser('candidates')
     select.add_argument('folder', type=Path)
     select.add_argument('--use', required=True, choices=USES)
+    select.add_argument('--manifest-pin', help='output manifest SHA-256 retained from the trusted local build')
+    for sub in [make, select]:
+        sub.add_argument('--receipt-pin', help='trusted canonical evidence receipt SHA-256')
+        sub.add_argument('--rights-pin', help='independently trusted canonical rights decision SHA-256')
+    sdp = commands.add_parser('sdp', help='store one SDK-projected structure, without inferring cohort facets')
+    sdp.add_argument('package', type=Path)
+    sdp.add_argument('out', type=Path)
+    sdp.add_argument('--table', required=True)
+    sdp.add_argument('--structure', required=True)
     args = parser.parse_args()
     if args.command == 'build':
-        build(args.source, args.out, args.dataset, read_record(args.receipt.read_bytes()) if args.receipt else None)
+        build(args.source, args.out, args.dataset, read_record(args.receipt.read_bytes()) if args.receipt else None,
+              receipt_pin=args.receipt_pin, rights=read_record(args.rights.read_bytes()) if args.rights else None,
+              rights_pin=args.rights_pin)
+    elif args.command == 'sdp':
+        from cohort.sdp import build_sdp
+        build_sdp(args.package, args.out, args.table, args.structure)
     else:
-        for obs, value in candidates(args.folder, args.use):
+        for obs, value in candidates(args.folder, args.use, receipt_pin=args.receipt_pin, rights_pin=args.rights_pin,
+                                     manifest_pin=args.manifest_pin):
             print(f'{obs}\t{value:f}')
 
 
