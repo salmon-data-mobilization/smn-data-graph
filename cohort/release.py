@@ -1,0 +1,334 @@
+"""Build and verify a rights-bearing local cohort release candidate from a supplied intake."""
+
+import argparse
+import hashlib
+import json
+import re
+import tempfile
+from collections import defaultdict
+from importlib.metadata import version
+from pathlib import Path
+
+import duckdb
+
+from cohort.calendar import Age
+from cohort.d1_join import FULL_AGES, compare, records
+from cohort.exposure_fetch import canonical, check as require
+from cohort.release_package import USE, verify_package, write_package
+from cohort.release_rules import (COMMON, D1_KEY, DETAIL, FLAGS, KEYS, PROXY, PSC, PSE, STATUS, Evidence, SourceFlags, authority, by_key, holds_for, holds_map,
+                                  parse_holds, refetch_versions, row_id)
+from cohort.slice import FIELDS, number
+
+D1 = ('chilko-d1', 'round6-d1/build')
+D2 = 'round8-release/d2/d2.parquet'
+RULES = 'round8-release'
+REG = 'open-questions/index.json'
+READS = 'round6-d1/read-fable'
+FETCH = 'round7-exposure/refetch'
+PINK_JOIN = 'round7-exposure/pink_join.csv'
+PSC_FETCH = f'{RULES}/psc-refetch'
+USGS_FETCH = f'{RULES}/raw-usgs/refetch.json'
+PSE_DIR = 'pse/dataset1'
+TABLES = tuple(KEYS)
+RENAMES = {'stock': 'population', 'status': 'source_status', 'version': 'source_version'}
+D1_TYPES = {'brood_year': 'INTEGER', 'event_year': 'INTEGER', 'source_record': 'INTEGER',
+            'detailed_recruit_record': 'INTEGER', 'value': 'DECIMAL(38,12)'}
+
+
+def sha(path):
+    with path.open('rb') as fp:
+        return hashlib.file_digest(fp, 'sha256').hexdigest()
+
+
+def tree(path):
+    return {f.relative_to(path).as_posix(): sha(f) for f in sorted(path.rglob('*')) if f.is_file()}
+
+
+def read_json(path):
+    return json.loads(path.read_bytes())
+
+
+def inventory(root, d2):
+    files = [REG, PINK_JOIN, f'{RULES}/contested_scope.csv', f'{RULES}/holds_by_rights.csv', d2,
+             'round6-d1/build/cells.csv', 'chilko-d1/reference_checks.csv', f'{RULES}/assumptions.csv',
+             f'{PSE_DIR}/{PSE}', f'{PSE_DIR}/record.json', f'{PSC_FETCH}/refetch.json', f'{PSC_FETCH}/{PSC}', f'{PSC_FETCH}/{DETAIL}']
+    if (root / USGS_FETCH).exists():
+        files.append(USGS_FETCH)
+        files.append(f'{RULES}/raw-usgs/manifest.json')
+        for r in read_json(root / USGS_FETCH)['files']:
+            require(Path(r['file']).name == r['file'], 'invalid USGS filename')
+            files.append(f"{RULES}/raw-usgs/{r['file']}")
+    held = f'{RULES}/held_values.csv'
+    if (root / held).exists():
+        files.append(held)
+    for name in D1:
+        files.extend(f'{name}/{f}' for f in ('observations.csv', 'manifest.json'))
+    for name in (READS, FETCH):
+        files.extend(f'{name}/{f}' for f in tree(root / name))
+    pins = {k: sha(root / k) for k in files}
+    detailed = flags_source(root, pins)
+    pins[detailed] = sha(root / detailed)
+    for name in D1:
+        outputs = read_json(root / name / 'manifest.json')['outputs']
+        for member in ('observations.csv', 'reference_checks.csv' if name == D1[0] else 'cells.csv'):
+            require(pins[f'{name}/{member}'] == outputs[member], f'D1 output changed: {name}/{member}')
+    return pins
+
+
+def flags_source(root, pins):
+    # If the publisher updated the detailed file on re-fetch, flags still come from the D1 edition.
+    inputs = read_json(root / D1[0] / 'manifest.json')['inputs']
+    (original, expected), = [(k, v) for k, v in inputs.items() if Path(k).name == DETAIL]
+    fresh = f'{PSC_FETCH}/{DETAIL}'
+    if pins[fresh] == expected:
+        return fresh
+    relative = Path(original).relative_to('data/intake')
+    require('..' not in relative.parts and sha(root / relative) == expected, 'missing original detailed PSC pin')
+    return relative.as_posix()
+
+
+def d1_rows(root):
+    for folder in D1:
+        for row in records(root / folder / 'observations.csv'):
+            require(list(row) == FIELDS, 'unexpected D1 header')
+            result = {}
+            for col, token in row.items():
+                if col == 'value':
+                    v = number(token)
+                elif D1_TYPES.get(col) == 'INTEGER':
+                    v = int(token) if token else None
+                else:
+                    v = token or None
+                result[RENAMES.get(col, col)] = v
+            result['age_european'] = Age.parse(result['age']).european if result['age_basis'] in FULL_AGES else None
+            yield result
+
+
+def pse_rows(root, meta):
+    for line, r in enumerate(records(root / PSE_DIR / PSE), 2):
+        if r['cuid'] not in {'720', '721'} or not 2015 <= int(r['year']) <= 2019:
+            continue
+        for field, estimand in [('estimated_count', 'estimated spawner abundance'), ('observed_count', 'observed spawner count')]:
+            val = None if r[field] == '-989898' else number(r[field])
+            yield dict(population=f"PSE:CU {r['cuid']} {r['cu_name_pse']}", stage='parent spawner',
+                       brood_year=int(r['year']), event_year=int(r['year']), event_year_basis='spawning', unit='fish',
+                       estimand=estimand, source_column=field, source_record=line, method_detail=r['source_id'],
+                       value=val, source_status='source NA' if val is None else 'provisional', source_version=meta['updatedon'],
+                       source=PSE, age=None, age_basis=None, age_european=None, detailed_recruit_record=None, uncertainty='not supplied')
+
+
+def evidence_inputs(root, pins):
+    original = read_json(root / D1[0] / 'manifest.json')['inputs']
+    original = {Path(k).name: v for k, v in original.items()}
+    fetch = by_key(read_json(root / PSC_FETCH / 'refetch.json')['files'], 'file')
+    psc_matches = True
+    for file in (PSC, DETAIL):
+        r = fetch[file]
+        digest = pins[f'{PSC_FETCH}/{file}']
+        require(r['sha256'] == digest and r['pinned_sha256'] == original[file] and
+                r['match'] is (digest == original[file]), f'inconsistent PSC receipt: {file}')
+        psc_matches &= r['match']
+    pse = read_json(root / PSE_DIR / 'record.json')
+    require(pse['file'] == PSE and pins[f'{PSE_DIR}/{PSE}'] == original[PSE] == pse['sha256'], 'PSE pin mismatch')
+    proxy = read_json(root / USGS_FETCH) if USGS_FETCH in pins else None
+    if proxy:
+        require(proxy['site'] == 'USGS-15300300', 'unexpected proxy site')
+        capture = read_json(root / RULES / 'raw-usgs/manifest.json')
+        require(capture.keys() == by_key(proxy['files'], 'file').keys(), 'incomplete USGS receipt inventory')
+        for r in by_key(proxy['files'], 'file').values():
+            raw = f"{RULES}/raw-usgs/{r['file']}"
+            record = capture[r['file']]
+            require(pins[raw] == r['sha256_original'] == record['sha256'] and
+                    canonical((root / raw).read_bytes(), ['timeStamp']) == r['sha256_canonical'] == record['canonical_sha256'],
+                    'USGS original pin mismatch')
+            r['retrieved'] = record['retrieved']
+    return Evidence(records(root / D1[1] / 'cells.csv'), records(root / READS / 'cells.csv'),
+                    records(root / PINK_JOIN), records(root / D1[0] / 'reference_checks.csv'), refetch_versions(root / FETCH),
+                    psc_matches, pse, proxy)
+
+
+def apply_scopes(db, table, scopes, matches, field):
+    """Run local predicates in an external-access-disabled connection. No statements or subqueries."""
+    for r in scopes:
+        if r['table'] != table:
+            continue
+        pred = r['predicate']
+        # Permit boolean comparisons, IN lists, LIKE and parentheses over columns of this table.
+        literal_free = re.sub(r"'(?:[^']|'')*'", "''", pred)
+        cols = {col[0].lower() for col in db.execute(f'DESCRIBE {table}').fetchall()}
+        words = {w.lower() for w in re.findall(r'[A-Za-z_]\w*', literal_free)}
+        require(not re.search(r"[^\w\s'=(),.<>!-]|--", literal_free) and
+                words <= cols | {'and', 'or', 'not', 'is', 'null', 'in', 'like', 'between', 'true', 'false'}, 'not a row predicate')
+        query = f'SELECT row_id FROM {table} WHERE ({pred})'
+        require(len(db.extract_statements(query)) == 1, 'not a single predicate')
+        for (rid,) in db.execute(query).fetchall():
+            matches[rid].add(r[field])
+
+
+def materialize(db, table, schema, rows, evidence, mappings, held, scopes, assumptions, ids, flags=None):
+    extra = (*COMMON, 'source_flags') if flags is not None else COMMON
+    columns = [c for c, _ in schema] + list(extra)
+    require(len(columns) == len(set(columns)), 'duplicate release column')
+    ddl = ', '.join(f'"{c}" {t}' for c, t in schema) + ', ' + ', '.join(k + ' VARCHAR NOT NULL' for k in extra)
+    db.execute(f'CREATE TABLE {table} ({ddl})')
+    batch, disputes = [], defaultdict(set)
+    for row in rows:
+        rid = row_id(row, table)
+        require(rid not in ids, f'row ID collision: {rid}')
+        ids.add(rid)
+        owner, rights = authority(row['source'])
+        status, basis, citation, contested = (evidence.observation(row) if table == 'observations' else evidence.exposure(row))
+        disputes[rid].update(contested)
+        batch.append(tuple(row[c] for c, _ in schema) + (rid, status, basis, owner, citation, 'none', rights,
+                                                         holds_for(rights, mappings, rid in held), 'none') +
+                     ((flags.for_row(row),) if flags is not None else ()))
+    db.executemany(f'INSERT INTO {table} VALUES ({",".join("?" * len(columns))})', batch)
+    for policy, field, column, matches in [(scopes, 'question_id', 'contested_by', disputes),
+                                           (assumptions, 'id', 'assumptions', defaultdict(set))]:
+        apply_scopes(db, table, policy, matches, field)
+        changes = [(';'.join(sorted(tokens)), rid) for rid, tokens in matches.items() if tokens]
+        if changes:
+            db.executemany(f'UPDATE {table} SET {column}=? WHERE row_id=?', changes)
+
+
+def rows_of(db, table):
+    result = db.execute(f'SELECT * FROM {table} ORDER BY row_id')
+    return [d[0] for d in result.description], [str(d[1]) for d in result.description], result.fetchall()
+
+
+def counts(db, registered, rights, assumptions):
+    report = {}
+    all_ids = set()
+    for table in TABLES:
+        names, _, rows = rows_of(db, table)
+        extra = (*COMMON, 'source_flags') if table == 'observations' else COMMON
+        require(tuple(names[-len(extra):]) == extra, 'missing/misordered common columns')
+        for values in rows:
+            r = dict(zip(names, values, strict=True))
+            require(all(isinstance(r[c], str) and r[c].strip() for c in extra), 'null/empty common column')
+            if table == 'observations':
+                flags = r['source_flags'].split(';')
+                require(flags == ['none'] or (flags == sorted(set(flags)) and set(flags) <= FLAGS.keys()), 'invalid source flags')
+            require(r['evidence_status'] in STATUS and r['rights'] in rights, 'unknown status or rights')
+            require(';'.join(sorted(parse_holds(r['holds']))) == r['holds'], 'noncanonical holds')
+            a = r['assumptions'].split(';')
+            require(a == ['none'] or (a == sorted(set(a)) and set(a) <= assumptions.keys()), 'unknown/noncanonical assumption')
+            if r.get('status') == 'proxy' or (r['source'] == PROXY and r.get('status') != 'not_applicable'):
+                require('A1-kvichak-iliamna-proxy' in a, 'unlabelled proxy row')
+            require(r['row_id'] == row_id(r, table) and r['row_id'] not in all_ids, 'bad/duplicate row ID')
+            all_ids.add(r['row_id'])
+        groups = {c: dict(db.execute(f'SELECT {c}, count(*) FROM {table} GROUP BY {c}').fetchall())
+                  for c in ('evidence_status', 'rights', 'holds', 'contested_by')}
+        per_id = dict(db.execute(f"SELECT token, count(*) FROM {table}, unnest(string_split(contested_by,';')) t(token) "
+                                 "WHERE token <> 'none' GROUP BY token").fetchall())
+        require(all(k in registered or k.startswith('check:') for k in per_id), 'unknown contested ID')
+        applied = dict(db.execute(f"SELECT token, count(*) FROM {table}, unnest(string_split(assumptions,';')) t(token) GROUP BY token").fetchall())
+        report[table] = dict(rows=len(rows), **groups, per_assumption={k: applied.get(k, 0) for k in assumptions},
+                             per_question={k: per_id.get(k, 0) for k in registered},
+                             per_check={k: v for k, v in per_id.items() if k.startswith('check:')})
+    return report
+
+
+def join_report(tables):
+    def dictionaries(table):
+        names, _, rows = tables[table]
+        return (dict(zip(names, r, strict=True)) for r in rows)
+    report = compare(dictionaries('exposures'), dictionaries('observations'))
+    require(report['ok'], f'D1 join mismatch: {report}')
+    return report
+
+
+def single_build(root, d2, out):
+    pins = inventory(root, d2)
+    register = read_json(root / REG)
+    rights = register['rights']
+    questions = sorted(by_key(register['questions'], 'id'))
+    mappings = holds_map(records(root / RULES / 'holds_by_rights.csv'), rights)
+    scopes = list(records(root / RULES / 'contested_scope.csv'))
+    for r in scopes:
+        require(r['table'] in TABLES and r['question_id'] in questions, 'unknown table or question ID')
+    held_path = root / RULES / 'held_values.csv'
+    held = set(by_key(records(held_path), 'row_id')) if held_path.exists() else set()
+    assumptions = by_key(records(root / RULES / 'assumptions.csv'), 'id')
+    statements = {k: v['statement'] for k, v in assumptions.items()}
+    require(all(k != 'none' and ';' not in k and v['statement'].strip() and v['table'] in TABLES for k, v in assumptions.items()), 'bad assumption')
+    evidence = evidence_inputs(root, pins)
+    flags = SourceFlags(records(root / flags_source(root, pins)))
+    pse = list(pse_rows(root, evidence.pse_metadata))
+    d1_schema = [(RENAMES.get(c, c), D1_TYPES.get(c, 'VARCHAR')) for c in FIELDS] + [('age_european', 'VARCHAR')]
+    ids = set()
+    # Only the policy evaluator sees the SQL text, never on a connection with filesystem access.
+    with duckdb.connect(config={'enable_external_access': False, 'threads': 1}) as db, duckdb.connect(config={'threads': 1}) as io:
+        materialize(db, 'observations', d1_schema, [*d1_rows(root), *pse], evidence, mappings, held, scopes, assumptions.values(), ids, flags)
+        rel = io.read_parquet(str(root / d2))
+        schema = list(zip(rel.columns, map(str, rel.types), strict=True))
+        require(all(re.fullmatch('[a-z_]+', c) for c, _ in schema), 'invalid D2 column')
+        materialize(db, 'exposures', schema, (dict(zip(rel.columns, r, strict=True)) for r in rel.fetchall()),
+                    evidence, mappings, held, scopes, assumptions.values(), ids)
+        require(held <= ids, 'unmatched held row ID')
+        # Transfer typed result sets, not SQL supplied by the policy file, to the output writer.
+        tables = {t: rows_of(db, t) for t in TABLES}
+        for table, (names, types, rows) in tables.items():
+            io.execute(f'CREATE TABLE {table} (' + ', '.join(f'"{c}" {t}' for c, t in zip(names, types, strict=True)) + ')')
+            io.executemany(f'INSERT INTO {table} VALUES ({",".join("?" * len(names))})', rows)
+            io.sql(f'FROM {table} ORDER BY row_id').write_parquet(str(out / f'{table}.parquet'))
+        write_package(out / 'sdp', tables, rights, statements)
+        cu_years = {(r['population'].split()[1], r['brood_year']) for r in pse}
+        scoped = {r['question_id'] for r in scopes}
+        manifest = dict(use=USE, inputs=pins, keys=dict(observations=D1_KEY, pse=KEYS['observations'], exposures=KEYS['exposures']),
+                        questions=questions, scoped_questions=sorted(scoped), outside_scope=sorted(set(questions) - scoped),
+                        absent_pse_cu_years=[(cu, y) for cu in ('720', '721') for y in range(2015, 2020) if (cu, y) not in cu_years],
+                        psc_refetch='match' if evidence.psc_matches else 'changed', usgs_refetch=USGS_FETCH if evidence.proxy else 'absent',
+                        assumptions=statements, rights=rights, join=join_report(tables), counts=counts(io, questions, rights, statements),
+                        tools={pkg: version(pkg) for pkg in ('metasalmonpy', 'duckdb')}, outputs=tree(out))
+    require(inventory(root, d2) == pins, 'input changed during build')
+    (out / 'manifest.json').write_text(json.dumps(manifest, sort_keys=True, indent=2) + '\n', encoding='utf-8')
+
+
+def check(out, other=None):
+    manifest = read_json(out / 'manifest.json')
+    require({k: v for k, v in tree(out).items() if k != 'manifest.json'} == manifest['outputs'], 'output hash mismatch')
+    with duckdb.connect() as db:
+        for t in TABLES:
+            db.read_parquet(str(out / f'{t}.parquet')).create_view(t)
+        require(counts(db, manifest['questions'], manifest['rights'], manifest['assumptions']) == manifest['counts'], 'manifest count mismatch')
+        tables = {t: rows_of(db, t) for t in TABLES}
+        require(manifest['join'] == join_report(tables), 'manifest join mismatch')
+        verify_package(out / 'sdp', tables)
+    if other:
+        require(tree(out) == tree(other), 'two builds differ')
+
+
+def build(root, out, d2=D2):
+    require(not out.exists(), 'choose a fresh output directory')
+    require(not Path(d2).is_absolute() and '..' not in Path(d2).parts, 'expected intake-relative D2 path')
+    # No directory with provisional `reproduced` labels is published before the byte gate passes.
+    with tempfile.TemporaryDirectory(prefix=out.name + '-stage-', dir=out.parent) as tmp:
+        first, second = (Path(tmp) / n for n in ('first', 'second'))
+        for dest in (first, second):
+            dest.mkdir()
+            single_build(root, d2, dest)
+        check(first, second)
+        first.rename(out)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    sub = p.add_subparsers(dest='command', required=True)
+    b = sub.add_parser('build')
+    b.add_argument('intake', type=Path)
+    b.add_argument('output', type=Path)
+    b.add_argument('--d2', default=D2, help='intake-relative pinned D2 Parquet path')
+    c = sub.add_parser('check')
+    c.add_argument('output', type=Path)
+    c.add_argument('other', type=Path, nargs='?')
+    args = p.parse_args()
+    if args.command == 'build':
+        build(args.intake, args.output, args.d2)
+    else:
+        check(args.output, args.other)
+    print(json.dumps(read_json(args.output / 'manifest.json')['join'], sort_keys=True))
+
+
+if __name__ == '__main__':
+    main()
