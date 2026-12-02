@@ -16,6 +16,9 @@ agent or model attribution trailer to a commit.
 
 ## Source and verification boundaries
 
+Features and their commands: `docs/entrypoints.md`. Reviewers apply `CODING_STANDARDS.md`.
+Open a draft pull request when you first push a branch, so CI runs before review.
+
 Keep one documented active entrypoint for each feature. Use the standalone
 `python/` project for the portable connected-discovery library; the root corpus
 project remains separate. Do not copy local dependency URLs, private graphs,
