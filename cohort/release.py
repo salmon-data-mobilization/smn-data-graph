@@ -282,7 +282,7 @@ def single_build(root, d2, out):
         write_package(out / 'sdp', tables, rights, statements)
         cu_years = {(r['population'].split()[1], r['brood_year']) for r in pse}
         scoped = {r['question_id'] for r in scopes}
-        commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=Path(__file__).resolve().parent, text=True).strip()
+        commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=Path(__file__).resolve().parent, encoding='utf-8').strip()
         manifest = dict(use=USE, code_commit=commit, inputs=pins, keys=dict(observations=D1_KEY, pse=KEYS['observations'], exposures=KEYS['exposures']),
                         questions=questions, scoped_questions=sorted(scoped), outside_scope=sorted(set(questions) - scoped),
                         absent_pse_cu_years=[(cu, y) for cu in ('720', '721') for y in range(2015, 2020) if (cu, y) not in cu_years],
