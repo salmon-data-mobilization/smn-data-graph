@@ -24,15 +24,10 @@ PAGES = [
 ]
 
 
-def numbers(found):
-    text = json.dumps([[f['caption'], [r['label'] for r in f['rows']]] for f in found], ensure_ascii=False)
-    return [c for c in text if unicodedata.numeric(c, None) is not None]
-
-
 def test_locates_caption_pages_and_labels():
     found = scan_module.scan(PAGES, r'Table 3\.–Lantern counts by town, \d{4}', 'ferry|number')
     assert [f['page'] for f in found] == [2]
-    assert found[0]['caption'] == 'Table #.–Lantern counts by town, ####'
+    assert found[0]['caption_lines'] == [1]
     assert [(r['label'], r['digit_tokens']) for r in found[0]['rows']] == [
         ('North Ferry', 0), ('Number', 3), ('South Ferry District', 0), ('Number', 2)]
 
@@ -44,7 +39,17 @@ def test_unicode_minus_and_other_numerals_end_a_label():
 
 def test_no_numeral_reaches_the_output_even_with_a_greedy_caption():
     for caption in (r'Table 3.*', r'.*', r'\d+\s+\d+'):
-        assert numbers(scan_module.scan(PAGES, caption)) == [], caption
+        found = scan_module.scan(PAGES, caption)
+        labels = json.dumps([[r['label'] for r in f['rows']] for f in found], ensure_ascii=False)
+        assert not any(unicodedata.numeric(c, None) is not None for c in labels), caption
+        assert all(set(f) == {'page', 'caption_lines', 'rows'} for f in found)
+
+
+def test_cell_values_beside_a_caption_do_not_change_the_output():
+    pages = [p.replace('77    88', '99%   ') for p in PAGES]
+    wider = [p.replace('77    88', '100%  ') for p in PAGES]
+    for caption in (r'Table 3.*', r'.*'):
+        assert scan_module.scan(pages, caption) == scan_module.scan(wider, caption), caption
 
 
 def test_contents_line_matches_only_a_broad_caption():

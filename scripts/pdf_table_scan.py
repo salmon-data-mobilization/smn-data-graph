@@ -3,14 +3,13 @@
 Usage: python3 scripts/pdf_table_scan.py PDF CAPTION_REGEX [ROW_REGEX]
 
 Runs Poppler `pdftotext -layout` and prints JSON: for each physical page whose
-text matches CAPTION_REGEX (case-insensitive), the page number, the matched
-caption text with every numeric character masked as `#`, and every row label
-that matches ROW_REGEX (default: any label). A row label is the run of leading
-words with no numeric character; `digit_tokens` counts the words after it
-that have one. Numeric means any character Unicode gives a numeric value
-(digits in any script, superscripts, fractions), so no output text carries a
-number, whatever the regexes match. Numbers spelled out in words are not
-masked. Output carries locators only, so it can go into an extraction target
+text matches CAPTION_REGEX (case-insensitive), the page number, the line
+numbers of the caption matches, and every row label that matches ROW_REGEX
+(default: any label). Caption text is never printed: a regex can reach the
+cells beside it. A row label is the run of leading words with no numeric
+character (digits in any script, superscripts, fractions); `digit_tokens`
+counts the words after it that have one. Numbers spelled out in words are not
+detected. Output carries locators only, so it can go into an extraction target
 list that a blind reader also sees.
 """
 import json
@@ -22,10 +21,6 @@ import unicodedata
 
 def numeric(text):
     return any(unicodedata.numeric(c, None) is not None for c in text)
-
-
-def mask(text):
-    return ''.join('#' if unicodedata.numeric(c, None) is not None else c for c in text)
 
 
 def label(line):
@@ -41,8 +36,7 @@ def scan(pages, caption, row='.'):
     found = []
     for number, text in enumerate(pages, 1):
         lines = text.splitlines()
-        # A broad regex can reach the cells beside a caption, so mask every number.
-        hits = [mask(m.group(0)) for line in lines if (m := caption.search(line))]
+        hits = [i + 1 for i, line in enumerate(lines) if caption.search(line)]
         if not hits:
             continue
         rows = []
@@ -50,7 +44,7 @@ def scan(pages, caption, row='.'):
             name, count = label(line)
             if name and row.search(name):
                 rows.append({'line': index + 1, 'label': name, 'digit_tokens': count})
-        found.append({'page': number, 'caption': hits[0], 'rows': rows})
+        found.append({'page': number, 'caption_lines': hits, 'rows': rows})
     return found
 
 
