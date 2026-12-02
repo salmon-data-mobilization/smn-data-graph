@@ -19,6 +19,8 @@ from cohort.exposure_windows import needed, paths, windows
 NO_USGS = "no USGS daily series at the population's outlet in window (targets §6)"
 NO_PINK = 'no printed total abundance found (targets §6)'
 PINK_NOTE = 'unit from article text; Table 1 prints none (p.1, layout lines 46-49)'
+PARTIAL_REASON = 'less than 80% of window covered; value from observed days only'
+PARTIAL_NOTE = 'partial window: max is over observed days only; mean may be biased if gaps cluster'
 STATUSES = ('covered', 'partial', 'missing', 'not_applicable', 'point_sample', 'proxy')
 FIELDS = ('population VARCHAR, brood_year INTEGER, age VARCHAR, stage VARCHAR, winter_ordinal INTEGER, '
           'window_start DATE, window_end DATE, region VARCHAR, variable VARCHAR, statistic VARCHAR, '
@@ -42,9 +44,10 @@ def continuous(series, keys, statistic):
     fraction = n/len(keys)
     if not n:
         return Observation(None, 0, 0, 'missing', 'no valid observations in window')
+    value = {'mean': fmean, 'max': max}[statistic](values)
     if fraction < 0.8:
-        return Observation(None, fraction, n, 'partial', 'less than 80% of window covered')
-    return Observation({'mean': fmean, 'max': max}[statistic](values), fraction, n, 'covered')
+        return Observation(value, fraction, n, 'partial', PARTIAL_REASON)
+    return Observation(value, fraction, n, 'covered')
 
 
 def point_sample(events, w):
@@ -60,6 +63,13 @@ def point_sample(events, w):
 
 def measure(w, data):
     """Yield variable, statistic, region, summary and optional source note."""
+    for variable, statistic, region, result, note in window_statistics(w, data):
+        if result.status == 'partial' or (result.status == 'proxy' and result.fraction < .8):
+            note = note + '; ' + PARTIAL_NOTE if note else PARTIAL_NOTE
+        yield variable, statistic, region, result, note
+
+
+def window_statistics(w, data):
     days = list(w.days())
     empty = Observation(None, None, None, 'not_applicable', 'freshwater age 0')
     if w.region == 'chilko_outlet':
@@ -80,7 +90,7 @@ def measure(w, data):
                     continue
                 series, provisional = data['proxy'][variable]
                 daily = continuous(series, days, statistic)
-                reason = 'proxy below coverage threshold' if daily.value is None else None
+                reason = 'proxy; ' + PARTIAL_REASON if daily.fraction < .8 else None
                 result = Observation(daily.value, daily.fraction, daily.n, 'proxy', reason)
                 n = len(provisional.intersection(days))
                 note = usgs.NOTE + (f'; provisional days: {n}' if n else '') + '; ' + usgs.ASSUMPTION

@@ -38,8 +38,21 @@ def test_continuous_equal_periods():
     assert continuous(series, range(5), 'mean') == Observation(6, .8, 4, 'covered')
     assert continuous(series, range(5), 'max').value == 12
     partial = continuous(series, range(6), 'mean')
-    assert (partial.status, partial.value, partial.fraction) == ('partial',None,4/6)
-    assert continuous(series, [8,9], 'mean').status == 'missing'
+    assert partial == Observation(6,4/6,4,'partial','less than 80% of window covered; value from observed days only')
+    assert continuous(series, [8,9], 'mean') == Observation(None,0,0,'missing','no valid observations in window')
+
+
+def test_partial_window_preserves_flags_and_warns_for_observed_mean_and_max():
+    w = Window('outmigration', None, 'chilko_outlet', date(2041,1,1), date(2041,1,5))
+    data = {'discharge': {w.start: 0, w.end: 8}, 'water_level': {},
+            'hydat_symbols': {'discharge': {w.end:'E'}, 'water_level': {}}}
+    low = 'less than 80% of window covered; value from observed days only'
+    note = ('unit not printed by source; HYDAT symbols: E=1; partial window: max is over observed days only; '
+            'mean may be biased if gaps cluster')
+    mean, maximum, empty = measure(w, data)
+    assert mean[-2:] == (Observation(4,.4,2,'partial',low), note)
+    assert maximum[-2:] == (Observation(8,.4,2,'partial',low), note)
+    assert empty[-2].value is None and empty[-2].n == 0
 
 
 def test_monthly_and_preliminary():
@@ -51,7 +64,8 @@ def test_monthly_and_preliminary():
     data = dict(sst={'goa_winter':{}}, npgo=n, pdo=p, npgo_final_month=cutoff, pink_abundance={2040:'001.20'})
     summaries = {v:(obs, note) for v,_,_,obs,note in measure(winter, data)}
     assert summaries['pink_abundance'][0] == Observation(1.2,1,1,'covered')
-    assert summaries['npgo'][1] == 'includes preliminary NPGO months (source header)'
+    assert summaries['npgo'] == (Observation(-.25,.2,1,'partial','less than 80% of window covered; value from observed days only'),
+        'includes preliminary NPGO months (source header); partial window: max is over observed days only; mean may be biased if gaps cluster')
 
 
 def test_sst_xdr_and_equal_days():

@@ -20,8 +20,10 @@ def test_proxy_mean_and_max_of_daily_means_share_coverage_and_assumption():
     assert [(v,s,r,o,n) for v,s,r,o,n in measure(w, data)] == [
         ('flow', 'mean', REGION, Observation(4,.8,4,'proxy'), NOTE+'; provisional days: 1; '+ASSUMPTION),
         ('flow', 'max', REGION, Observation(8,.8,4,'proxy'), NOTE+'; provisional days: 1; '+ASSUMPTION),
-        *[('water_temperature', s, REGION, Observation(None,.2,1,'proxy','proxy below coverage threshold'),
-           NOTE+'; '+ASSUMPTION) for s in ('mean','max')]]
+        *[('water_temperature', s, REGION, Observation(3,.2,1,'proxy','proxy; less than 80% of window covered; value from observed days only'),
+           NOTE+'; '+ASSUMPTION+'; partial window: max is over observed days only; mean may be biased if gaps cluster') for s in ('mean','max')]]
+    data['proxy']['water_temperature'] = {}, set()
+    assert list(measure(w, data))[-1][-2].value is None
     assert all(o == Observation(None,None,None,'not_applicable','freshwater age 0') and n is None
                for _,_,_,o,n in measure(lake, data))
     for key in ('ADF&G:Egegik District','ADF&G:Egegik River'):
