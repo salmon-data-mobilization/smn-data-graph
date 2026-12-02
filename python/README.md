@@ -60,7 +60,8 @@ do not establish version links; overlay any analysis separately.
 ## Supported scope and dependencies
 
 The wheel contains only the allowlisted query/review kernel copied from reviewed
-source commit `0015476bebb73beb5fbbe349c5ab920fe0f05f5e`. Runtime discovery needs
+source commit `0015476bebb73beb5fbbe349c5ab920fe0f05f5e`, plus the
+standard-library-only `datacite.py` reader described above. Runtime discovery needs
 PyOxigraph only. Existing namespace configuration and review/criticality rules
 are preserved; no frozen source graph is reminted. Set the matching namespace
 configuration explicitly when required by an admitted store.
