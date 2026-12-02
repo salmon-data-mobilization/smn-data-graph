@@ -18,11 +18,13 @@ PS = PSE / 'dataset1_spawner_abundance.csv'
 PINS = {SUMMARY: '0911fcc9343d7e77c4e36eeed7eec392857dcbc6053bbce71a1f670885cccf2c',
         DETAIL: '26e40797893eab19320d2f89a7f8fa92b8fbfed67018196a5d71df98f2d2d205',
         DOC: '92922db4f16f48b6b3e0b6a1c5a7c2a6992294bd1f32f4fded760ad0ea12bdae',
-        FX: '768f42bf362e19e29d1753917953195b6359a6f0a4250fb1fd5aac6830aa38d6',
         PS: '92a6ebb1b9dd41c7b008817526624d734e6deb5760ef10f0a60c5ec58708bc7e'}
 YEARS = range(2015, 2020)
 AGES = '21 31 32 41 42 43 51 52 53 62 63 64 72'.split()
 VERSION = '2026.05.07'
+FX_PIN = '768f42bf362e19e29d1753917953195b6359a6f0a4250fb1fd5aac6830aa38d6'
+CHECK_FIELDS = ('slot scope source_cells psc printed difference reference pdf_page locator '
+                'relative_tolerance comparison').split()
 
 
 def require(ok, message):
@@ -44,9 +46,9 @@ def records(path):
             yield index, row  # 1-based CSV record counting the header
 
 
-def write_csv(path, rows):
+def write_csv(path, rows, fields=None):
     with path.open('w', newline='', encoding='utf-8') as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator='\n')
+        w = csv.DictWriter(f, fieldnames=fields or list(rows[0]), lineterminator='\n')
         w.writeheader()
         w.writerows(rows)
 
@@ -97,8 +99,14 @@ def build(out=OUT):
     def value(year, col):
         return next(r['value'] for r in obs if r['brood_year'] == year and r['source_column'] == col)
 
-    targets = {f['slot']: f for f in json.loads(FX.read_text())['fixtures']}
+    # Optional: the round 5 reference fixtures are a private loop artifact.
+    checked = FX.exists()
+    if checked:
+        require(hashlib.sha256(FX.read_bytes()).hexdigest() == FX_PIN, f'input changed: {FX}')
+    targets = {f['slot']: f for f in json.loads(FX.read_text())['fixtures']} if checked else {}
     def compare(slot, value, scope, loc):
+        if not checked:
+            return
         f = targets[slot]
         require(value == f['packet_value'], f'round 5 extraction changed: {slot}')
         within = abs(value - f['value']) <= f['tolerance'] * f['value']
@@ -146,9 +154,10 @@ def build(out=OUT):
                                                  'descriptive only; no stock equivalence or independent validation')))
     out.mkdir(parents=True, exist_ok=True)
     for name, data in [('observations',obs),('coverage',coverage),('reference_checks',crosschecks),('pse_comparison',comparisons)]:
-        write_csv(out / (name+'.csv'), data)
+        write_csv(out / (name+'.csv'), data, CHECK_FIELDS if name == 'reference_checks' else None)
     manifest = dict(scope='Chilko 2015–2019 provisional; local only; not a model-input release',
-                    inputs={str(p.relative_to(ROOT)):v for p,v in PINS.items()}, psc_version=VERSION,
+                    inputs={str(p.relative_to(ROOT)):v for p,v in {**PINS, **({FX: FX_PIN} if checked else {})}.items()},
+                    reference_checks='round 5 fixtures' if checked else 'skipped: fixtures absent', psc_version=VERSION,
                     pse={k:rec[k] for k in ('datasetid','organization','name','doi','updatedon','downloaded')},
                     outputs={n.name:hashlib.sha256(n.read_bytes()).hexdigest() for n in sorted(out.glob('*.csv'))})
     (out/'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
