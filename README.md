@@ -4,6 +4,8 @@ This repository packages Pacific salmon datasets and records the evidence for co
 
 The optional corpus-building workflow uses the Claude Agent SDK and requires a Console API key.
 
+For the local [cohort evidence slice](docs/entrypoints.md), DuckDB reads the primary Parquet tables; RDF is generated from them for discovery. The synthetic example needs neither an SDK nor a key. [ADR-0002](docs/adr/0002-cohort-evidence-and-graph-home.md) records the ownership and evidence decisions.
+
 ## Read-only connected discovery
 
 For the standalone local query library, use [python/README.md](python/README.md).
@@ -28,6 +30,10 @@ For dataset intake, use the [declared-provenance contract and adapter entrypoint
 
 `corpus_auth.py` reads the key from the Keychain and clears any Claude session
 variables inherited from the shell, so a run never uses a session's account.
+
+## Local source intake
+
+The three [Pacific salmon source intakes](specs/source-intake/README.md) cover 36 datasets and 62 tables. The [third batch](specs/source-intake/batch-3.md) adds Canadian monitoring and fisheries records, U.S. West Coast and Columbia Basin field studies, and Alaska and North Pacific archives. The table catalogue query returns each dataset’s publisher record and the path to each table in its local package.
 
 ## Starter catalogue evidence
 

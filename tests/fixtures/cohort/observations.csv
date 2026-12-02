@@ -1,0 +1,5 @@
+stock,brood_year,stage,estimand,age,age_basis,event_year_basis,event_year,value,unit,status,uncertainty,method_detail,source,version,source_record,source_column,detailed_recruit_record
+Example stock Q,2040,parent spawner,all parents,,,spawning,2040,0,fish,provisional,not supplied,,fictional-source.csv,example-v1,2,all_parents,
+Example stock Q,2040,fry,young fish,,,fry year,2041,,fish,source NA,not supplied,,fictional-source.csv,example-v1,2,young_fish,
+Example stock Q,2041,parent spawner,all parents,,,spawning,2041,123.50,fish,provisional,not supplied,,fictional-source.csv,example-v1,3,all_parents,
+Example stock Q,2041,fry,young fish,,,fry year,2042,27,fish,provisional,not supplied,,fictional-source.csv,example-v1,3,young_fish,

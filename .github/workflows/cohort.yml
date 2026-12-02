@@ -1,0 +1,23 @@
+name: Cohort slice
+on:
+  pull_request:
+    paths: ['cohort/**', 'tests/**', 'python/src/salmongraph/**', 'python/pyproject.toml', '.github/workflows/cohort.yml']
+  push:
+    branches: [main]
+    paths: ['cohort/**', 'tests/**', 'python/src/salmongraph/**', 'python/pyproject.toml', '.github/workflows/cohort.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - run: python -m pip install './python[test]' 'duckdb==2.0.0' 'metasalmonpy @ https://github.com/salmon-data-mobilization/metasalmonpy/archive/58aff2363519693345d4efdebe8a2027d948f6ce.tar.gz'
+      - run: python -m pytest -q tests
+      - run: python -m unittest discover -s tests -p sdk_cohort_acceptance.py
