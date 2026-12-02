@@ -340,7 +340,8 @@ def test_parent_flags_use_all_and_only_same_brood_records():
         assert rc.SourceFlags([dict(row, **{field: excluded})]).for_row(parent) == field + '=' + excluded
         included = 'Include: in-season data. Good sample sizes'
         assert rc.SourceFlags([dict(row, **{field: included})]).for_row(parent) == 'none'
-        for malformed in ('Included', 'include', ' Include', 'Include:', 'Include: ', 'Include: reason ', 'Exclud', 'Excluded:'):
+        for malformed in ('Included', 'include', ' Include', 'Include:', 'Include: ', 'Include: reason ', 'Exclud', 'Excluded:',
+                          'Exclude: survey\nincomplete'):
             with pytest.raises(ValueError, match=f'unexpected {field}'):
                 rc.SourceFlags([dict(row, **{field: malformed})])
         exclude = 'Exclude: survey incomplete'

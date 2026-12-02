@@ -48,7 +48,8 @@ KEYS = {'observations': ('population', 'brood_year', 'stage', 'estimand', 'age',
 D1_KEY = ('source', 'source_version', 'source_record', 'source_column')
 BAR = 'big_bar_flag=Affected'
 EXCLUSIONS = ('exclude_SR_modelling_spawners', 'exclude_SR_modelling_recruits')
-# PSC prints Include, NA, or Include/Exclude/Excluded followed by ': ' and a reason; any other form fails closed.
+# PSC prints Include, NA, or Include/Exclude/Excluded followed by ': ' and a one-line reason (2026.05.07 has no
+# multi-line reasons). Any other form, including a reason with a line break, fails closed until someone rules on it.
 FLAG_FORM = re.compile(r'Include|NA|(?:Include|Exclude|Excluded): \S(?:.*\S)?')
 
 
