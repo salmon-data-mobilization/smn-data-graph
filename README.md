@@ -29,6 +29,10 @@ below is a separate workflow.
 `corpus_auth.py` reads the key from the Keychain and clears any Claude session
 variables inherited from the shell, so a run never uses a session's account.
 
+## Local source intake
+
+The three [Pacific salmon source intakes](specs/source-intake/README.md) cover 36 datasets and 62 tables. The [third batch](specs/source-intake/batch-3.md) adds Canadian monitoring and fisheries records, U.S. West Coast and Columbia Basin field studies, and Alaska and North Pacific archives. The table catalogue query returns each dataset’s publisher record and the path to each table in its local package.
+
 ## Starter catalogue evidence
 
 [The prepared catalogue](specs/starter-corpus/catalogue-evidence.json) records
