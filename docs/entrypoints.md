@@ -34,3 +34,41 @@ The supported slice requires a local canonical CSV package without symlinks, at 
 **Selection.** Only reproduced, nonmissing cells with a named use and no held or unassessed inputs qualify. Evidence cannot clear a hold. Supply a separately trusted rights decision with `holds` by input digest: `[]` means assessed with no recorded hold; absent means unassessed. Each cell inherits all D1 manifest inputs and the check references for its use. Pins for both documents are over canonical `salmongraph.io.det.json_bytes`. Obtain current pins from the respective authorities, not from the input bundle. Retain the output manifest digest at trusted build time. To read, supply all three pins; absent pins give no candidates, mismatches are refused. Rebuild if the rights decision changes. Hashes bind bytes; they do not authenticate the issuer, authorize a model, check revocation online, or permit public release. Use immutable, access-controlled local inputs/outputs. Version 1 bundles lack independent rights provenance and must be rebuilt.
 
 **Existing paths.** `python/src/salmongraph` supplies the IRI layout, graph builder, deterministic output and separate D6 review contract ([library entrypoint](../python/README.md)). The older dataset executor on `sg/integration-codex` writes reviewed-semantics observation Parquet for dataset specs; it omits missing values and is not this cohort table. The blind-loop branch owns check execution. Neither branch is merged or copied here. The legacy NuSEDS pipeline is unchanged.
+
+# Dataset intake: declared provenance
+
+For **every dataset**, record its publisher/custodian, native identifier and
+version, consulted metadata locator, retrieval time and evidence digest. Inspect
+and preserve publisher-native typed relationships when offered. Carry the source
+record, native direction, relationship type, target scheme/value, and target
+type if supplied. Distinguish an explicit empty field from not supplied, not
+yet checked, a failed lookup, and a target that has not been resolved. None
+establishes independence. Transport errors and access restrictions stay visible.
+
+For a DOI, identify the registration agency. For DataCite REST metadata, use
+[`salmongraph.datacite.read_record` and `add_record`](../python/README.md#declared-datacite-relations-local-source-intake)
+with the pinned response; replay it with the same retrieval timestamp. This
+compiles source evidence only; ordinary graph admission/review stays separate.
+For Crossref, consult the native works `relation` map and preserve `asserted-by`
+and the original vocabulary. Do not treat the reference bibliography as that
+map. When there is no DOI, inspect the catalogue's own relation fields under
+its package ID/accession, not a neighbouring record's DOI. If no adapter exists,
+record the native source/pointer, state and next check in the intake manifest.
+This wheel currently automates **DataCite only**; it does not scan or normalize
+Crossref, CKAN, DataONE or arbitrary provider records automatically.
+
+Alternate identifiers, download or related-resource URLs, version labels,
+shared source keys and analyst-inferred lineage belong in separate evidence
+lanes. Do not synthesize reverse relations or count mirrors as corroboration.
+
+# Local verification commands
+
+`python3 scripts/check_page_quote.py` reads one JSON object from standard input. Supply an ordered list of page texts, a one-based cited page and a quotation. For example:
+
+```sh
+printf '%s\n' '{"pages":["a paper lantern","a clay ring"],"page":2,"quote":"clay ring"}' | python3 scripts/check_page_quote.py
+```
+
+The command returns `{"status": "on_cited_page", "matching_pages": [2]}`. It checks each page separately for a contiguous sequence of whole whitespace-delimited tokens. Whitespace may differ; case, punctuation and spelling must match. Page numbers refer to the supplied list, not printed page labels. A match checks text location only, not the meaning of a claim.
+
+Exit codes: `0` for a match on the cited page, `1` for `other_page` or `not_found`, and `2` for invalid input. The command does not open documents, use the network, or echo the quotation.
