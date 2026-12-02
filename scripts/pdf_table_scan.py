@@ -4,25 +4,35 @@ Usage: python3 scripts/pdf_table_scan.py PDF CAPTION_REGEX [ROW_REGEX]
 
 Runs Poppler `pdftotext -layout` and prints JSON: for each physical page whose
 text matches CAPTION_REGEX (case-insensitive), the page number, the matched
-caption text and every row label that matches ROW_REGEX (default: any label).
-A row label is the run of leading words that contain no digit, so a label
-never carries a number; `digit_tokens` counts the words after it that do.
-Output carries locators only, so it can go into an extraction target list
-that a blind reader also sees.
+caption text with every numeric character masked as `#`, and every row label
+that matches ROW_REGEX (default: any label). A row label is the run of leading
+words with no numeric character; `digit_tokens` counts the words after it
+that have one. Numeric means any character Unicode gives a numeric value
+(digits in any script, superscripts, fractions), so no output text carries a
+number, whatever the regexes match. Numbers spelled out in words are not
+masked. Output carries locators only, so it can go into an extraction target
+list that a blind reader also sees.
 """
 import json
 import re
 import subprocess
 import sys
+import unicodedata
 
-DIGIT = re.compile(r'\d')
+
+def numeric(text):
+    return any(unicodedata.numeric(c, None) is not None for c in text)
+
+
+def mask(text):
+    return ''.join('#' if unicodedata.numeric(c, None) is not None else c for c in text)
 
 
 def label(line):
     words = line.split()
     for i, word in enumerate(words):
-        if DIGIT.search(word):
-            return ' '.join(words[:i]), sum(bool(DIGIT.search(w)) for w in words[i:])
+        if numeric(word):
+            return ' '.join(words[:i]), sum(numeric(w) for w in words[i:])
     return ' '.join(words), 0
 
 
@@ -31,8 +41,8 @@ def scan(pages, caption, row='.'):
     found = []
     for number, text in enumerate(pages, 1):
         lines = text.splitlines()
-        # Only the matched span, never the rest of the line, which may hold cells.
-        hits = [m.group(0) for line in lines if (m := caption.search(line))]
+        # A broad regex can reach the cells beside a caption, so mask every number.
+        hits = [mask(m.group(0)) for line in lines if (m := caption.search(line))]
         if not hits:
             continue
         rows = []
