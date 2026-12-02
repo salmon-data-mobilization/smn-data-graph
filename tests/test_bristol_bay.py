@@ -22,6 +22,10 @@ def test_number_row_and_calendar_scope():
     assert {(o['brood_year'], o['age']) for o in obs} == {(2017, '1.2'), (2016, '2.2')}
     zero = next(o for o in obs if o['value'] == '0')
     assert 'district row; no river row printed' in zero['method_detail']
+    assert zero['stock'] == 'ADF&G:Egegik District'
+    egegik = next(r for r in bb.coverage(cells, obs) if r['river'] == 'egegik' and r['brood_year'] == 2017)
+    assert egegik['district_only_ages'] == '1.2' and egegik['ages_present'] == ''
+    assert '1.2' in egegik['missing_within_window'].split()
     assert zero['unit'] == 'thousands of fish'
     assert next(o['value'] for o in obs if '9,876' in o['method_detail']) == '9876'
 
@@ -40,6 +44,16 @@ def test_appendix_year_and_unit():
     rows = list(bb.set_b2({}, lines, 2091))
     assert [(c['cell_id'], c['value_as_printed'], c['unit']) for c in rows] == [
         ('B2:2091:egegik', '14', 'thousands of fish'), ('B2:2091:kvichak', '17', 'thousands of fish')]
+
+
+@pytest.mark.parametrize(('title_scale', 'unit', 'implicit'), [('', 'fish', True),
+                         ('in numbers of fish', 'fish', False), ('in thousands of fish', 'thousands of fish', False)])
+def test_historical_appendix_scale(title_scale, unit, implicit):
+    lines = ['Escapement by river', title_scale, 'River a', 'Year      Kvichak     Egegik']
+    lines.extend(f'{year}           23         34' for year in bb.BROODS)
+    rows = list(bb.set_b1({}, lines))
+    assert rows and all(c['unit'] == unit and ('no unit printed' in c['note']) == implicit for c in rows)
+    assert {c['value_as_printed'] for c in rows} == {'23', '34'}
 
 
 def test_coverage_separates_unpublished_from_missing():

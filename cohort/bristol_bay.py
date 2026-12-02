@@ -166,6 +166,8 @@ def year_line(lines, year):
 
 def set_b1(meta, lines):
     header = one((x for x in lines if re.search(r'\bYear\s+Kvichak\b', x)), 'river header')
+    title = ' '.join(' '.join(lines[:lines.index(header)]).lower().split())
+    unit = THOUSANDS if THOUSANDS in title else 'fish'
     labels = list(re.finditer(r'\S+', header))[1:]
     if not any('Rivera' in x.replace(' ', '') for x in lines[:4]):
         raise ValueError('expected river header with count-method footnote')
@@ -175,9 +177,11 @@ def set_b1(meta, lines):
             i, label = one(((i, m[0]) for i, m in enumerate(labels) if m[0].lower() == river), 'river column')
             token = tokens[i]
             notes = ['river header footnote a: tower count unless otherwise noted']
+            if unit == 'fish' and 'numbers of fish' not in title:
+                notes.append('no unit printed; values are whole counts')
             if not INTEGER.fullmatch(token):
                 notes.append('no unambiguous printed token under this header')
-            yield cell(meta, 'B1', year, river, str(year), label, token, 'fish', notes)
+            yield cell(meta, 'B1', year, river, str(year), label, token, unit, notes)
 
 
 def set_b2(meta, lines, year):
@@ -248,7 +252,8 @@ def observations(cells):
         detail = f"{c['cell_id']}; {locator}; printed {token} {c['unit']}"
         if c['note']:
             detail += '; ' + c['note']
-        yield dict(stock='ADF&G:' + c['river'].title() + ' River', brood_year=brood,
+        stock_label = c['row_label'].title() if recruit else c['river'].title() + ' River'
+        yield dict(stock='ADF&G:' + stock_label, brood_year=brood,
                    stage='recruit' if recruit else 'parent spawner',
                    estimand='inshore run by age' if recruit else 'sockeye escapement',
                    age=age, age_basis='European F.O' if recruit else '',
@@ -269,10 +274,13 @@ def coverage(cells, obs):
         for brood in BROODS:
             rows = [o for o in obs if o['stock'] == f'ADF&G:{river.title()} River' and o['brood_year'] == brood]
             present = {o['age'] for o in rows if o['age']}
+            district = {o['age'] for o in obs if o['stock'] == f'ADF&G:{river.title()} District'
+                        and o['brood_year'] == brood and o['age']}
             expected = {a: Age.parse(a).return_year(brood) for a in ages}
             censored = [(a, y) for a, y in expected.items() if y > last]
             yield dict(river=river, brood_year=brood, escapement_present=any(not o['age'] for o in rows),
                        ages_present=' '.join(sorted(present)),
+                       district_only_ages=' '.join(sorted(district - present)),
                        missing_within_window=' '.join(a for a, y in expected.items() if y <= last and a not in present),
                        censored_ages=' '.join(a for a, _ in censored),
                        unpublished_return_years=' '.join(map(str, sorted({y for _, y in censored}))))

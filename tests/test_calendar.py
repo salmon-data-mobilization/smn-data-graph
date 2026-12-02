@@ -22,13 +22,12 @@ def test_expedition_calendar(winter, broods):
     for ordinal, brood in enumerate(broods, 1):
         a = Age(1, ordinal)
         for month in (2, 3, 4, 6):
-            assert a.at_capture(winter, month) == (brood, ordinal)
+            assert a.at_capture(winter, month, winter_ordinal=ordinal) == (brood, ordinal)
         for month in (7, 12):
-            assert a.at_capture(winter - 1, month) == (brood, ordinal)
+            assert a.at_capture(winter - 1, month, winter_ordinal=ordinal) == (brood, ordinal)
         assert a.ocean_winters(brood)[-1] == winter
-        assert Age(2, ordinal).at_capture(winter, 2) == (brood - 1, ordinal)
-    # Unlike the inferred alternative in §2, a 2014 brood returning as 1.3
-    # returns only in 2019. If it remains to 2020, it returns as 1.4.
+        assert Age(2, ordinal).at_capture(winter, 2, winter_ordinal=ordinal) == (brood - 1, ordinal)
+    # One additional winter at sea advances both the ocean age and return year.
     assert Age.parse('1.3').return_year(2014) == 2019
     assert Age.parse('1.4').return_year(2014) == 2020
 
@@ -39,11 +38,22 @@ def test_invalid_age(bad):
         Age.parse(bad)
 
 
-def test_no_silent_rounding_or_winter_zero():
+def test_post_smolt_and_approaching_winter():
+    adult = Age.parse('1.3')
+    assert adult.at_capture(2042, 6, winter_ordinal=0) == (2040, 0)
+    assert adult.at_capture(2042, 7, winter_ordinal=1) == (2040, 1)
+    assert adult.at_capture(2043, 12, winter_ordinal=2) == (2040, 2)
+    with pytest.raises(TypeError):
+        adult.at_capture(2042, 6)  # final age alone cannot distinguish entry from a later winter
+    with pytest.raises(ValueError):
+        adult.at_capture(2042, 12, winter_ordinal=0)
+
+
+def test_no_silent_rounding_or_impossible_winter():
     a = Age.parse('2.3')
     with pytest.raises(ValueError):
         a.return_year(2020.5)
     with pytest.raises(ValueError):
-        a.at_capture(2020, 13)
+        a.at_capture(2020, 13, winter_ordinal=1)
     with pytest.raises(ValueError):
-        Age(1, 0).at_capture(2020, 2)
+        Age(1, 0).at_capture(2020, 2, winter_ordinal=1)

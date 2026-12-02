@@ -56,19 +56,19 @@ class Age:
     def ocean_winters(self, brood_year):
         return tuple(range(self.smolt_year(brood_year) + 1, self.return_year(brood_year) + 1))
 
-    def at_capture(self, year, month):
+    def at_capture(self, year, month, *, winter_ordinal):
         """Return (brood year, ordinal ocean winter) for an at-sea capture.
 
-        Here O is the *ordinal winter at capture*, not an eventual adult age
-        or a bare count of completed annuli. Jan–Jun (including Feb–Apr)
-        uses this calendar year's January; Jul–Dec uses next January, i.e.
-        the winter being approached. The July cut is a labelling convention,
-        not a biological annulus date. Final adult age alone cannot locate a
-        fish in a particular winter without another date such as return year.
+        The final adult age bounds but does not determine winter_ordinal;
+        supply the known ordinal, not a count of completed scale annuli.
+        Jan–Jun (including Feb–Apr) refers to this year's January. Use 0 for
+        a known new post-smolt in that half-year: it entered this year and
+        has not yet had an ocean winter. Jul–Dec refers to the approaching
+        January, so the entry year's ordinal is 1. This July cut labels the
+        winter; it does not predict annulus formation or ocean entry.
         """
         integer(year, 1, 9999)
         integer(month, 1, 12)
-        if self.ocean == 0:
-            raise ValueError('capture needs a positive ocean winter ordinal')
-        winter = year + (month >= 7)
-        return self.brood_year(winter), self.ocean
+        integer(winter_ordinal, int(month >= 7), self.ocean)
+        entry = year + (month >= 7) - winter_ordinal
+        return entry - self.freshwater - 1, winter_ordinal
