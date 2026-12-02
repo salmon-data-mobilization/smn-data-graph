@@ -6,9 +6,9 @@ description: '[agent] Complete CRchum2020.csv source table in NWFSC VRData 2.3. 
 source:
   publisher: NOAA Northwest Fisheries Science Center
   landing_page: https://github.com/nwfsc-math-bio/VRData/tree/1511807c895c5adfd1b146a92023a9f93bffde31/data-raw
-  licence: https://creativecommons.org/publicdomain/zero/1.0/
-  redistribution: confirmed
-  attribution: NOAA Northwest Fisheries Science Center, VRData 2.3 (2022-04-21), CRchum2020.csv. Washington Department of Fish and Wildlife contributed the data and Mari Williams compiled the table. https://github.com/nwfsc-math-bio/VRData/tree/1511807c895c5adfd1b146a92023a9f93bffde31. The package LICENSE declares CC0 1.0. Derived table metadata were added and the CSV was reserialized with lexical values preserved.
+  licence: null
+  redistribution: unconfirmed
+  attribution: NOAA Northwest Fisheries Science Center, VRData 2.3 (2022-04-21), CRchum2020.csv. Washington Department of Fish and Wildlife contributed the data and Mari Williams compiled the table. https://github.com/nwfsc-math-bio/VRData/tree/1511807c895c5adfd1b146a92023a9f93bffde31. NOAA declares CC0 1.0 for its VRData package (https://creativecommons.org/publicdomain/zero/1.0/), on the basis that the package is a work of US federal employees. The table documentation identifies the Washington Department of Fish and Wildlife as the data contributor and supplies no separate redistribution statement for that series. Derived table metadata were added and the CSV was reserialized with lexical values preserved.
   files:
   - name: CRchum2020.csv
     url: https://raw.githubusercontent.com/nwfsc-math-bio/VRData/1511807c895c5adfd1b146a92023a9f93bffde31/data-raw/CRchum2020.csv
