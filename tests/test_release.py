@@ -226,3 +226,27 @@ def test_invalid_output_and_vocab(intake, tmp_path):
         with pytest.raises(ValueError, match='duplicate row ID'):
             rc.counts(db, m['questions'], m['rights'], m['assumptions'])
     assert tuple(r for r in m['keys']['observations']) == rc.D1_KEY and COMMON[-1] == 'assumptions'
+
+
+def test_parent_flags_use_all_and_only_same_brood_records():
+    def detailed(age, brood, bar, exclude):
+        return dict(age=age, broodyr=brood, production_stock_code='99', production_stock_name='Test',
+                    big_bar_flag=bar, exclude_SR_modelling_spawners=exclude, exclude_SR_modelling_recruits='Include')
+    f = rc.SourceFlags([detailed('42', 2016, 'Affected', 'Include'), detailed('52', 2016, 'NA', 'Exclude'),
+                        detailed('42', 2017, 'NA', 'Include')])
+    parent = dict(population='PSC:99 Test', source=PSC, brood_year=2016, stage='parent spawner', detailed_recruit_record=None)
+    assert f.for_row(parent) == 'big_bar_flag=Affected;exclude_SR_modelling_spawners=Exclude'
+    assert f.for_row(dict(parent, brood_year=2017)) == 'none'
+    assert f.for_row(dict(parent, stage='recruit', age='52', detailed_recruit_record=3)) == 'exclude_SR_modelling_spawners=Exclude'
+    with pytest.raises(ValueError, match='identity mismatch'):
+        f.for_row(dict(parent, stage='recruit', age='42', detailed_recruit_record=3))
+
+
+def test_pins_and_held_rows_fail_closed(intake, tmp_path):
+    write_csv(intake / rc.RULES / 'held_values.csv', [{'row_id': 'nonexistent'}])
+    with pytest.raises(ValueError, match='unmatched held row'):
+        rc.build(intake, tmp_path / 'bad')
+    (intake / rc.D1[1] / 'observations.csv').write_bytes(b'bad export')
+    with pytest.raises(ValueError, match='D1 output changed'):
+        rc.build(intake, tmp_path / 'bad')
+    assert not (tmp_path / 'bad').exists()
