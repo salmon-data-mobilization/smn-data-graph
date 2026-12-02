@@ -8,11 +8,12 @@ import re
 import struct
 import subprocess
 import sys
-from collections import Counter, defaultdict
+from collections import defaultdict
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from statistics import fmean
 
-from cohort.exposure_fetch import SST, STATION, axis, check, grid_plan
+from cohort.exposure_fetch import STATION, axis, check, gauge_pages, grid_plan
 from cohort.exposure_windows import BOXES
 
 
@@ -28,16 +29,32 @@ def unique(rows, key, value):
     rows[key] = value
 
 
-def gauge(raw, records):
-    discharge, level = {}, {}
-    for name in sorted(k for k, r in records.items() if r['group'] == 'hydat'):
-        for feature in json.loads((raw/name).read_bytes())['features']:
+def gauge(raw, records, days):
+    values = {'discharge': {}, 'water_level': {}}
+    symbols = {var: {} for var in values}
+    codes = {'Estimated': 'E', 'Ice Conditions': 'B', 'Partial Day': 'A'}
+    planned = set()
+
+    def read(name, url):
+        check(name in records and records[name]['group'] == 'hydat', 'missing HYDAT page: ' + name)
+        check(records[name]['url'] == url, 'wrong HYDAT page locator: ' + name)
+        planned.add(name)
+        return (raw/name).read_bytes()
+
+    for page in gauge_pages(days, read):
+        for feature in page['features']:
             row = feature['properties']
             check(row['STATION_NUMBER'] == STATION, 'wrong HYDAT station')
             d = date.fromisoformat(row['DATE'])
-            unique(discharge, d, finite(row['DISCHARGE']))
-            unique(level, d, finite(row['LEVEL']))
-    return discharge, level
+            for var, field in [('discharge', 'DISCHARGE'), ('water_level', 'LEVEL')]:
+                unique(values[var], d, finite(row[field]))
+                label = row[field + '_SYMBOL_EN']
+                if label and values[var][d] is not None:
+                    code = codes.get(label, label)
+                    check(re.fullmatch('[A-Z]', code), 'inspect unknown HYDAT symbol: ' + label)
+                    symbols[var][d] = code
+    check(planned == {k for k, r in records.items() if r['group'] == 'hydat'}, 'unplanned HYDAT page')
+    return {**values, 'hydat_symbols': symbols}
 
 
 def monthly(pdo_text, npgo_text):
@@ -158,6 +175,20 @@ def pink_cells(pdf, output):
     return tokens
 
 
+@dataclass(frozen=True)
+class Cast:
+    event_id: str
+    survey: int
+    day: date
+    latitude: float
+    longitude: float
+    temperature: float | None
+
+    def in_box(self, region):
+        s, n, w, e = BOXES[region]
+        return s <= self.latitude <= n and w <= self.longitude <= e
+
+
 def casts(rows):
     """Group depths by cast first; station sampling is not catch or cohort weight."""
     events, layers = {}, defaultdict(list)
@@ -171,13 +202,5 @@ def casts(rows):
         depth, temp = finite(r['sampling_depth_meters']), finite(r['sea_water_temperature_degC'])
         if depth is not None and 0 <= depth <= 10 and temp is not None:
             layers[k].append(temp)
-    counts, good = Counter(), []
-    s, n, w, e = BOXES['goa_winter']
-    for k, (survey, moment, lat, lon) in sorted(events.items()):
-        d = moment.date()
-        in_box = s <= lat <= n and w <= lon <= e
-        in_time = date(survey-1, 12, 1) <= d <= date(survey, 4, 30)
-        counts[survey, in_box, in_time] += 1
-        if in_box and layers[k]:
-            good.append((d, fmean(layers[k])))
-    return good, counts
+    return [Cast(k, survey, moment.date(), lat, lon, fmean(layers[k]) if layers[k] else None)
+            for k, (survey, moment, lat, lon) in sorted(events.items())]

@@ -56,7 +56,7 @@ def write_csv(path, rows, fields=None):
 def build(out=OUT):
     for path, pin in PINS.items():
         require(hashlib.sha256(path.read_bytes()).hexdigest() == pin, f'input changed: {path}')
-    rec = json.loads((PSE / 'record.json').read_text())
+    rec = json.loads((PSE / 'record.json').read_text(encoding='utf-8'))
     require(rec['datasetid'] == 1 and rec['sha256'] == PINS[PS] and rec['updatedon'] == '2026-Oct-14', 'PSE edition')
     summary, detail = {}, {}
     for path, dest in ((SUMMARY, summary), (DETAIL, detail)):
@@ -103,7 +103,7 @@ def build(out=OUT):
     checked = FX.exists()
     if checked:
         require(hashlib.sha256(FX.read_bytes()).hexdigest() == FX_PIN, f'input changed: {FX}')
-    targets = {f['slot']: f for f in json.loads(FX.read_text())['fixtures']} if checked else {}
+    targets = {f['slot']: f for f in json.loads(FX.read_text(encoding='utf-8'))['fixtures']} if checked else {}
     def compare(slot, value, scope, loc):
         if not checked:
             return
@@ -165,7 +165,7 @@ def build(out=OUT):
                     reference_checks='round 5 fixtures' if checked else 'skipped: fixtures absent', psc_version=VERSION,
                     pse={k:rec[k] for k in ('datasetid','organization','name','doi','updatedon','downloaded')},
                     outputs={n.name:hashlib.sha256(n.read_bytes()).hexdigest() for n in sorted(out.glob('*.csv'))})
-    (out/'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
+    (out/'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n', encoding='utf-8')
     print(f'{len(obs)} cohort cells, {sum(r["value"] != "" for r in obs)} populated; {len(crosschecks)} reference checks; output: {out}')
 
 

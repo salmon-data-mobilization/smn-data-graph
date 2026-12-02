@@ -12,7 +12,7 @@ import pytest
 from cohort.exposure import NO_USGS, Observation, continuous, measure, point_sample, project
 from cohort.exposure_fetch import canonical, sha, verify
 from cohort.exposure_sources import casts, daily_box, dap_grid, monthly, pink_table
-from cohort.exposure_windows import paths, windows
+from cohort.exposure_windows import Window, paths, windows
 
 
 def test_age_paths_window_grain(tmp_path):
@@ -38,8 +38,21 @@ def test_continuous_equal_periods():
     assert continuous(series, range(5), 'mean') == Observation(6, .8, 4, 'covered')
     assert continuous(series, range(5), 'max').value == 12
     partial = continuous(series, range(6), 'mean')
-    assert (partial.status, partial.value, partial.fraction) == ('partial',None,4/6)
-    assert continuous(series, [8,9], 'mean').status == 'missing'
+    assert partial == Observation(6,4/6,4,'partial','less than 80% of window covered; value from observed days only')
+    assert continuous(series, [8,9], 'mean') == Observation(None,0,0,'missing','no valid observations in window')
+
+
+def test_partial_window_preserves_flags_and_warns_for_observed_mean_and_max():
+    w = Window('outmigration', None, 'chilko_outlet', date(2041,1,1), date(2041,1,5))
+    data = {'discharge': {w.start: 0, w.end: 8}, 'water_level': {},
+            'hydat_symbols': {'discharge': {w.end:'E'}, 'water_level': {}}}
+    low = 'less than 80% of window covered; value from observed days only'
+    note = ('unit not printed by source; HYDAT symbols: E=1; partial window: max is over observed days only; '
+            'mean may be biased if gaps cluster')
+    mean, maximum, empty = measure(w, data)
+    assert mean[-2:] == (Observation(4,.4,2,'partial',low), note)
+    assert maximum[-2:] == (Observation(8,.4,2,'partial',low), note)
+    assert empty[-2].value is None and empty[-2].n == 0
 
 
 def test_monthly_and_preliminary():
@@ -51,7 +64,8 @@ def test_monthly_and_preliminary():
     data = dict(sst={'goa_winter':{}}, npgo=n, pdo=p, npgo_final_month=cutoff, pink_abundance={2040:'001.20'})
     summaries = {v:(obs, note) for v,_,_,obs,note in measure(winter, data)}
     assert summaries['pink_abundance'][0] == Observation(1.2,1,1,'covered')
-    assert summaries['npgo'][1] == 'includes preliminary NPGO months (source header)'
+    assert summaries['npgo'] == (Observation(-.25,.2,1,'partial','less than 80% of window covered; value from observed days only'),
+        'includes preliminary NPGO months (source header); partial window: max is over observed days only; mean may be biased if gaps cluster')
 
 
 def test_sst_xdr_and_equal_days():
@@ -70,16 +84,30 @@ def test_sst_xdr_and_equal_days():
         dap_grid(blob+b'extra')
 
 
-def test_ctd_casts_not_depth_rows_or_distinct_days():
+def test_ctd_casts_not_depth_rows_or_distinct_days(tmp_path):
     def row(k,depth,temp,lat=50,month=2):
-        return dict(station_event_id=k, cruise_name='Winter 2042', event_date=f'2042-{month:02}-02T12:00:00Z',
+        return dict(station_event_id=k, cruise_name='Winter 2022', event_date=f'2022-{month:02}-02T12:00:00Z',
                     latitude_start_decdeg=lat, longitude_start_decdeg=-140, sampling_depth_meters=depth, sea_water_temperature_degC=temp)
-    points, counts = casts([row('a',0,0), row('a',10,10), row('a',11,90), row('b',3,15), row('c',0,2,lat=45),
-                            row('d',1,3,month=5), row('e',2,'NA')])
-    winter = next(w for w in windows('PSC:7 Chilko',2040,'0.1') if w.ordinal == 1)
-    obs = point_sample(points, winter)
+    events = casts([row('a',0,0), row('a',10,10), row('a',11,90), row('b',3,15), row('c',0,2,lat=45),
+                    row('d',1,3,month=5), row('e',2,'NA'), row('e',20,12), row('f',11,99,month=5)])
+    winter = next(w for w in windows('PSC:7 Chilko',2020,'0.1') if w.ordinal == 1)
+    series = dict(casts=events, sst={'goa_winter':{}}, npgo={}, pdo={}, npgo_final_month=winter.end, pink_abundance={})
+    *_, obs, note = list(measure(winter, series))[-1]
     assert obs == Observation(10,1/len(list(winter.days())),2,'point_sample')
-    assert counts == Counter({(2042,True,True):3,(2042,False,True):1,(2042,True,False):1})
+    assert note == 'casts without 0-10 m value: 1'
+    assert point_sample([r for r in events if r.event_id == 'a'], winter)[1] is None
+    assert point_sample([r for r in events if r.event_id == 'e'], winter) == (
+        Observation(None,0,0,'missing','no qualifying CTD cast in box and window'), note)
+
+    # Move the row to May only. The inventory must not independently assume Dec–Apr.
+    may = Window(winter.stage, 1, winter.region, date(2022,5,1), date(2022,5,31))
+    var, stat, region, obs, note = list(measure(may, series))[-1]
+    assert (obs, note) == (Observation(3,1/31,1,'point_sample'), 'casts without 0-10 m value: 1')
+    project(tmp_path, [(stock, 2020, '0.1', may.stage, 1, may.start, may.end, region, var, stat, obs.value,
+                        '°C','CTD','test',obs.fraction,obs.n,obs.status,obs.reason,note) for stock in ('X','Y')], events)
+    report = (tmp_path/'coverage.md').read_text(encoding='utf-8')
+    assert '| 2022-05-01 | 2022-05-31 | goa_winter | 2 | 0 | 3 | 1 |' in report
+    assert 'Distinct in-box, in-window casts without 0-10 m value: 1' in report
 
 
 def test_pink_column_tokens():
