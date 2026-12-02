@@ -3,25 +3,26 @@
 Usage: python3 scripts/pdf_table_scan.py PDF CAPTION_REGEX [ROW_REGEX]
 
 Runs Poppler `pdftotext -layout` and prints JSON: for each physical page whose
-text matches CAPTION_REGEX (case-insensitive), the page number, the matching
-caption line and every row label that matches ROW_REGEX (default: any label).
-A row label is the text before the first numeric token; `numeric_tokens`
-counts the tokens after it. Output carries locators only, so it can go into an
-extraction target list that a blind reader also sees.
+text matches CAPTION_REGEX (case-insensitive), the page number, the matched
+caption text and every row label that matches ROW_REGEX (default: any label).
+A row label is the run of leading words that contain no digit, so a label
+never carries a number; `digit_tokens` counts the words after it that do.
+Output carries locators only, so it can go into an extraction target list
+that a blind reader also sees.
 """
 import json
 import re
 import subprocess
 import sys
 
-NUMERIC = re.compile(r'^[-–(]?[\d.,]+[)%a-z]?$')
+DIGIT = re.compile(r'\d')
 
 
 def label(line):
     words = line.split()
     for i, word in enumerate(words):
-        if NUMERIC.match(word):
-            return ' '.join(words[:i]), len(words) - i
+        if DIGIT.search(word):
+            return ' '.join(words[:i]), sum(bool(DIGIT.search(w)) for w in words[i:])
     return ' '.join(words), 0
 
 
@@ -30,14 +31,15 @@ def scan(pages, caption, row='.'):
     found = []
     for number, text in enumerate(pages, 1):
         lines = text.splitlines()
-        hits = [line.strip() for line in lines if caption.search(line)]
+        # Only the matched span, never the rest of the line, which may hold cells.
+        hits = [m.group(0) for line in lines if (m := caption.search(line))]
         if not hits:
             continue
         rows = []
         for index, line in enumerate(lines):
             name, count = label(line)
             if name and row.search(name):
-                rows.append({'line': index + 1, 'label': name, 'numeric_tokens': count})
+                rows.append({'line': index + 1, 'label': name, 'digit_tokens': count})
         found.append({'page': number, 'caption': hits[0], 'rows': rows})
     return found
 

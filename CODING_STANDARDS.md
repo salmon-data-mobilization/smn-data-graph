@@ -1,6 +1,6 @@
 # Coding standards (applied in review)
 
-Reviewers apply these judgement rules to every diff. Rules a script can check belong in CI instead. For example, `tests/test_spec_lint.py` checks Spec rights fields and hashes.
+Reviewers apply these judgement rules to every diff. Rules a script can check belong in CI instead. For example, `tests/test_spec_lint.py` checks that Spec rights fields agree with each other and that hashes are well formed. It cannot tell whether a licence covers the data, which is the review rule under Rights below.
 
 ## Data boundary
 
