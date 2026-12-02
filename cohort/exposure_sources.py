@@ -49,7 +49,7 @@ def gauge(raw, records, days):
             for var, field in [('discharge', 'DISCHARGE'), ('water_level', 'LEVEL')]:
                 unique(values[var], d, finite(row[field]))
                 label = row[field + '_SYMBOL_EN']
-                if label:
+                if label and values[var][d] is not None:
                     code = codes.get(label, label)
                     check(re.fullmatch('[A-Z]', code), 'inspect unknown HYDAT symbol: ' + label)
                     symbols[var][d] = code

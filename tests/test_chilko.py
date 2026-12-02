@@ -1,17 +1,20 @@
 """Pilot extraction checks; integration portion requires local pinned sources."""
 import csv
-import importlib.util
 import tempfile
 import unittest
 from decimal import Decimal
 from pathlib import Path
 
-SPEC = importlib.util.spec_from_file_location('chilko', Path(__file__).resolve().parents[1] / 'cohort/chilko.py')
-c = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(c)
+from cohort import chilko as c
 
 
 class Chilko(unittest.TestCase):
+    def test_csv_io_under_cohort_encoding_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'example.csv'
+            c.write_csv(path, [{'note': 'température'}])
+            self.assertEqual(list(c.records(path)), [(2, {'note': 'température'})])
+
     def test_sentinel_and_zero(self):
         self.assertEqual(c.cell('-989898', {'-989898'}), '')
         self.assertEqual(c.cell('0', {'NA'}), '0')

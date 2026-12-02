@@ -2,8 +2,10 @@
 
 import argparse
 import csv
+import hashlib
 import json
 import re
+import subprocess
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,7 +14,7 @@ from statistics import fmean
 import duckdb
 
 from cohort import exposure_usgs as usgs
-from cohort.exposure_fetch import SST, STATION, check, fetch, refetch, series_hash, verify
+from cohort.exposure_fetch import SST, STATION, check, fetch, refetch, series_hash, verify_build_pins
 from cohort.exposure_sources import casts, gauge, monthly, pink_cells, temperatures
 from cohort.exposure_windows import needed, paths, windows
 
@@ -88,12 +90,19 @@ def window_statistics(w, data):
                 if not days:
                     yield variable, statistic, w.region, empty, None
                     continue
-                series, provisional = data['proxy'][variable]
-                daily = continuous(series, days, statistic)
-                reason = 'proxy; ' + PARTIAL_REASON if daily.fraction < .8 else None
-                result = Observation(daily.value, daily.fraction, daily.n, 'proxy', reason)
-                n = len(provisional.intersection(days))
-                note = usgs.NOTE + (f'; provisional days: {n}' if n else '') + '; ' + usgs.ASSUMPTION
+                series = data['proxy'][variable]
+                daily = continuous(series.values, days, statistic)
+                if daily.n:
+                    reason = 'proxy; ' + PARTIAL_REASON if daily.fraction < .8 else None
+                    result = Observation(daily.value, daily.fraction, daily.n, 'proxy', reason)
+                else:
+                    result = Observation(None, 0, 0, 'missing', 'proxy source has no valid observations in window')
+                n = len(series.provisional.intersection(days))
+                note = usgs.NOTE + (f'; provisional days: {n}' if n else '')
+                counts = Counter(q for d in days for q in series.qualifiers.get(d, ()))
+                if counts:
+                    note += '; USGS qualifiers: ' + '; '.join(f'{q}={counts[q]}' for q in sorted(counts))
+                note += '; ' + usgs.ASSUMPTION
                 yield variable, statistic, usgs.REGION, result, note
     elif w.region == 'bristol_bay_freshwater':
         for variable in ('flow', 'water_temperature'):
@@ -124,13 +133,17 @@ def hydat_unit_check(raw):
 
 
 def inputs(raw, records, cohorts, output, usgs_raw=None):
-    hydat_unit_check(raw)
     days = needed(cohorts)
+    data, proxies = {}, {}
+    if 'kvichak_freshwater' in days:
+        check(usgs_raw is not None, 'Kvichak requires a pinned --usgs-raw directory')
+        data['proxy'], proxies = usgs.usgs_inputs(usgs_raw, days['kvichak_freshwater'])
+    hydat_unit_check(raw)
     hydat = gauge(raw, records, days['chilko_outlet'])
     pdo, npgo, update, cutoff = monthly((raw/'pdo.dat').read_text(encoding='utf-8'), (raw/'npgo.txt').read_text(encoding='utf-8'))
     with (raw/'ctd.csv').open(newline='', encoding='utf-8-sig') as fp:
         points = casts(csv.DictReader(fp))
-    data = dict(**hydat, pdo=pdo, npgo=npgo, npgo_final_month=cutoff,
+    data.update(**hydat, pdo=pdo, npgo=npgo, npgo_final_month=cutoff,
                 casts=points, sst=temperatures(raw, records, days), pink_abundance=pink_cells(raw/'pink.pdf', output/'pink_cells.csv'))
     def pin(name):
         return 'sha256:' + records[name]['sha256']
@@ -144,10 +157,7 @@ def inputs(raw, records, cohorts, output, usgs_raw=None):
                    sst=('°C', SST, 'OISST v2.1; sha256:'+series_hash(records, 'sst')),
                    pink_abundance=('millions of fish', 'TR17-article Table 1 Total/Pink', pin('pink.pdf')),
                    sea_temperature_ctd=('°C', 'IYS Integrated CTD', 'v4; '+pin('ctd.csv')))
-    if 'kvichak_freshwater' in days:
-        check(usgs_raw is not None, 'Kvichak requires a pinned --usgs-raw directory')
-        data['proxy'], proxies = usgs.usgs_inputs(usgs_raw)
-        sources.update({(usgs.REGION, var): s for var, s in proxies.items()})
+    sources.update({(usgs.REGION, var): s for var, s in proxies.items()})
     return data, sources
 
 
@@ -215,13 +225,32 @@ def project(out, measurements, events):
         (out/'coverage.md').write_text(report(db.execute('FROM coverage').fetchall(), events, cast_windows), encoding='utf-8')
 
 
+def write_manifest(out, input_dirs):
+    def hashes(folder):
+        result = {}
+        for path in folder.iterdir():
+            with path.open('rb') as fp:
+                result[path.name] = hashlib.file_digest(fp, 'sha256').hexdigest()
+        return result
+
+    # Bind the checkout containing this module, not the caller's working directory.
+    commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=Path(__file__).resolve().parent).decode('ascii').strip()
+    manifest = dict(code_commit=commit, inputs={label: hashes(path) for label, path in input_dirs.items()},
+                    outputs=hashes(out))  # The manifest cannot hash itself.
+    (out/'manifest.json').write_text(json.dumps(manifest, sort_keys=True, indent=2) + '\n', encoding='utf-8')
+
+
 def build(raw, out, usgs_raw=None):
     check(not out.exists(), 'build requires a new output directory')
-    records = verify(raw)
+    records = verify_build_pins(raw)
     cohorts = paths(raw.glob('d1-*.csv'))
     out.mkdir()
     data, sources = inputs(raw, records, cohorts, out, usgs_raw)
     project(out, rows(cohorts, data, sources), data['casts'])
+    input_dirs = {'raw': raw}
+    if 'proxy' in data:
+        input_dirs['usgs_raw'] = usgs_raw
+    write_manifest(out, input_dirs)
 
 
 def main():

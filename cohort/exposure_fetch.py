@@ -186,6 +186,18 @@ def series_hash(records, group):
     return sha(stable({k: r['canonical_sha256'] for k, r in records.items() if r['group'] == group}))
 
 
+def verify_build_pins(folder):
+    records = verify(folder, sidecars={'refetch.json'})
+    receipt = folder / 'refetch.json'
+    if receipt.exists():
+        result = json.loads(receipt.read_bytes())
+        for entry in result['files']:
+            check(entry['match'] is True, 'recorded re-fetch mismatch: ' + entry['file'])
+        if 'value_check' in result:
+            check(result['value_check']['match'] is True, 'recorded second-route mismatch')
+    return records
+
+
 def refetch(folder, new):
     first = verify(folder)
     cap = Capture(new)
