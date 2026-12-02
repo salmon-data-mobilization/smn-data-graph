@@ -107,7 +107,7 @@ def daily_box(cells, lat, lon, lo, hi, fill):
 
 
 def temperatures(raw, records, days):
-    with (raw/'sst-info.csv').open(newline='') as fp:
+    with (raw/'sst-info.csv').open(newline='', encoding='utf-8') as fp:
         meta = {(r[1], r[2]): r[4] for r in csv.reader(fp) if r[0] == 'attribute'}
     check(meta['time','units'] == 'seconds since 1970-01-01T00:00:00Z' and meta['sst','units'] == 'degree_C', 'unsupported grid units')
     lo, hi, fill = (array.array('f', [float(meta['sst', k])])[0] for k in ('valid_min', 'valid_max', '_FillValue'))
@@ -150,7 +150,7 @@ def pink_cells(pdf, output):
     para = ' '.join(page('1').splitlines()[45:49])
     check('million' in para and 'fish' in para and '(Table 1)' in para, 'pink unit locator changed')
     tokens = pink_table(page('2'))
-    with output.open('x', newline='') as fp:
+    with output.open('x', newline='', encoding='utf-8') as fp:
         w = csv.writer(fp, lineterminator='\n')
         w.writerow(['cell_id', 'year', 'printed_token', 'unit_as_printed'])
         for year, token in sorted(tokens.items()):

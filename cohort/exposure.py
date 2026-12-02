@@ -93,7 +93,7 @@ def hydat_unit_check(raw):
 def inputs(raw, records, cohorts, output):
     hydat_unit_check(raw)
     discharge, level = gauge(raw, records)
-    pdo, npgo, update, cutoff = monthly((raw/'pdo.dat').read_text(), (raw/'npgo.txt').read_text())
+    pdo, npgo, update, cutoff = monthly((raw/'pdo.dat').read_text(encoding='utf-8'), (raw/'npgo.txt').read_text(encoding='utf-8'))
     with (raw/'ctd.csv').open(newline='', encoding='utf-8-sig') as fp:
         points, cast_counts = casts(csv.DictReader(fp))
     data = dict(discharge=discharge, water_level=level, pdo=pdo, npgo=npgo, npgo_final_month=cutoff,
@@ -158,7 +158,7 @@ def project(out, measurements, cast_counts):
             check(not db.execute(f'SELECT 1 FROM {name} GROUP BY {key} HAVING COUNT(*) > 1 LIMIT 1').fetchone(),
                   'duplicate key or inconsistent statistics coverage')
             db.execute(f'COPY (SELECT * FROM {name} ORDER BY {key}) TO ? (FORMAT PARQUET)', [str(out/f'{name}.parquet')])
-        (out/'coverage.md').write_text(report(db.execute('FROM coverage').fetchall(), cast_counts))
+        (out/'coverage.md').write_text(report(db.execute('FROM coverage').fetchall(), cast_counts), encoding='utf-8')
 
 
 def build(raw, out):
