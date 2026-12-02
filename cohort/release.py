@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 import tempfile
 from collections import defaultdict
 from importlib.metadata import version
@@ -15,8 +16,8 @@ from cohort.calendar import Age
 from cohort.d1_join import FULL_AGES, compare, records
 from cohort.exposure_fetch import canonical, check as require
 from cohort.release_package import USE, verify_package, write_package
-from cohort.release_rules import (COMMON, D1_KEY, DETAIL, FLAGS, KEYS, PROXY, PSC, PSE, STATUS, Evidence, SourceFlags, authority, by_key, holds_for, holds_map,
-                                  parse_holds, refetch_versions, row_id)
+from cohort.release_rules import (COMMON, D1_KEY, DETAIL, KEYS, PROXY, PSC, PSE, STATUS, Evidence, References, SourceFlags,
+                                  authority, by_key, flag_description, flag_tokens, holds_for, holds_map, parse_holds, refetch_versions, row_id)
 from cohort.slice import FIELDS, number
 
 D1 = ('chilko-d1', 'round6-d1/build')
@@ -49,7 +50,9 @@ def read_json(path):
 
 
 def inventory(root, d2):
+    d2_manifest = str(Path(d2).with_name('manifest.json'))
     files = [REG, PINK_JOIN, f'{RULES}/contested_scope.csv', f'{RULES}/holds_by_rights.csv', d2,
+             d2_manifest, f'{RULES}/reference_independence.csv',
              'round6-d1/build/cells.csv', 'chilko-d1/reference_checks.csv', f'{RULES}/assumptions.csv',
              f'{PSE_DIR}/{PSE}', f'{PSE_DIR}/record.json', f'{PSC_FETCH}/refetch.json', f'{PSC_FETCH}/{PSC}', f'{PSC_FETCH}/{DETAIL}']
     if (root / USGS_FETCH).exists():
@@ -66,6 +69,7 @@ def inventory(root, d2):
     for name in (READS, FETCH):
         files.extend(f'{name}/{f}' for f in tree(root / name))
     pins = {k: sha(root / k) for k in files}
+    require(read_json(root / d2_manifest)['outputs'].get(Path(d2).name) == pins[d2], 'D2 output pin mismatch')
     detailed = flags_source(root, pins)
     pins[detailed] = sha(root / detailed)
     for name in D1:
@@ -113,7 +117,7 @@ def pse_rows(root, meta):
             yield dict(population=f"PSE:CU {r['cuid']} {r['cu_name_pse']}", stage='parent spawner',
                        brood_year=int(r['year']), event_year=int(r['year']), event_year_basis='spawning', unit='fish',
                        estimand=estimand, source_column=field, source_record=line, method_detail=r['source_id'],
-                       value=val, source_status='source NA' if val is None else 'provisional', source_version=meta['updatedon'],
+                       value=val, source_status=None, source_version=meta['updatedon'],
                        source=PSE, age=None, age_basis=None, age_european=None, detailed_recruit_record=None, uncertainty='not supplied')
 
 
@@ -121,13 +125,13 @@ def evidence_inputs(root, pins):
     original = read_json(root / D1[0] / 'manifest.json')['inputs']
     original = {Path(k).name: v for k, v in original.items()}
     fetch = by_key(read_json(root / PSC_FETCH / 'refetch.json')['files'], 'file')
-    psc_matches = True
+    psc_matches = {}
     for file in (PSC, DETAIL):
         r = fetch[file]
         digest = pins[f'{PSC_FETCH}/{file}']
         require(r['sha256'] == digest and r['pinned_sha256'] == original[file] and
                 r['match'] is (digest == original[file]), f'inconsistent PSC receipt: {file}')
-        psc_matches &= r['match']
+        psc_matches[file] = r['match']
     pse = read_json(root / PSE_DIR / 'record.json')
     require(pse['file'] == PSE and pins[f'{PSE_DIR}/{PSE}'] == original[PSE] == pse['sha256'], 'PSE pin mismatch')
     proxy = read_json(root / USGS_FETCH) if USGS_FETCH in pins else None
@@ -142,9 +146,10 @@ def evidence_inputs(root, pins):
                     canonical((root / raw).read_bytes(), ['timeStamp']) == r['sha256_canonical'] == record['canonical_sha256'],
                     'USGS original pin mismatch')
             r['retrieved'] = record['retrieved']
+    references = References(records(root / D1[0] / 'reference_checks.csv'), records(root / RULES / 'reference_independence.csv'))
     return Evidence(records(root / D1[1] / 'cells.csv'), records(root / READS / 'cells.csv'),
-                    records(root / PINK_JOIN), records(root / D1[0] / 'reference_checks.csv'), refetch_versions(root / FETCH),
-                    psc_matches, pse, proxy)
+                    records(root / PINK_JOIN), references, refetch_versions(root / FETCH),
+                    psc_matches, records(root / PSC_FETCH / PSC), pse, proxy)
 
 
 def apply_scopes(db, table, scopes, matches, field):
@@ -207,8 +212,10 @@ def counts(db, registered, rights, assumptions):
             r = dict(zip(names, values, strict=True))
             require(all(isinstance(r[c], str) and r[c].strip() for c in extra), 'null/empty common column')
             if table == 'observations':
-                flags = r['source_flags'].split(';')
-                require(flags == ['none'] or (flags == sorted(set(flags)) and set(flags) <= FLAGS.keys()), 'invalid source flags')
+                flags = flag_tokens(r['source_flags'])
+                require(flags == ['none'] or (flags == sorted(set(flags)) and 'none' not in flags), 'invalid source flags')
+                for flag in flags:
+                    flag_description(flag)
             require(r['evidence_status'] in STATUS and r['rights'] in rights, 'unknown status or rights')
             require(';'.join(sorted(parse_holds(r['holds']))) == r['holds'], 'noncanonical holds')
             a = r['assumptions'].split(';')
@@ -275,10 +282,11 @@ def single_build(root, d2, out):
         write_package(out / 'sdp', tables, rights, statements)
         cu_years = {(r['population'].split()[1], r['brood_year']) for r in pse}
         scoped = {r['question_id'] for r in scopes}
-        manifest = dict(use=USE, inputs=pins, keys=dict(observations=D1_KEY, pse=KEYS['observations'], exposures=KEYS['exposures']),
+        commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=Path(__file__).resolve().parent, text=True).strip()
+        manifest = dict(use=USE, code_commit=commit, inputs=pins, keys=dict(observations=D1_KEY, pse=KEYS['observations'], exposures=KEYS['exposures']),
                         questions=questions, scoped_questions=sorted(scoped), outside_scope=sorted(set(questions) - scoped),
                         absent_pse_cu_years=[(cu, y) for cu in ('720', '721') for y in range(2015, 2020) if (cu, y) not in cu_years],
-                        psc_refetch='match' if evidence.psc_matches else 'changed', usgs_refetch=USGS_FETCH if evidence.proxy else 'absent',
+                        psc_refetch='match' if all(evidence.psc_matches.values()) else 'changed', usgs_refetch=evidence.proxy_result(),
                         assumptions=statements, rights=rights, join=join_report(tables), counts=counts(io, questions, rights, statements),
                         tools={pkg: version(pkg) for pkg in ('metasalmonpy', 'duckdb')}, outputs=tree(out))
     require(inventory(root, d2) == pins, 'input changed during build')

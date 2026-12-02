@@ -3,7 +3,7 @@
 import hashlib
 import re
 from collections import defaultdict
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from cohort.exposure_fetch import SST, STATION, check, series_hash, verify
@@ -46,9 +46,26 @@ KEYS = {'observations': ('population', 'brood_year', 'stage', 'estimand', 'age',
 
 
 D1_KEY = ('source', 'source_version', 'source_record', 'source_column')
-FLAGS = {'big_bar_flag=Affected': 'Publisher marks the return affected by the Big Bar landslide; concepts/big-bar-landslide.',
-         'exclude_SR_modelling_spawners=Exclude': 'Publisher excludes spawners from stock-recruit modelling; concepts/stock-recruit-exclusion-flags.',
-         'exclude_SR_modelling_recruits=Exclude': 'Publisher excludes recruits from stock-recruit modelling; concepts/stock-recruit-exclusion-flags.'}
+BAR = 'big_bar_flag=Affected'
+EXCLUSIONS = ('exclude_SR_modelling_spawners', 'exclude_SR_modelling_recruits')
+
+
+def flag_description(code):
+    if code == 'none':
+        return 'No listed publisher flag applies.'
+    if code == BAR:
+        meaning = ('Publisher marks the return affected by the Big Bar landslide; for a parent spawner, '
+                   'at least one return of this brood was affected. See concepts/big-bar-landslide.')
+    else:
+        field, _, value = code.partition('=')
+        check(field in EXCLUSIONS and value.startswith('Exclud'), f'invalid source flag: {code}')
+        meaning = f'Publisher excludes {field.split("_")[-1]} from stock-recruit modelling: {value}. See concepts/stock-recruit-exclusion-flags.'
+    return 'PSC stock-recruit data documentation: ' + meaning
+
+
+def flag_tokens(flags):
+    # Reasons are publisher text and may themselves contain punctuation, including semicolons.
+    return re.split(r';(?=(?:big_bar_flag|exclude_SR_modelling_spawners|exclude_SR_modelling_recruits)=)', flags)
 
 
 class SourceFlags:
@@ -56,7 +73,13 @@ class SourceFlags:
         self.rows, self.parents = {}, defaultdict(set)
         for line, row in enumerate(detailed, 2):
             brood = (f"PSC:{row['production_stock_code']} {row['production_stock_name']}", int(row['broodyr']))
-            flags = {code for code in FLAGS if row[code.split('=')[0]] == code.split('=')[1]}
+            flags = {BAR} if row['big_bar_flag'] == 'Affected' else set()
+            for field in EXCLUSIONS:
+                value = row[field]
+                if value.startswith('Exclud'):
+                    flags.add(f'{field}={value}')
+                else:
+                    check(value in {'Include', 'NA'}, f'unexpected {field}: {value}')
             self.rows[line] = (brood, row['age'], flags)
             self.parents[brood].update(flags)
 
@@ -119,10 +142,14 @@ def holds_for(right, mappings, held):
 class References:
     """A summary cell can match exactly. Members of an aggregate can inherit a dispute only."""
 
-    def __init__(self, rows):
+    def __init__(self, rows, rulings):
         self.matches = defaultdict(list)
         self.disputes = defaultdict(set)
+        independence = by_key(rulings, 'slot')
         for slot, r in by_key(rows, 'slot').items():
+            check(slot in independence, f'missing reference independence ruling: {slot}')
+            ruling = independence[slot]['independent']
+            check(ruling in {'true', 'false'}, f'invalid reference independence ruling: {slot}')
             source, record, column = r['source_cells'].split(':')
             value, reference, tolerance = (Decimal(r[k]) for k in ('psc', 'printed', 'relative_tolerance'))
             delta = value - reference
@@ -132,7 +159,7 @@ class References:
             if source == PSC and record.isdecimal():
                 cell = (source, int(record), column)
                 if agrees:
-                    self.matches[cell].append((value, slot))
+                    self.matches[cell].append((value, slot, ruling == 'true'))
                 else:
                     self.disputes[cell].add('check:' + slot)
             elif source == DETAIL and column == 'num_recruits' and re.fullmatch(r'records \d+(,\d+)*', record):
@@ -147,8 +174,11 @@ class References:
         disputes = self.disputes[cell].copy()
         if row['source'] == PSC and row['stage'] == 'recruit' and row['detailed_recruit_record']:
             disputes.update(self.disputes[DETAIL, row['detailed_recruit_record'], 'num_recruits'])
-        matched = sorted(slot for value, slot in self.matches[cell] if value == row['value'])
-        return matched, disputes
+        independent, dependent = [], []
+        for value, slot, ruled_independent in self.matches[cell]:
+            if value == row['value']:
+                (independent if ruled_independent else dependent).append(slot)
+        return sorted(independent), sorted(dependent), disputes
 
 
 def bristol_agrees(row, first, second):
@@ -182,14 +212,36 @@ def refetch_versions(folder):
     return result
 
 
+def proxy_file_matches(record):
+    return record['match'] is True and record['sha256_canonical'] == record['refetch_sha256_canonical']
+
+
 class Evidence:
-    def __init__(self, cells, reads, pink, references, versions, psc_matches, pse_metadata, proxy=None):
+    def __init__(self, cells, reads, pink, references, versions, psc_matches, psc_records, pse_metadata, proxy=None):
         self.cells, self.reads, self.pink = (by_key(r, 'cell_id') for r in (cells, reads, pink))
-        self.references = References(references)
+        self.references = references
         self.versions = versions
         self.psc_matches = psc_matches
+        self.psc_records = dict(enumerate(psc_records, 2))
         self.pse_metadata = pse_metadata
         self.proxy = proxy
+
+    def psc_cell_matches(self, row):
+        token = self.psc_records.get(row['source_record'], {}).get(row['source_column'])
+        if not self.psc_matches[PSC] or token is None:
+            return False
+        try:
+            return Decimal(token) == row['value']
+        except InvalidOperation:
+            return False  # Source NA or not a numeric cell.
+
+    def proxy_result(self):
+        if self.proxy is None:
+            return 'absent'
+        if (self.proxy.get('value_check', {}).get('match') is True and self.proxy['files']
+                and all(proxy_file_matches(r) for r in self.proxy['files'])):
+            return 'match'
+        return 'mismatch'
 
     def observation(self, row):
         source = row['source']
@@ -198,8 +250,9 @@ class Evidence:
         citation = f"{source}, {row['source_version']}, {cell}"
         if source == PSE:
             m = self.pse_metadata
-            citation = f"Pacific Salmon Foundation, {m['name']}, DOI {m['doi']}, {m['updatedon']}, {source}, {cell}"
-        matches, disputes = self.references.assess(row)
+            citation = (f"Pacific Salmon Foundation, {m['name']}, DOI {m['doi']}, {m['updatedon']}, "
+                        f"downloaded {m['downloaded']}, {source}, {cell}")
+        matches, dependent, disputes = self.references.assess(row)
         status, basis = 'single_read', f'observations.csv: {source}, {cell}'
         if row['value'] is None:
             status = 'no_value'
@@ -207,8 +260,10 @@ class Evidence:
             status, basis = 'two_read_agree', f'round6 build/cells.csv + read-fable/cells.csv: {key}'
         elif matches:
             status, basis = 'reference_consistent', 'reference_checks.csv slot=' + ';'.join(matches)
-        elif source == PSC and self.psc_matches:
+        elif source == PSC and self.psc_cell_matches(row):
             status, basis = 'reproduced', f'psc-refetch/refetch.json {source}, {cell}'
+        for slot in dependent:
+            basis += f'; consistent with dependent reference {slot}'
         return status, basis, citation, disputes
 
     def exposure(self, row):
@@ -218,15 +273,18 @@ class Evidence:
         status, basis = 'single_read', 'd2.parquet row_id=' + row_id(row, 'exposures')
         if source in API:
             group = API[source]
-            digest, date = self.versions[group]
-            loc += f', re-fetched {date}'
-            if version and version.endswith('sha256:' + digest):
-                status, basis = 'reproduced', f'refetch/manifest.json {group} sha256:{digest}'
+            if group in self.versions:
+                digest, date = self.versions[group]
+                loc += f', re-fetched {date}'
+                if version and version.endswith('sha256:' + digest):
+                    status, basis = 'reproduced', f'refetch/manifest.json {group} sha256:{digest}'
         elif source == PINK:
             year = row['window_end'].year
             cell_id = f'TR17-article:2:{year}:Total/Pink'
             r = self.pink.get(cell_id)
             loc = f'PDF p.2, Table 1, row {year}, Total/Pink'
+            if row['value'] is None and not r:
+                loc = f'PDF p.2, Table 1 prints no row for {year}'
             if r and r['agree'] == 'True' and r['builder_token'] == r['reader_token'] and float(r['reader_token']) == row['value']:
                 status, basis = 'two_read_agree', f'pink_join.csv cell_id={cell_id}'
         elif source == IYS:
@@ -240,10 +298,9 @@ class Evidence:
             param = {'flow': '00060', 'water_temperature': '00010'}[row['variable']]
             statistic = '00003'  # Both window statistics summarize reported daily means.
             loc += f', site 15300300, parameter {param}, statistic {statistic}'
-            if self.proxy:
+            if self.proxy and self.proxy.get('value_check', {}).get('match') is True:
                 files = [r for r in self.proxy['files'] if (param, statistic) == (r['parameter'], r['statistic'])]
-                if files and version == max(r['retrieved'] for r in files) and all(
-                        r['match'] is True and r['sha256_canonical'] == r['refetch_sha256_canonical'] for r in files):
+                if files and version == max(r['retrieved'] for r in files) and all(proxy_file_matches(r) for r in files):
                     status, basis = 'reproduced', f'raw-usgs/refetch.json 15300300 {param}/{statistic}'
         if row['value'] is None:
             status, basis = 'no_value', f"d2.parquet row_id={row_id(row, 'exposures')}: {row['status']}"

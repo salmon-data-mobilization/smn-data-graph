@@ -6,7 +6,7 @@ import pandas as pd
 from metasalmonpy import read_salmon_datapackage, write_salmon_datapackage
 
 from cohort.exposure_fetch import check
-from cohort.release_rules import COMMON, FLAGS, HOLDS, STATUS
+from cohort.release_rules import COMMON, HOLDS, STATUS, flag_description, flag_tokens
 
 USE = ('Local descriptive table: what a brood (population × brood year) and each age-specific cohort (brood × age) '
        'was observed to be and what it met. '
@@ -88,9 +88,11 @@ def write_package(folder, tables, rights, assumptions):
             assumption_codes[ids] = ' '.join(assumption_codes[token] for token in ids.split(';'))
         vocabularies = [('evidence_status', STATUS), ('holds', hold_codes), ('rights', rights), ('assumptions', assumption_codes)]
         if 'source_flags' in names:
-            flag_codes = {'none': 'No listed publisher flag applies.', **{k: 'PSC stock-recruit data documentation: ' + v for k, v in FLAGS.items()}}
+            flag_codes = {'none': flag_description('none')}
             for flags in frame['source_flags'].unique():
-                flag_codes[flags] = ' '.join(flag_codes[token] for token in flags.split(';'))
+                tokens = flag_tokens(flags)
+                flag_codes.update((token, flag_description(token)) for token in tokens)
+                flag_codes[flags] = ' '.join(flag_codes[token] for token in tokens)
             vocabularies.append(('source_flags', flag_codes))
         for col, mapping in vocabularies:
             codes.extend(dict(**meta, column_name=col, code_value=k, code_label=k, code_description=v)
