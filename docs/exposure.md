@@ -1,6 +1,6 @@
 # D2 cohort exposures
 
-D2 describes conditions during conventional stage windows, not where fish were observed or what caused a return. Join to D1 on its printed population key, brood year and full European age. Districts and rivers are separate keys; age composition does not weight the rows. `cohort.calendar.Age` supplies the smolt year, ocean winters and return year.
+D2 describes conditions during conventional stage windows, not where fish were observed or what caused a return. Join to D1 on its printed population key, brood year and full European age. D1 rows that print a Gilbert–Rich age (`age_basis` = `Gilbert-Rich`) join after conversion with `cohort.calendar.Age.parse(age).european`; rows with only a freshwater age are not full age paths. Districts and rivers are separate keys; age composition does not weight the rows. `cohort.calendar.Age` supplies the smolt year, ocean winters and return year.
 
 Run from the repository root with Python 3.13+, DuckDB and Poppler's `pdftotext` on PATH. Use a local intake directory containing the Chilko and Bristol Bay D1 exports and the IYS v4 integrated CTD CSV. Fetch checks the D1 export hashes. Source evidence and all generated tables stay outside git.
 
