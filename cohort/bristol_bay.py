@@ -168,6 +168,8 @@ def set_b1(meta, lines):
     header = one((x for x in lines if re.search(r'\bYear\s+Kvichak\b', x)), 'river header')
     title = ' '.join(' '.join(lines[:lines.index(header)]).lower().split())
     unit = THOUSANDS if THOUSANDS in title else 'fish'
+    if unit == 'fish' and re.search(r'thousand|million', title):
+        raise ValueError(f'unrecognized escapement scale in title: {title!r}')
     labels = list(re.finditer(r'\S+', header))[1:]
     if not any('Rivera' in x.replace(' ', '') for x in lines[:4]):
         raise ValueError('expected river header with count-method footnote')

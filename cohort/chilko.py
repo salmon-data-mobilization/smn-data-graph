@@ -129,15 +129,20 @@ def build(out=OUT):
                 'age 4 only; Panel in-season' if age4 else 'all ages and brood years; return-year aggregate',
                 f'{DETAIL.name}:records '+','.join(str(i) for i,_ in rows)+':num_recruits')
 
+    # Flags follow the checks actually run; none are set when the fixtures are absent.
+    def outside(kind):
+        return {int(c['slot'].rsplit(':ry', 1)[1]) for c in crosschecks
+                if c['slot'].startswith(kind + ':') and c['comparison'] != 'within tolerance'}
+    disputed, age4_disputed = outside('total_run'), outside('age4_return')
     for y in YEARS:
         recruits = [r for r in obs if r['brood_year']==y and r['stage']=='recruit']
-        affected = sorted({str(r['event_year']) for r in recruits if r['value'] and Decimal(r['value'])>0 and r['event_year'] in (2020,2023)})
+        affected = sorted({str(r['event_year']) for r in recruits if r['value'] and Decimal(r['value'])>0 and r['event_year'] in disputed})
         coverage.append(dict(brood_year=y, total_spawners=value(y,'total_broodyr_spawners'), EFS=value(y,'total_broodyr_EFS'),
                              eggs='no field', fry='source NA' if not value(y,'total_broodyr_fry_estimate') else 'reported',
                              smolt_age1=value(y,'total_broodyr_age1_smolt') or 'source NA', smolt_age2=value(y,'total_broodyr_age2_smolt') or 'source NA',
                              recruit_cells_present=f'{sum(r["value"]!="" for r in recruits)}/{len(recruits)}',
                              missing_recruit_age_codes=';'.join(r['age'] for r in recruits if not r['value']),
-                             contributes_to_disputed_return_year=';'.join(affected), age4_discrepancy='2020' if y==2016 else ''))
+                             contributes_to_disputed_return_year=';'.join(affected), age4_discrepancy=';'.join(str(ry) for ry in sorted(age4_disputed) if ry - 4 == y)))
 
     by_cu = {(r['cuid'], int(r['year'])):(i,r) for i,r in records(PS) if r['region']=='Fraser' and r['species_name']=='Sockeye' and r['cuid'] in ('720','721')}
     for y in YEARS:
