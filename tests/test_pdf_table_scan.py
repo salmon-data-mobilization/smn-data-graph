@@ -54,3 +54,8 @@ def test_cell_values_beside_a_caption_do_not_change_the_output():
 
 def test_contents_line_matches_only_a_broad_caption():
     assert [f['page'] for f in scan_module.scan(PAGES, r'Table 3\.')] == [1, 2]
+
+
+def test_placeholder_symbols_end_a_label():
+    rows = scan_module.scan(['Table 9.–Counts\nNorth    —    12\nSouth  (–)  4\n'], r'Counts', 'north|south')[0]['rows']
+    assert [r['label'] for r in rows] == ['North', 'South']

@@ -6,11 +6,13 @@ Runs Poppler `pdftotext -layout` and prints JSON: for each physical page whose
 text matches CAPTION_REGEX (case-insensitive), the page number, the line
 numbers of the caption matches, and every row label that matches ROW_REGEX
 (default: any label). Caption text is never printed: a regex can reach the
-cells beside it. A row label is the run of leading words with no numeric
-character (digits in any script, superscripts, fractions); `digit_tokens`
-counts the words after it that have one. Numbers spelled out in words are not
-detected. Output carries locators only, so it can go into an extraction target
-list that a blind reader also sees.
+cells beside it. A row label is the run of leading words that each contain a
+letter and no numeric character (digits in any script, superscripts,
+fractions), so a dash or other placeholder ends it; `digit_tokens` counts the
+numeric words after it. Numbers spelled out in words are not detected. Write
+CAPTION_REGEX from title words only: a regex that matches cell text would
+reveal which lines hold that value. Output carries locators only, so it can go
+into an extraction target list that a blind reader also sees.
 """
 import json
 import re
@@ -26,7 +28,8 @@ def numeric(text):
 def label(line):
     words = line.split()
     for i, word in enumerate(words):
-        if numeric(word):
+        # A word with no letter (a dash, a bracketed blank) is a cell, not a label.
+        if numeric(word) or not any(c.isalpha() for c in word):
             return ' '.join(words[:i]), sum(numeric(w) for w in words[i:])
     return ' '.join(words), 0
 
