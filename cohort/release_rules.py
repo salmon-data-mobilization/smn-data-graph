@@ -48,6 +48,8 @@ KEYS = {'observations': ('population', 'brood_year', 'stage', 'estimand', 'age',
 D1_KEY = ('source', 'source_version', 'source_record', 'source_column')
 BAR = 'big_bar_flag=Affected'
 EXCLUSIONS = ('exclude_SR_modelling_spawners', 'exclude_SR_modelling_recruits')
+# PSC prints Include, NA, or Include/Exclude/Excluded followed by ': ' and a reason; any other form fails closed.
+FLAG_FORM = re.compile(r'Include|NA|(?:Include|Exclude|Excluded): \S(?:.*\S)?')
 
 
 def flag_description(code):
@@ -76,10 +78,9 @@ class SourceFlags:
             flags = {BAR} if row['big_bar_flag'] == 'Affected' else set()
             for field in EXCLUSIONS:
                 value = row[field]
+                check(FLAG_FORM.fullmatch(value), f'unexpected {field}: {value}')
                 if value.startswith('Exclud'):
                     flags.add(f'{field}={value}')
-                else:
-                    check(value in {'Include', 'NA'} or value.startswith('Include: '), f'unexpected {field}: {value}')
             self.rows[line] = (brood, row['age'], flags)
             self.parents[brood].update(flags)
 

@@ -340,8 +340,11 @@ def test_parent_flags_use_all_and_only_same_brood_records():
         assert rc.SourceFlags([dict(row, **{field: excluded})]).for_row(parent) == field + '=' + excluded
         included = 'Include: in-season data. Good sample sizes'
         assert rc.SourceFlags([dict(row, **{field: included})]).for_row(parent) == 'none'
-        with pytest.raises(ValueError, match=f'unexpected {field}'):
-            rc.SourceFlags([dict(row, **{field: 'Included'})])
+        for malformed in ('Included', 'include', ' Include', 'Include:', 'Include: ', 'Include: reason ', 'Exclud', 'Excluded:'):
+            with pytest.raises(ValueError, match=f'unexpected {field}'):
+                rc.SourceFlags([dict(row, **{field: malformed})])
+        exclude = 'Exclude: survey incomplete'
+        assert rc.SourceFlags([dict(row, **{field: exclude})]).for_row(parent) == field + '=' + exclude
 
 
 def test_unparsable_assumption_predicate_fails_build(intake, tmp_path):
