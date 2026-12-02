@@ -4,7 +4,9 @@ This repository packages Pacific salmon datasets and records the evidence for co
 
 The optional corpus-building workflow uses the Claude Agent SDK and requires a Console API key.
 
-For the local [cohort evidence slice](docs/entrypoints.md), DuckDB reads the primary Parquet tables; RDF is generated from them for discovery. The synthetic example needs neither an SDK nor a key. [ADR-0002](docs/adr/0002-cohort-evidence-and-graph-home.md) records the ownership and evidence decisions.
+[docs/entrypoints.md](docs/entrypoints.md) lists every feature with its command and its document.
+
+For the local [cohort evidence slice](docs/cohort.md), DuckDB reads the primary Parquet tables; RDF is generated from them for discovery. The synthetic example needs neither an SDK nor a key. [ADR-0002](docs/adr/0002-cohort-evidence-and-graph-home.md) records the ownership and evidence decisions.
 
 ## Read-only connected discovery
 
@@ -13,7 +15,7 @@ It discovers connections in an already admitted graph and needs PyOxigraph only;
 no Claude account, API key or private SDK is required. The corpus-building setup
 below is a separate workflow.
 
-For dataset intake, use the [declared-provenance contract and adapter entrypoints](docs/entrypoints.md).
+For dataset intake, use the [declared-provenance contract](docs/intake-provenance.md).
 
 ## Setup
 
