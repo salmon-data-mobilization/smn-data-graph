@@ -94,9 +94,8 @@ def runs(days, max_length=None):
         yield start, last
 
 
-def fetch_gauge(cap, days):
-    cap.get('hydat-collection.json', HYDAT + '?f=json', 'hydat_metadata', True)
-    cap.get('hydat-station.json', HYDAT.replace('daily-mean', 'stations') + '/items/' + STATION + '?f=json', 'hydat_metadata', True)
+def gauge_pages(days, read):
+    """Run the same range/next-link plan against a capture or its offline manifest."""
     for start, end in runs(days):
         query = dict(f='json', STATION_NUMBER=STATION, datetime=f'{start}/{end}', sortby='DATE', limit='1000')
         url = HYDAT + '/items?' + urlencode(query)
@@ -108,8 +107,9 @@ def fetch_gauge(cap, days):
             check(url not in visited and 'https://' + parts.netloc + parts.path == HYDAT + '/items' and
                   parts.scheme == 'https' and all(params.get(k) == [v] for k, v in query.items()), 'invalid HYDAT pagination')
             visited.add(url)
-            obj = json.loads(cap.get(f'hydat-{start}-{page:04}.json', url, 'hydat', True))
+            obj = json.loads(read(f'hydat-{start}-{page:04}.json', url))
             count += len(obj['features'])
+            yield obj
             links = [l['href'] for l in obj['links'] if l['rel'] == 'next']
             check(len(links) <= 1, 'ambiguous next page')
             url = next(iter(links), None)
@@ -117,6 +117,13 @@ def fetch_gauge(cap, days):
                 url += '&f=json'
             page += 1
         check(count == obj['numberMatched'], 'incomplete HYDAT page set')
+
+
+def fetch_gauge(cap, days):
+    cap.get('hydat-collection.json', HYDAT + '?f=json', 'hydat_metadata', True)
+    cap.get('hydat-station.json', HYDAT.replace('daily-mean', 'stations') + '/items/' + STATION + '?f=json', 'hydat_metadata', True)
+    for _ in gauge_pages(days, lambda name, url: cap.get(name, url, 'hydat', True)):
+        pass
 
 
 def axis(data):
@@ -163,19 +170,32 @@ def fetch(folder, intake):
     cap.finish()
 
 
-def verify(folder):
+def verify(folder, *, sidecars=frozenset()):
     records = json.loads((folder / 'manifest.json').read_bytes())
     for name, r in records.items():
         check(Path(name).name == name, 'invalid response filename')
         raw = (folder / name).read_bytes()
         check(len(raw) == r['bytes'] and sha(raw) == r['sha256'] and
               canonical(raw, r['dropped_root_fields']) == r['canonical_sha256'], 'response pin mismatch: ' + name)
-    check({p.name for p in folder.iterdir()} == set(records) | {'manifest.json'}, 'unmanifested files')
+    extra = {p.name for p in folder.iterdir()} - set(records) - {'manifest.json'}
+    check(extra <= sidecars, 'unmanifested files')
     return records
 
 
 def series_hash(records, group):
     return sha(stable({k: r['canonical_sha256'] for k, r in records.items() if r['group'] == group}))
+
+
+def verify_build_pins(folder):
+    records = verify(folder, sidecars={'refetch.json'})
+    receipt = folder / 'refetch.json'
+    if receipt.exists():
+        result = json.loads(receipt.read_bytes())
+        for entry in result['files']:
+            check(entry['match'] is True, 'recorded re-fetch mismatch: ' + entry['file'])
+        if 'value_check' in result:
+            check(result['value_check']['match'] is True, 'recorded second-route mismatch')
+    return records
 
 
 def refetch(folder, new):

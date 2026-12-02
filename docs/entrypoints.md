@@ -9,7 +9,7 @@ One line per feature: the command to run and the document to read. Add a feature
 | Chilko D1 export (local inputs) | `python3 -I cohort/chilko.py` | [cohort/README.md](../cohort/README.md) |
 | Bristol Bay D1 export (local inputs) | `python -m cohort.bristol_bay RAW_REPORT_FOLDERS NEW_EXPORT` | [cohort.md](cohort.md#bristol-bay-d1) |
 | Sockeye age calendar | `from cohort.calendar import Age` | [calendar.py](../cohort/calendar.py) |
-| D2 stage-window exposures | `python -m cohort.exposure build RAW_DIR NEW_OUTPUT` | [exposure.md](exposure.md) |
+| D2 stage-window exposures (including the Kvichak tributary proxy) | `python -m cohort.exposure build RAW_DIR NEW_OUTPUT --usgs-raw USGS_RAW_DIR` | [exposure.md](exposure.md) (fetch, offline build, independent re-fetch) |
 | Source intake replay (36 datasets) | `python specs/source-intake/replay.py --batch N --intake-dir DIR --store DB --build-date YYYY-MM-DD` (executor commit `b11d3bc`) | [source-intake/README.md](../specs/source-intake/README.md) |
 | Intake provenance contract | — | [intake-provenance.md](intake-provenance.md) |
 | Declared DataCite relations | `salmongraph.datacite.read_record`, `add_record` | [python/README.md](../python/README.md#declared-datacite-relations-local-source-intake) |
