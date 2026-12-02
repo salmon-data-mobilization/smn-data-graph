@@ -44,7 +44,8 @@ class Window:
 def windows(stock, brood, age):
     age = Age.parse(age)
     fraser = SYSTEM[stock] == 'Fraser'
-    fresh = 'chilko_outlet' if fraser else 'bristol_bay_freshwater'
+    fresh = ('chilko_outlet' if fraser else 'kvichak_freshwater' if stock == 'ADF&G:Kvichak River'
+             else 'bristol_bay_freshwater')
     shelf = 'bc_seak_shelf' if fraser else 'ebs_shelf'
     smolt, adult = age.smolt_year(brood), age.return_year(brood)
 
