@@ -79,7 +79,7 @@ class SourceFlags:
                 if value.startswith('Exclud'):
                     flags.add(f'{field}={value}')
                 else:
-                    check(value in {'Include', 'NA'}, f'unexpected {field}: {value}')
+                    check(value in {'Include', 'NA'} or value.startswith('Include: '), f'unexpected {field}: {value}')
             self.rows[line] = (brood, row['age'], flags)
             self.parents[brood].update(flags)
 
