@@ -193,6 +193,17 @@ def test_invalid_scope(intake, tmp_path, change, message):
     assert not (tmp_path / 'bad').exists()
 
 
+def test_partial_value_and_coverage_survive_release(intake, tmp_path):
+    source = intake / rc.D2
+    with duckdb.connect() as db:
+        db.read_parquet(str(source)).create('x')
+        db.execute("UPDATE x SET status='partial', value=0.25, coverage_fraction=0.125, n_obs=1 WHERE variable='pdo'")
+        db.table('x').write_parquet(str(source))
+    rc.build(intake, tmp_path / 'out')
+    partial, = [r for r in d1_join.records(tmp_path / 'out/exposures.parquet') if r['status'] == 'partial']
+    assert (partial['value'], partial['coverage_fraction'], partial['n_obs'], partial['evidence_status']) == (0.25, 0.125, 1, 'reproduced')
+
+
 def test_authorities_and_holds():
     for src, key in [('FMR-test.pdf', 'AK'), (PROXY, 'USGS'), (PINK, 'NPAFC'), (PDO, 'NOAA'), (PSE, 'PSE'), (PSC, 'PSC'),
                      ('HYDAT 08MA002 hydrometric-daily-mean', 'ECCC'), ('ncdcOisst21Agg_LonPM180', 'NOAA'),
