@@ -37,7 +37,7 @@ The supported slice requires a local canonical CSV package without symlinks, at 
 
 ## Chilko D1
 
-`python3 -I cohort/chilko.py` rebuilds the local Chilko export from pinned PSC and PSE files under the ignored `data/intake/`; see [the Chilko notes](../cohort/README.md). Without those files its integration test skips.
+`python3 -I cohort/chilko.py --intake INTAKE --output NEW_OUTPUT` builds all Chilko brood years from pinned PSC and PSE files. Add `--years 2015-2019` for the pilot. Choose a new or empty output directory; see [the Chilko notes](../cohort/README.md).
 
 ## Bristol Bay D1
 

@@ -52,7 +52,8 @@ def d2_manifest(parquet, raw_pin):
 
 
 @pytest.fixture
-def intake(tmp_path):
+def intake(tmp_path, monkeypatch):
+    monkeypatch.setattr(rc.exposure_usgs, 'ASSUMPTION', 'Invented proxy caveat.')
     root = tmp_path / 'intake'
     rules, ak, psc = root / rc.RULES, root / rc.D1[1], root / rc.D1[0]
     registry = dict(questions=[{'id': 'q:row'}, {'id': 'q:zero'}, {'id': 'q:other'}],
@@ -119,6 +120,74 @@ def intake(tmp_path):
     held = row_id(dict(source=PSC, source_version='synthetic edition', source_record=3, source_column='testcol'), 'observations')
     write_csv(rules / 'held_values.csv', [{'row_id': held}])
     return root
+
+
+def test_assumption_drift_fails_closed(intake, tmp_path, monkeypatch):
+    monkeypatch.setattr(rc.exposure_usgs, 'ASSUMPTION', 'Different invented statement.')
+    with pytest.raises(ValueError, match='A1 differs'):
+        rc.build(intake, tmp_path / 'release')
+    assert not (tmp_path / 'release').exists()
+
+
+def test_rc2_cli_requires_pse_refetch(intake, tmp_path, monkeypatch):
+    monkeypatch.setattr('sys.argv', ['release', 'build', str(intake), str(tmp_path / 'out'), '--rc2'])
+    with pytest.raises(ValueError, match='requires a PSE re-fetch'):
+        rc.main()
+    assert not (tmp_path / 'out').exists()
+
+
+def test_csv_side_a1_must_match(intake, tmp_path):
+    p = intake / rc.RULES / 'assumptions.csv'
+    rows = list(d1_join.records(p))
+    next(r for r in rows if r['id'] == 'A1-kvichak-iliamna-proxy')['statement'] = 'Another invented statement.'
+    write_csv(p, rows)
+    with pytest.raises(ValueError, match='A1 differs'):
+        rc.build(intake, tmp_path / 'out')
+    assert not (tmp_path / 'out').exists()
+
+
+@pytest.mark.parametrize('change,match,expected', [({}, True, 'reproduced'),
+    ({'source_id': 'revised'}, False, 'reproduced'), ({'observed_count': '38'}, False, 'single_read'),
+    ({'year': '2014'}, False, 'single_read'), ({'observed_count': '38'}, True, 'inconsistent')])
+def test_alternate_inputs_and_keyed_refetch(intake, tmp_path, change, match, expected):
+    import shutil
+
+    for old, new in [(rc.D1[0], 'wide'), (rc.D1[1], 'ak'), (rc.RULES, 'rules'), (rc.PSC_FETCH, 'psc')]:
+        shutil.copytree(intake / old, intake / new)
+    cfg = rc.Inputs(('wide', 'ak'), 'rules', 'psc', 'fresh')
+    meta = rc.read_json(intake / rc.PSE_DIR / 'record.json')
+    meta['datasetid'] = 1
+    write_json(intake / rc.PSE_DIR / 'record.json', meta)
+    p = intake / 'fresh' / PSE
+    original, = d1_join.records(intake / rc.PSE_DIR / PSE)
+    write_csv(p, [dict(original, **change)])
+    assert (rc.sha(p) == meta['sha256']) == (not change)
+    write_json(p.with_name('refetch.json'), dict(sha256=rc.sha(p), pinned_sha256=meta['sha256'], match=match,
+               publisher_citation='Invented publisher, test DOI', retrieved_at='2031-05-01'))
+    out = tmp_path / expected
+    if expected == 'inconsistent':
+        with pytest.raises(ValueError, match='inconsistent PSE receipt'):
+            rc.build(intake, out, cfg=cfg, rc2=True)
+        assert not out.exists()
+        return
+    rc.build(intake, out, cfg=cfg, rc2=True)
+    row, = (r for r in d1_join.records(out / 'observations.parquet') if r['source_column'] == 'observed_count')
+    assert row['evidence_status'] == expected and 'Invented publisher' in row['citation']
+    assert meta['sha256'] in row['evidence_basis'] and rc.sha(p) in row['evidence_basis']
+    if 'year' in change:
+        assert 're-fetch value None' in row['evidence_basis']
+
+
+def test_scoped_join_preserves_only_out_of_scope_d1():
+    names = ['population', 'brood_year', 'age', 'age_basis']
+    def table(years):
+        return (names, (), [('Invented', y, '1.2', 'European F.O') for y in years])
+    tables = dict(observations=table([2010, 2018]), exposures=table([2018]))
+    assert rc.join_report(tables, (2015, 2019))['d1_paths_outside_scope'] == 1
+    with pytest.raises(ValueError, match='outside declared'):
+        rc.join_report(dict(tables, exposures=table([2010, 2018])), (2015, 2019))
+    with pytest.raises(ValueError, match='join mismatch'):
+        rc.join_report(dict(tables, observations=table([2010, 2017, 2018])), (2015, 2019))
 
 
 def test_build_check_and_rules(intake, tmp_path):

@@ -6,7 +6,9 @@ One line per feature: the command to run and the document to read. Add a feature
 |---|---|---|
 | Cohort store (D1 → Parquet, DuckDB, generated RDF) | `python -m cohort.slice build EXPORT NEW_STORE --dataset ID` | [cohort.md](cohort.md) |
 | SDP observations into the cohort store | `python -m cohort.slice sdp PACKAGE NEW_OUTPUT --table T --structure S` | [cohort.md](cohort.md#direct-sdp-input) |
-| Chilko D1 export (local inputs) | `python3 -I cohort/chilko.py` | [cohort/README.md](../cohort/README.md) |
+| Chilko D1 export (all PSC brood years by default; optional inclusive range) | `python3 -I cohort/chilko.py --intake INTAKE --output NEW_OUTPUT [--years FIRST-LAST]` | [cohort/README.md](../cohort/README.md) |
+| Native brood-year survival (local, exact arithmetic; output rounded to 12 decimal places, ties to even) | `python -m cohort.survival RC2 NATIVE.csv` | [release.md](release.md) |
+| Extract Akenhead Table 1 text layer (requires Poppler `pdftotext`); compare its components and derived intervals (local only) | `python -I cohort/akenhead_extract.py BULLETIN.pdf NEW_EXTRACT.csv`; `python -m cohort.akenhead_compare RC2 EXTRACT.csv OUTPUT_DIR` | [release.md](release.md) |
 | Bristol Bay D1 export (local inputs) | `python -m cohort.bristol_bay RAW_REPORT_FOLDERS NEW_EXPORT` | [cohort.md](cohort.md#bristol-bay-d1) |
 | Sockeye age calendar | `from cohort.calendar import Age` | [calendar.py](../cohort/calendar.py) |
 | D2 stage-window exposures (including the Kvichak tributary proxy) | `python -m cohort.exposure build RAW_DIR NEW_OUTPUT --usgs-raw USGS_RAW_DIR` | [exposure.md](exposure.md) (fetch, offline build, independent re-fetch) |
