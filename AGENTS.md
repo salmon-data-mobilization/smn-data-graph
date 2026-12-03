@@ -29,3 +29,5 @@ approval. Preserve pending critical assertions and their evidence.
 ## Salmon knowledge goes to the commons
 
 Durable findings about salmon (what a term means, a notation or edition trap, why a ruling went the way it did) go to [`salmon-knowledge-commons`](https://github.com/salmon-data-mobilization/salmon-knowledge-commons), not to a PR body, a commit message or a chat. Search it before ruling on a term (`qmd query "<term>" -c salmon-commons`). Follow its `AGENTS.md`: every claim cites a source, agents never write `verified`, and no agent mints an ontology term.
+
+With each source integration, apply the [ontology review and upstream feedback protocol](docs/ontology-integration.md) before admitting semantic mappings. Raw source-native intake may proceed without a mapping when the unresolved meaning remains explicit and downstream use does not assume it.
