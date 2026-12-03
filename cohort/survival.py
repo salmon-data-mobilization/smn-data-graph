@@ -67,6 +67,14 @@ def display(value):
     return '' if value is None else format(value, '.12f')
 
 
+def bound(n_missing, d_missing, null_reason):
+    if null_reason or not (n_missing or d_missing):
+        return ''  # No numeric bound on a null, and no censoring on a complete estimate.
+    if n_missing and d_missing:
+        return 'none'
+    return 'upper' if d_missing else 'lower'
+
+
 def native(cells):
     for year, brood in sorted(cells.items()):
         for series, (nums, dens) in DEFINITIONS.items():
@@ -78,7 +86,7 @@ def native(cells):
                        value=display(None if reason else n / d), numerator_used=';'.join(n_used),
                        denominator_used=';'.join(d_used), components_missing=';'.join(n_missing + d_missing),
                        completeness='partial' if n_missing or d_missing else 'complete', null_reason=reason,
-                       source_flags=brood.source_flags(nums + dens))
+                       bound=bound(n_missing, d_missing, reason), source_flags=brood.source_flags(nums + dens))
             for name, fields in [('sea_type', FRY), ('age3', OLDER)]:
                 value, _, missing = total(brood.values, fields)
                 row[f'excluded_{name}_recruits'] = display(value) if series.startswith('marine') else ''

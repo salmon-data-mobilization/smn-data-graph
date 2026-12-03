@@ -129,7 +129,27 @@ def test_assumption_drift_fails_closed(intake, tmp_path, monkeypatch):
     assert not (tmp_path / 'release').exists()
 
 
-def test_alternate_inputs_and_keyed_refetch(intake, tmp_path):
+def test_rc2_cli_requires_pse_refetch(intake, tmp_path, monkeypatch):
+    monkeypatch.setattr('sys.argv', ['release', 'build', str(intake), str(tmp_path / 'out'), '--rc2'])
+    with pytest.raises(ValueError, match='requires a PSE re-fetch'):
+        rc.main()
+    assert not (tmp_path / 'out').exists()
+
+
+def test_csv_side_a1_must_match(intake, tmp_path):
+    p = intake / rc.RULES / 'assumptions.csv'
+    rows = list(d1_join.records(p))
+    next(r for r in rows if r['id'] == 'A1-kvichak-iliamna-proxy')['statement'] = 'Another invented statement.'
+    write_csv(p, rows)
+    with pytest.raises(ValueError, match='A1 differs'):
+        rc.build(intake, tmp_path / 'out')
+    assert not (tmp_path / 'out').exists()
+
+
+@pytest.mark.parametrize('change,match,expected', [({}, True, 'reproduced'),
+    ({'source_id': 'revised'}, False, 'reproduced'), ({'observed_count': '38'}, False, 'single_read'),
+    ({'year': '2014'}, False, 'single_read'), ({'observed_count': '38'}, True, 'inconsistent')])
+def test_alternate_inputs_and_keyed_refetch(intake, tmp_path, change, match, expected):
     import shutil
 
     for old, new in [(rc.D1[0], 'wide'), (rc.D1[1], 'ak'), (rc.RULES, 'rules'), (rc.PSC_FETCH, 'psc')]:
@@ -140,15 +160,22 @@ def test_alternate_inputs_and_keyed_refetch(intake, tmp_path):
     write_json(intake / rc.PSE_DIR / 'record.json', meta)
     p = intake / 'fresh' / PSE
     original, = d1_join.records(intake / rc.PSE_DIR / PSE)
-    for value, expected in [('37', 'reproduced'), ('38', 'single_read')]:
-        write_csv(p, [dict(original, observed_count=value, source_id='new file')])
-        write_json(p.with_name('refetch.json'), dict(sha256=rc.sha(p), pinned_sha256=meta['sha256'], match=False,
-                   publisher_citation='Invented publisher, test DOI', retrieved_at='2031-05-01'))
-        out = tmp_path / expected
-        rc.build(intake, out, cfg=cfg, rc2=True)
-        row, = (r for r in d1_join.records(out / 'observations.parquet') if r['source_column'] == 'observed_count')
-        assert row['evidence_status'] == expected and 'Invented publisher' in row['citation']
-        assert meta['sha256'] in row['evidence_basis'] and rc.sha(p) in row['evidence_basis']
+    write_csv(p, [dict(original, **change)])
+    assert (rc.sha(p) == meta['sha256']) == (not change)
+    write_json(p.with_name('refetch.json'), dict(sha256=rc.sha(p), pinned_sha256=meta['sha256'], match=match,
+               publisher_citation='Invented publisher, test DOI', retrieved_at='2031-05-01'))
+    out = tmp_path / expected
+    if expected == 'inconsistent':
+        with pytest.raises(ValueError, match='inconsistent PSE receipt'):
+            rc.build(intake, out, cfg=cfg, rc2=True)
+        assert not out.exists()
+        return
+    rc.build(intake, out, cfg=cfg, rc2=True)
+    row, = (r for r in d1_join.records(out / 'observations.parquet') if r['source_column'] == 'observed_count')
+    assert row['evidence_status'] == expected and 'Invented publisher' in row['citation']
+    assert meta['sha256'] in row['evidence_basis'] and rc.sha(p) in row['evidence_basis']
+    if 'year' in change:
+        assert 're-fetch value None' in row['evidence_basis']
 
 
 def test_scoped_join_preserves_only_out_of_scope_d1():

@@ -43,8 +43,7 @@ def test_exact_interval_bounds_and_noncomparable_rows():
     assert status(ratio.low - Fraction(1, 10**20)) == 'miss'
     assert status(ratio.center, marker='*') == status(ratio.center, missing='test component') == 'censoring'
     assert status(None, None, missing='test component') == 'no_published_value'
-    with pytest.raises(ValueError, match='crosses zero'):
-        c.printed('R', '1.20').divide(c.printed('S', '0.0'))
+    assert c.printed('R', '1.20').divide(c.printed('S', '0.0')) is None
 
 
 def test_flags_and_all_age_numerator_follow_their_own_inputs():
@@ -62,4 +61,20 @@ def test_flags_and_all_age_numerator_follow_their_own_inputs():
     native = {r['series']: r for r in s.native({2041: brood})}
     assert native['comparison_all_recruits_age1']['value'] == marine[0]['ours']
     assert native['marine_age1']['source_flags'] == 'none'
-    assert 'age1+age2' in c.summary(comp, rat)
+    counts, listed = c.summary(comp, rat, native.values()).split('## Unexplained misses for review:')
+    assert '| age1+age2 |' in counts and '| age1+age2 |' not in listed
+
+
+@pytest.mark.parametrize('series,token,affected', [('E', '0.000', {c.PRODUCTIVITY}),
+                         ('S', '0.0', {c.PRODUCTIVITY, c.MARINE}), ('R', '0.00', {c.MARINE})])
+def test_rounded_zero_is_local_to_affected_ratios(series, token, affected):
+    vals = dict.fromkeys((*s.ALL_RECRUITS, s.S1, s.S2, s.EFS), Fraction(10))
+    tokens = dict(E='0.120', S='1.5', R='0.03')
+    tokens[series] = token
+    pub = {k: (c.printed(k, v), '') for k, v in tokens.items()}
+    comp, ratios = c.compare({2042: s.Brood(vals)}, {2042: pub})
+    assert len(comp) == len(ratios) == 4
+    for r in ratios:
+        assert (r['status'] == 'no_interval') == (r['series_or_definition'] in affected)
+        if r['status'] == 'no_interval':
+            assert r['reason'] == 'rounded_zero' and not r['published_low']

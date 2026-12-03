@@ -3,6 +3,7 @@ import argparse
 import csv
 import hashlib
 import json
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -26,6 +27,8 @@ VERSION = '2026.05.07'
 FX_PIN = '768f42bf362e19e29d1753917953195b6359a6f0a4250fb1fd5aac6830aa38d6'
 CHECK_FIELDS = ('slot scope source_cells psc printed difference reference pdf_page locator '
                 'relative_tolerance comparison').split()
+PSE_FIELDS = ('spawning_year cuid cu pse_record pse_column source_id pse_value psc_total_spawners '
+              'psc_record difference_pse_minus_psc verdict').split()
 
 
 def require(ok, message):
@@ -54,7 +57,17 @@ def write_csv(path, rows, fields=None):
         w.writerows(rows)
 
 
-def build(out=OUT, intake=INTAKE):
+def year_range(text):
+    if not re.fullmatch(r'\d{4}-\d{4}', text):
+        raise argparse.ArgumentTypeError('expected FIRST-LAST')
+    lo, hi = map(int, text.split('-'))
+    if lo > hi:
+        raise argparse.ArgumentTypeError('FIRST must not exceed LAST')
+    return range(lo, hi+1)
+
+
+def build(out=OUT, intake=INTAKE, years=None):
+    require(not out.exists() or (out.is_dir() and not any(out.iterdir())), 'choose a new or empty output directory')
     def local(path):
         return intake / path.relative_to(INTAKE)
 
@@ -76,7 +89,9 @@ def build(out=OUT, intake=INTAKE):
             dest[key] = (i, r)
 
     obs, coverage, crosschecks, comparisons = [], [], [], []
-    for y in sorted(summary):
+    years = sorted(summary) if years is None else list(years)
+    require(years and set(years) <= summary.keys(), 'brood years absent from summary')
+    for y in years:
         i, r = summary[y]
         for col, stage, estimand, age, basis, event in [
             ('total_broodyr_spawners', 'parent spawner', 'total spawners', '', 'spawning', y),
@@ -121,12 +136,17 @@ def build(out=OUT, intake=INTAKE):
                                 comparison='within tolerance' if within else 'outside tolerance; unresolved'))
 
     for y in (2018, 2019):
+        if not checked or y not in years:
+            continue
         compare(f'efs:chilko:by{y}', int(value(y, 'total_broodyr_EFS')), 'brood year; rounded DFO reference',
                 f'{SUMMARY.name}:{summary[y][0]}:total_broodyr_EFS')
-    require(all(value(2018, f'total_broodyr_age{a}_smolt') == '' for a in [1, 2]), '2018 smolts should be missing')
+    if 2018 in years:
+        require(all(value(2018, f'total_broodyr_age{a}_smolt') == '' for a in (1, 2)), '2018 smolts should be missing')
 
     # All available brood years: restricting these sums to the five-year extract would be wrong.
     for y, age4 in [(2020, False), (2023, False), (2020, True)]:
+        if not checked:
+            break
         rows = [(i,r) for (_,a),(i,r) in detail.items() if r['returnyr'] == str(y) and (not age4 or a[0] == '4')]
         require(len(rows) == (3 if age4 else len(AGES)), 'incomplete return-year support')
         compare(('age4_return' if age4 else 'total_run')+f':chilko:ry{y}', sum(int(r['num_recruits']) for _,r in rows),
@@ -138,7 +158,7 @@ def build(out=OUT, intake=INTAKE):
         return {int(c['slot'].rsplit(':ry', 1)[1]) for c in crosschecks
                 if c['slot'].startswith(kind + ':') and c['comparison'] != 'within tolerance'}
     disputed, age4_disputed = outside('total_run'), outside('age4_return')
-    for y in sorted(summary):
+    for y in years:
         recruits = [r for r in obs if r['brood_year']==y and r['stage']=='recruit']
         affected = sorted({str(r['event_year']) for r in recruits if r['value'] and Decimal(r['value'])>0 and r['event_year'] in disputed})
         coverage.append(dict(brood_year=y, total_spawners=value(y,'total_broodyr_spawners'), EFS=value(y,'total_broodyr_EFS'),
@@ -149,7 +169,7 @@ def build(out=OUT, intake=INTAKE):
                              contributes_to_disputed_return_year=';'.join(affected), age4_discrepancy=';'.join(str(ry) for ry in sorted(age4_disputed) if ry - 4 == y)))
 
     by_cu = {(r['cuid'], int(r['year'])):(i,r) for i,r in records(local(PS)) if r['region']=='Fraser' and r['species_name']=='Sockeye' and r['cuid'] in ('720','721')}
-    for y in PSE_YEARS:
+    for y in sorted(set(years).intersection(PSE_YEARS)):
         for cu, name in [('720','Chilko-Early Summer'),('721','Chilko-Summer')]:
             i, r = by_cu.get((cu,y), ('', {}))
             require(not r or r['cu_name_pse']==name, 'CU name mismatch')
@@ -162,11 +182,10 @@ def build(out=OUT, intake=INTAKE):
                                         verdict=('no CU-year row' if not r else 'no value' if not v else
                                                  'descriptive only; no stock equivalence or independent validation')))
     out.mkdir(parents=True, exist_ok=True)
-    scope = f'Chilko {min(summary)}–{max(summary)} provisional; local only; not a model-input release'
-    if (out / 'manifest.json').exists():
-        require(json.loads((out / 'manifest.json').read_bytes())['scope'] == scope, 'choose a new directory for a changed scope')
+    require(not any(out.iterdir()), 'choose a new or empty output directory')
+    scope = f'Chilko {min(years)}–{max(years)} provisional; local only; not a model-input release'
     for name, data in [('observations',obs),('coverage',coverage),('reference_checks',crosschecks),('pse_comparison',comparisons)]:
-        write_csv(out / (name+'.csv'), data, CHECK_FIELDS if name == 'reference_checks' else None)
+        write_csv(out / (name+'.csv'), data, {'reference_checks': CHECK_FIELDS, 'pse_comparison': PSE_FIELDS}.get(name))
     manifest = dict(scope=scope,
                     inputs={str(p.relative_to(ROOT)):v for p,v in {**PINS, **({FX: FX_PIN} if checked else {})}.items()},
                     reference_checks='round 5 fixtures' if checked else 'skipped: fixtures absent', psc_version=VERSION,
@@ -180,5 +199,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--intake', type=Path, default=INTAKE)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--years', type=year_range, metavar='FIRST-LAST', help='inclusive brood years (default: all)')
     args = parser.parse_args()
-    build(args.output or args.intake / 'chilko-d1', args.intake)
+    build(args.output or args.intake / 'chilko-d1', args.intake, args.years)
