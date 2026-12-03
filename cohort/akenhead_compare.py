@@ -20,6 +20,10 @@ PRELIM = '“Preliminary estimates for R have an asterisk and were not used.” 
 NO_SMOLTS = '“Smolts were not counted for brood year 1989.” (Table 1 caption, printed p. 393)'
 UNEXPLAINED = 'publication 2016, data from DFO Fraser Stock Assessment (printed p. 394); PSC 2026.05.07 may differ'
 STATUSES = ('within_rounding', 'miss', 'censoring', 'no_published_value', 'no_interval')
+REFERENCE = 'https://doi.org/10.23849/npafcb6/391.414'
+REFERENCE_LOCATOR = 'Table 1, printed p. 393'
+REFERENCE_LINEAGE = 'dependent'
+MARINE_COMPARISON_DEFINITIONS = ('comparison_all_recruits_age1', 'comparison_all_recruits_all')
 
 
 @dataclass(frozen=True)

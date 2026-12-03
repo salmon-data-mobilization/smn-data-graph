@@ -1,5 +1,15 @@
 # Local descriptive cohort release
 
+## Guarded Chilko pilot
+
+`python -m cohort.chilko_guard RC2 --trusted-manifest-sha256 DIGEST < REQUEST.json` answers one local descriptive request. The operator supplies the release directory and a manifest digest obtained from the trusted release record after validation and local-use assessment. Never take either from an agent or compute the expected digest from the candidate release at request time. A digest binds bytes; it does not authenticate the publisher, authorize a recipient, or check for policy changes. Reassess if the release or permissions change. The pilot has no model service, network tool or public export. Its stdout includes local data and citations; do not forward it to a hosted model or shared logs.
+
+The request has exactly six fields: `release` (the admitted digest), `population` (`PSC:7 Chilko`), `year_basis` (`brood_year`), `brood_years` (1–20 distinct integers), `estimand` (`marine_age1`, `marine_age2`, or `marine_all`), and `comparison` (`none` or `akenhead_table_1`). `marine_all` includes age-matched recruits from the two supported smolt ages; it does not mean all recruit ages. Akenhead Table 1's dependent all-ages comparison is explained but not run by this tool.
+
+For each requested year, the receipt distinguishes fully populated components, partial components, no estimate, a blocked use, insufficient evidence, and years outside the release. An absent required row inside the declared 1948–2019 scope is invalid release evidence, not a reported zero or a source blank. A numeric partial result has `upper`, `lower`, or `none` (direction unknown) as its bound, not a confidence interval. The original observations stay unchanged. Receipts identify the release, rule, required operand rows and source metadata; blocked cohorts contain neither estimates nor row locators. `complete` describes component coverage under a definition, not final cohort or evidence status.
+
+`cohort.chilko_guard.discovery_graph()` generates a versioned, values-free RDF profile from the same operand registry as the calculation. It exposes discoverable estimands and their numerator/denominator roles, not observations, permissions, mappings or additions to the shared ontology. The synthetic competency test distinguishes the age-matched series from the all-ages reference definition without running the calculation in SPARQL.
+
 A brood is population × brood year; a cohort is brood × age. The release keeps stated estimates separate from conditions during conventional stage windows. A citation, evidence status and basis, contrary checks, questions, assumptions, rights and holds travel with every row. They describe this use only: neither a model-input recommendation nor permission to deposit or redistribute data. Missing is not zero. PSE counts are attributed to the Pacific Salmon Foundation and stay distinct from PSC stock estimates. Publisher flags do not replace an evidence assessment.
 
 From the repository root, with the cohort test environment installed:
