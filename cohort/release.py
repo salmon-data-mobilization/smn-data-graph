@@ -7,13 +7,15 @@ import re
 import subprocess
 import tempfile
 from collections import defaultdict
+from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
 
 import duckdb
 
 from cohort.calendar import Age
-from cohort.d1_join import FULL_AGES, compare, records
+from cohort.d1_join import FULL_AGES, compare, key as path_key, records
+from cohort import exposure_usgs
 from cohort.exposure_fetch import canonical, check as require
 from cohort.release_package import USE, verify_package, write_package
 from cohort.release_rules import (COMMON, D1_KEY, DETAIL, KEYS, PROXY, PSC, PSE, STATUS, Evidence, References, SourceFlags,
@@ -49,41 +51,56 @@ def read_json(path):
     return json.loads(path.read_bytes())
 
 
-def inventory(root, d2):
+@dataclass(frozen=True)
+class Inputs:
+    d1: tuple = D1
+    rules: str = RULES
+    psc_fetch: str = PSC_FETCH
+    pse_fetch: str | None = None
+
+    def __post_init__(self):
+        for path in (*self.d1, self.rules, self.psc_fetch, self.pse_fetch):
+            if path is not None:
+                require(path and not Path(path).is_absolute() and '..' not in Path(path).parts, 'expected intake-relative input')
+
+
+def inventory(root, d2, cfg=Inputs()):
     d2_manifest = str(Path(d2).with_name('manifest.json'))
-    files = [REG, PINK_JOIN, f'{RULES}/contested_scope.csv', f'{RULES}/holds_by_rights.csv', d2,
-             d2_manifest, f'{RULES}/reference_independence.csv',
-             'round6-d1/build/cells.csv', 'chilko-d1/reference_checks.csv', f'{RULES}/assumptions.csv',
-             f'{PSE_DIR}/{PSE}', f'{PSE_DIR}/record.json', f'{PSC_FETCH}/refetch.json', f'{PSC_FETCH}/{PSC}', f'{PSC_FETCH}/{DETAIL}']
+    files = [REG, PINK_JOIN, f'{cfg.rules}/contested_scope.csv', f'{cfg.rules}/holds_by_rights.csv', d2,
+             d2_manifest, f'{cfg.rules}/reference_independence.csv',
+             f'{cfg.d1[1]}/cells.csv', f'{cfg.d1[0]}/reference_checks.csv', f'{cfg.rules}/assumptions.csv',
+             f'{PSE_DIR}/{PSE}', f'{PSE_DIR}/record.json', f'{cfg.psc_fetch}/refetch.json', f'{cfg.psc_fetch}/{PSC}', f'{cfg.psc_fetch}/{DETAIL}']
+    if cfg.pse_fetch:
+        files.extend([f'{cfg.pse_fetch}/{PSE}', f'{cfg.pse_fetch}/refetch.json'])
     if (root / USGS_FETCH).exists():
         files.append(USGS_FETCH)
         files.append(f'{RULES}/raw-usgs/manifest.json')
         for r in read_json(root / USGS_FETCH)['files']:
             require(Path(r['file']).name == r['file'], 'invalid USGS filename')
             files.append(f"{RULES}/raw-usgs/{r['file']}")
-    held = f'{RULES}/held_values.csv'
+    held = f'{cfg.rules}/held_values.csv'
     if (root / held).exists():
         files.append(held)
-    for name in D1:
+    for name in cfg.d1:
         files.extend(f'{name}/{f}' for f in ('observations.csv', 'manifest.json'))
     for name in (READS, FETCH):
         files.extend(f'{name}/{f}' for f in tree(root / name))
     pins = {k: sha(root / k) for k in files}
     require(read_json(root / d2_manifest)['outputs'].get(Path(d2).name) == pins[d2], 'D2 output pin mismatch')
-    detailed = flags_source(root, pins)
+    detailed = flags_source(root, pins, cfg)
     pins[detailed] = sha(root / detailed)
-    for name in D1:
+    for name in cfg.d1:
         outputs = read_json(root / name / 'manifest.json')['outputs']
-        for member in ('observations.csv', 'reference_checks.csv' if name == D1[0] else 'cells.csv'):
+        for member in ('observations.csv', 'reference_checks.csv' if name == cfg.d1[0] else 'cells.csv'):
             require(pins[f'{name}/{member}'] == outputs[member], f'D1 output changed: {name}/{member}')
     return pins
 
 
-def flags_source(root, pins):
+def flags_source(root, pins, cfg=Inputs()):
     # If the publisher updated the detailed file on re-fetch, flags still come from the D1 edition.
-    inputs = read_json(root / D1[0] / 'manifest.json')['inputs']
+    inputs = read_json(root / cfg.d1[0] / 'manifest.json')['inputs']
     (original, expected), = [(k, v) for k, v in inputs.items() if Path(k).name == DETAIL]
-    fresh = f'{PSC_FETCH}/{DETAIL}'
+    fresh = f'{cfg.psc_fetch}/{DETAIL}'
     if pins[fresh] == expected:
         return fresh
     relative = Path(original).relative_to('data/intake')
@@ -91,8 +108,8 @@ def flags_source(root, pins):
     return relative.as_posix()
 
 
-def d1_rows(root):
-    for folder in D1:
+def d1_rows(root, cfg=Inputs()):
+    for folder in cfg.d1:
         for row in records(root / folder / 'observations.csv'):
             require(list(row) == FIELDS, 'unexpected D1 header')
             result = {}
@@ -108,8 +125,8 @@ def d1_rows(root):
             yield result
 
 
-def pse_rows(root, meta):
-    for line, r in enumerate(records(root / PSE_DIR / PSE), 2):
+def pse_rows(root, meta, folder=PSE_DIR):
+    for line, r in enumerate(records(root / folder / PSE), 2):
         if r['cuid'] not in {'720', '721'} or not 2015 <= int(r['year']) <= 2019:
             continue
         for field, estimand in [('estimated_count', 'estimated spawner abundance'), ('observed_count', 'observed spawner count')]:
@@ -121,14 +138,14 @@ def pse_rows(root, meta):
                        source=PSE, age=None, age_basis=None, age_european=None, detailed_recruit_record=None, uncertainty='not supplied')
 
 
-def evidence_inputs(root, pins):
-    original = read_json(root / D1[0] / 'manifest.json')['inputs']
+def evidence_inputs(root, pins, cfg=Inputs()):
+    original = read_json(root / cfg.d1[0] / 'manifest.json')['inputs']
     original = {Path(k).name: v for k, v in original.items()}
-    fetch = by_key(read_json(root / PSC_FETCH / 'refetch.json')['files'], 'file')
+    fetch = by_key(read_json(root / cfg.psc_fetch / 'refetch.json')['files'], 'file')
     psc_matches = {}
     for file in (PSC, DETAIL):
         r = fetch[file]
-        digest = pins[f'{PSC_FETCH}/{file}']
+        digest = pins[f'{cfg.psc_fetch}/{file}']
         require(r['sha256'] == digest and r['pinned_sha256'] == original[file] and
                 r['match'] is (digest == original[file]), f'inconsistent PSC receipt: {file}')
         psc_matches[file] = r['match']
@@ -146,10 +163,21 @@ def evidence_inputs(root, pins):
                     canonical((root / raw).read_bytes(), ['timeStamp']) == r['sha256_canonical'] == record['canonical_sha256'],
                     'USGS original pin mismatch')
             r['retrieved'] = record['retrieved']
-    references = References(records(root / D1[0] / 'reference_checks.csv'), records(root / RULES / 'reference_independence.csv'))
-    return Evidence(records(root / D1[1] / 'cells.csv'), records(root / READS / 'cells.csv'),
+    witness = None
+    if cfg.pse_fetch:
+        witness = read_json(root / cfg.pse_fetch / 'refetch.json')
+        require(witness['pinned_sha256'] == original[PSE] and witness['sha256'] == pins[f'{cfg.pse_fetch}/{PSE}']
+                and witness['match'] is (witness['sha256'] == original[PSE]) and witness['retrieved_at']
+                and pse['doi'] in witness['publisher_citation'], 'inconsistent PSE receipt')
+        witness['values'] = {}
+        for row in pse_rows(root, pse, cfg.pse_fetch):
+            key = row['population'], row['brood_year'], row['source_column']
+            require(key not in witness['values'], f'duplicate PSE witness key: {key}')
+            witness['values'][key] = row['value']
+    references = References(records(root / cfg.d1[0] / 'reference_checks.csv'), records(root / cfg.rules / 'reference_independence.csv'))
+    return Evidence(records(root / cfg.d1[1] / 'cells.csv'), records(root / READS / 'cells.csv'),
                     records(root / PINK_JOIN), references, refetch_versions(root / FETCH),
-                    psc_matches, records(root / PSC_FETCH / PSC), pse, proxy)
+                    psc_matches, records(root / cfg.psc_fetch / PSC), pse, proxy, witness)
 
 
 def apply_scopes(db, table, scopes, matches, field):
@@ -236,37 +264,47 @@ def counts(db, registered, rights, assumptions):
     return report
 
 
-def join_report(tables):
+def join_report(tables, scope=None):
     def dictionaries(table):
         names, _, rows = tables[table]
         return (dict(zip(names, r, strict=True)) for r in rows)
-    report = compare(dictionaries('exposures'), dictionaries('observations'))
+    d1 = list(dictionaries('observations'))
+    d2 = list(dictionaries('exposures'))
+    if scope:
+        lo, hi = scope
+        require(all(lo <= r['brood_year'] <= hi for r in d2), 'D2 outside declared join scope')
+        outside = {path_key(r) for r in d1 if r['age_basis'] in FULL_AGES and not lo <= r['brood_year'] <= hi}
+        d1 = [r for r in d1 if lo <= r['brood_year'] <= hi]
+    report = compare(d2, d1)
+    if scope:
+        report.update(brood_year_scope=list(scope), d1_paths_outside_scope=len(outside))
     require(report['ok'], f'D1 join mismatch: {report}')
     return report
 
 
-def single_build(root, d2, out):
-    pins = inventory(root, d2)
+def single_build(root, d2, out, cfg=Inputs(), rc2=False):
+    pins = inventory(root, d2, cfg)
     register = read_json(root / REG)
     rights = register['rights']
     questions = sorted(by_key(register['questions'], 'id'))
-    mappings = holds_map(records(root / RULES / 'holds_by_rights.csv'), rights)
-    scopes = list(records(root / RULES / 'contested_scope.csv'))
+    mappings = holds_map(records(root / cfg.rules / 'holds_by_rights.csv'), rights)
+    scopes = list(records(root / cfg.rules / 'contested_scope.csv'))
     for r in scopes:
         require(r['table'] in TABLES and r['question_id'] in questions, 'unknown table or question ID')
-    held_path = root / RULES / 'held_values.csv'
+    held_path = root / cfg.rules / 'held_values.csv'
     held = set(by_key(records(held_path), 'row_id')) if held_path.exists() else set()
-    assumptions = by_key(records(root / RULES / 'assumptions.csv'), 'id')
+    assumptions = by_key(records(root / cfg.rules / 'assumptions.csv'), 'id')
     statements = {k: v['statement'] for k, v in assumptions.items()}
+    require(statements.get('A1-kvichak-iliamna-proxy') == exposure_usgs.ASSUMPTION, 'A1 differs from USGS assumption')
     require(all(k != 'none' and ';' not in k and v['statement'].strip() and v['table'] in TABLES for k, v in assumptions.items()), 'bad assumption')
-    evidence = evidence_inputs(root, pins)
-    flags = SourceFlags(records(root / flags_source(root, pins)))
+    evidence = evidence_inputs(root, pins, cfg)
+    flags = SourceFlags(records(root / flags_source(root, pins, cfg)))
     pse = list(pse_rows(root, evidence.pse_metadata))
     d1_schema = [(RENAMES.get(c, c), D1_TYPES.get(c, 'VARCHAR')) for c in FIELDS] + [('age_european', 'VARCHAR')]
     ids = set()
     # Only the policy evaluator sees the SQL text, never on a connection with filesystem access.
     with duckdb.connect(config={'enable_external_access': False, 'threads': 1}) as db, duckdb.connect(config={'threads': 1}) as io:
-        materialize(db, 'observations', d1_schema, [*d1_rows(root), *pse], evidence, mappings, held, scopes, assumptions.values(), ids, flags)
+        materialize(db, 'observations', d1_schema, [*d1_rows(root, cfg), *pse], evidence, mappings, held, scopes, assumptions.values(), ids, flags)
         rel = io.read_parquet(str(root / d2))
         schema = list(zip(rel.columns, map(str, rel.types), strict=True))
         require(all(re.fullmatch('[a-z_]+', c) for c, _ in schema), 'invalid D2 column')
@@ -279,7 +317,7 @@ def single_build(root, d2, out):
             io.execute(f'CREATE TABLE {table} (' + ', '.join(f'"{c}" {t}' for c, t in zip(names, types, strict=True)) + ')')
             io.executemany(f'INSERT INTO {table} VALUES ({",".join("?" * len(names))})', rows)
             io.sql(f'FROM {table} ORDER BY row_id').write_parquet(str(out / f'{table}.parquet'))
-        write_package(out / 'sdp', tables, rights, statements)
+        write_package(out / 'sdp', tables, rights, statements, dataset='cohort-rc2' if rc2 else 'cohort-rc1')
         cu_years = {(r['population'].split()[1], r['brood_year']) for r in pse}
         scoped = {r['question_id'] for r in scopes}
         commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=Path(__file__).resolve().parent, encoding='utf-8').strip()
@@ -287,9 +325,9 @@ def single_build(root, d2, out):
                         questions=questions, scoped_questions=sorted(scoped), outside_scope=sorted(set(questions) - scoped),
                         absent_pse_cu_years=[(cu, y) for cu in ('720', '721') for y in range(2015, 2020) if (cu, y) not in cu_years],
                         psc_refetch='match' if all(evidence.psc_matches.values()) else 'changed', usgs_refetch=evidence.proxy_result(),
-                        assumptions=statements, rights=rights, join=join_report(tables), counts=counts(io, questions, rights, statements),
+                        assumptions=statements, rights=rights, join=join_report(tables, (2015, 2019) if rc2 else None), counts=counts(io, questions, rights, statements),
                         tools={pkg: version(pkg) for pkg in ('metasalmonpy', 'duckdb')}, outputs=tree(out))
-    require(inventory(root, d2) == pins, 'input changed during build')
+    require(inventory(root, d2, cfg) == pins, 'input changed during build')
     (out / 'manifest.json').write_text(json.dumps(manifest, sort_keys=True, indent=2) + '\n', encoding='utf-8')
 
 
@@ -301,21 +339,22 @@ def check(out, other=None):
             db.read_parquet(str(out / f'{t}.parquet')).create_view(t)
         require(counts(db, manifest['questions'], manifest['rights'], manifest['assumptions']) == manifest['counts'], 'manifest count mismatch')
         tables = {t: rows_of(db, t) for t in TABLES}
-        require(manifest['join'] == join_report(tables), 'manifest join mismatch')
+        require(manifest['join'] == join_report(tables, manifest['join'].get('brood_year_scope')), 'manifest join mismatch')
         verify_package(out / 'sdp', tables)
     if other:
         require(tree(out) == tree(other), 'two builds differ')
 
 
-def build(root, out, d2=D2):
+def build(root, out, d2=D2, cfg=Inputs(), rc2=False):
     require(not out.exists(), 'choose a fresh output directory')
+    require(not rc2 or cfg.pse_fetch, 'RC2 requires a PSE re-fetch')
     require(not Path(d2).is_absolute() and '..' not in Path(d2).parts, 'expected intake-relative D2 path')
     # No directory with provisional `reproduced` labels is published before the byte gate passes.
     with tempfile.TemporaryDirectory(prefix=out.name + '-stage-', dir=out.parent) as tmp:
         first, second = (Path(tmp) / n for n in ('first', 'second'))
         for dest in (first, second):
             dest.mkdir()
-            single_build(root, d2, dest)
+            single_build(root, d2, dest, cfg, rc2)
         check(first, second)
         first.rename(out)
 
@@ -327,12 +366,17 @@ def main():
     b.add_argument('intake', type=Path)
     b.add_argument('output', type=Path)
     b.add_argument('--d2', default=D2, help='intake-relative pinned D2 Parquet path')
+    b.add_argument('--d1', nargs=2, default=D1, metavar=('CHILKO', 'BRISTOL'))
+    b.add_argument('--rules', default=RULES)
+    b.add_argument('--psc-refetch', default=PSC_FETCH)
+    b.add_argument('--pse-refetch')
+    b.add_argument('--rc2', action='store_true', help='RC2 package identity and declared 2015–2019 D2 scope')
     c = sub.add_parser('check')
     c.add_argument('output', type=Path)
     c.add_argument('other', type=Path, nargs='?')
     args = p.parse_args()
     if args.command == 'build':
-        build(args.intake, args.output, args.d2)
+        build(args.intake, args.output, args.d2, Inputs(tuple(args.d1), args.rules, args.psc_refetch, args.pse_refetch), args.rc2)
     else:
         check(args.output, args.other)
     print(json.dumps(read_json(args.output / 'manifest.json')['join'], sort_keys=True))

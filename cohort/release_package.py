@@ -59,9 +59,8 @@ def verify_package(folder, tables):
                 check(normalized(a) == normalized(b), f'SDK read-back differs: {table}, row {n}, {col}')
 
 
-def write_package(folder, tables, rights, assumptions):
+def write_package(folder, tables, rights, assumptions, dataset='cohort-rc1'):
     resources, metadata, dictionary, codes = {}, [], [], []
-    dataset = 'cohort-rc1'
     for table, (names, types, rows) in tables.items():
         meta = dict(dataset_id=dataset, table_id=table)
         frame = pd.DataFrame(rows, columns=names)

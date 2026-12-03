@@ -1,4 +1,5 @@
 """Build the local, provisional Chilko D1 slice. No network or model calls."""
+import argparse
 import csv
 import hashlib
 import json
@@ -19,7 +20,7 @@ PINS = {SUMMARY: '0911fcc9343d7e77c4e36eeed7eec392857dcbc6053bbce71a1f670885cccf
         DETAIL: '26e40797893eab19320d2f89a7f8fa92b8fbfed67018196a5d71df98f2d2d205',
         DOC: '92922db4f16f48b6b3e0b6a1c5a7c2a6992294bd1f32f4fded760ad0ea12bdae',
         PS: '92a6ebb1b9dd41c7b008817526624d734e6deb5760ef10f0a60c5ec58708bc7e'}
-YEARS = range(2015, 2020)
+PSE_YEARS = range(2015, 2020)
 AGES = '21 31 32 41 42 43 51 52 53 62 63 64 72'.split()
 VERSION = '2026.05.07'
 FX_PIN = '768f42bf362e19e29d1753917953195b6359a6f0a4250fb1fd5aac6830aa38d6'
@@ -53,14 +54,17 @@ def write_csv(path, rows, fields=None):
         w.writerows(rows)
 
 
-def build(out=OUT):
+def build(out=OUT, intake=INTAKE):
+    def local(path):
+        return intake / path.relative_to(INTAKE)
+
     for path, pin in PINS.items():
-        require(hashlib.sha256(path.read_bytes()).hexdigest() == pin, f'input changed: {path}')
-    rec = json.loads((PSE / 'record.json').read_text(encoding='utf-8'))
+        require(hashlib.sha256(local(path).read_bytes()).hexdigest() == pin, f'input changed: {path.name}')
+    rec = json.loads(local(PSE / 'record.json').read_text(encoding='utf-8'))
     require(rec['datasetid'] == 1 and rec['sha256'] == PINS[PS] and rec['updatedon'] == '2026-Oct-14', 'PSE edition')
     summary, detail = {}, {}
     for path, dest in ((SUMMARY, summary), (DETAIL, detail)):
-        for i, r in records(path):
+        for i, r in records(local(path)):
             if i == 2:
                 require(r['dataset_version'] == VERSION, 'PSC edition')
             if r['production_stock_code'] != '7':
@@ -72,7 +76,7 @@ def build(out=OUT):
             dest[key] = (i, r)
 
     obs, coverage, crosschecks, comparisons = [], [], [], []
-    for y in YEARS:
+    for y in sorted(summary):
         i, r = summary[y]
         for col, stage, estimand, age, basis, event in [
             ('total_broodyr_spawners', 'parent spawner', 'total spawners', '', 'spawning', y),
@@ -100,10 +104,10 @@ def build(out=OUT):
         return next(r['value'] for r in obs if r['brood_year'] == year and r['source_column'] == col)
 
     # Optional: the round 5 reference fixtures are a private loop artifact.
-    checked = FX.exists()
+    checked = local(FX).exists()
     if checked:
-        require(hashlib.sha256(FX.read_bytes()).hexdigest() == FX_PIN, f'input changed: {FX}')
-    targets = {f['slot']: f for f in json.loads(FX.read_text(encoding='utf-8'))['fixtures']} if checked else {}
+        require(hashlib.sha256(local(FX).read_bytes()).hexdigest() == FX_PIN, f'input changed: {FX}')
+    targets = {f['slot']: f for f in json.loads(local(FX).read_text(encoding='utf-8'))['fixtures']} if checked else {}
     def compare(slot, value, scope, loc):
         if not checked:
             return
@@ -134,7 +138,7 @@ def build(out=OUT):
         return {int(c['slot'].rsplit(':ry', 1)[1]) for c in crosschecks
                 if c['slot'].startswith(kind + ':') and c['comparison'] != 'within tolerance'}
     disputed, age4_disputed = outside('total_run'), outside('age4_return')
-    for y in YEARS:
+    for y in sorted(summary):
         recruits = [r for r in obs if r['brood_year']==y and r['stage']=='recruit']
         affected = sorted({str(r['event_year']) for r in recruits if r['value'] and Decimal(r['value'])>0 and r['event_year'] in disputed})
         coverage.append(dict(brood_year=y, total_spawners=value(y,'total_broodyr_spawners'), EFS=value(y,'total_broodyr_EFS'),
@@ -144,8 +148,8 @@ def build(out=OUT):
                              missing_recruit_age_codes=';'.join(r['age'] for r in recruits if not r['value']),
                              contributes_to_disputed_return_year=';'.join(affected), age4_discrepancy=';'.join(str(ry) for ry in sorted(age4_disputed) if ry - 4 == y)))
 
-    by_cu = {(r['cuid'], int(r['year'])):(i,r) for i,r in records(PS) if r['region']=='Fraser' and r['species_name']=='Sockeye' and r['cuid'] in ('720','721')}
-    for y in YEARS:
+    by_cu = {(r['cuid'], int(r['year'])):(i,r) for i,r in records(local(PS)) if r['region']=='Fraser' and r['species_name']=='Sockeye' and r['cuid'] in ('720','721')}
+    for y in PSE_YEARS:
         for cu, name in [('720','Chilko-Early Summer'),('721','Chilko-Summer')]:
             i, r = by_cu.get((cu,y), ('', {}))
             require(not r or r['cu_name_pse']==name, 'CU name mismatch')
@@ -158,9 +162,12 @@ def build(out=OUT):
                                         verdict=('no CU-year row' if not r else 'no value' if not v else
                                                  'descriptive only; no stock equivalence or independent validation')))
     out.mkdir(parents=True, exist_ok=True)
+    scope = f'Chilko {min(summary)}–{max(summary)} provisional; local only; not a model-input release'
+    if (out / 'manifest.json').exists():
+        require(json.loads((out / 'manifest.json').read_bytes())['scope'] == scope, 'choose a new directory for a changed scope')
     for name, data in [('observations',obs),('coverage',coverage),('reference_checks',crosschecks),('pse_comparison',comparisons)]:
         write_csv(out / (name+'.csv'), data, CHECK_FIELDS if name == 'reference_checks' else None)
-    manifest = dict(scope='Chilko 2015–2019 provisional; local only; not a model-input release',
+    manifest = dict(scope=scope,
                     inputs={str(p.relative_to(ROOT)):v for p,v in {**PINS, **({FX: FX_PIN} if checked else {})}.items()},
                     reference_checks='round 5 fixtures' if checked else 'skipped: fixtures absent', psc_version=VERSION,
                     pse={k:rec[k] for k in ('datasetid','organization','name','doi','updatedon','downloaded')},
@@ -170,4 +177,8 @@ def build(out=OUT):
 
 
 if __name__ == '__main__':
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--intake', type=Path, default=INTAKE)
+    parser.add_argument('--output', type=Path)
+    args = parser.parse_args()
+    build(args.output or args.intake / 'chilko-d1', args.intake)

@@ -219,7 +219,7 @@ def proxy_file_matches(record):
 
 
 class Evidence:
-    def __init__(self, cells, reads, pink, references, versions, psc_matches, psc_records, pse_metadata, proxy=None):
+    def __init__(self, cells, reads, pink, references, versions, psc_matches, psc_records, pse_metadata, proxy=None, pse_witness=None):
         self.cells, self.reads, self.pink = (by_key(r, 'cell_id') for r in (cells, reads, pink))
         self.references = references
         self.versions = versions
@@ -227,10 +227,11 @@ class Evidence:
         self.psc_records = dict(enumerate(psc_records, 2))
         self.pse_metadata = pse_metadata
         self.proxy = proxy
+        self.pse_witness = pse_witness
 
     def psc_cell_matches(self, row):
         token = self.psc_records.get(row['source_record'], {}).get(row['source_column'])
-        if not self.psc_matches[PSC] or token is None:
+        if not self.psc_matches[PSC] or (row.get('detailed_recruit_record') and not self.psc_matches[DETAIL]) or token is None:
             return False
         try:
             return Decimal(token) == row['value']
@@ -254,6 +255,9 @@ class Evidence:
             m = self.pse_metadata
             citation = (f"Pacific Salmon Foundation, {m['name']}, DOI {m['doi']}, {m['updatedon']}, "
                         f"downloaded {m['downloaded']}, {source}, {cell}")
+            if self.pse_witness:
+                citation = (f"{self.pse_witness['publisher_citation']}; dataset {m['datasetid']}, updated {m['updatedon']}, "
+                            f"downloaded {m['downloaded']}, {source}, {cell}")
         matches, dependent, disputes = self.references.assess(row)
         status, basis = 'single_read', f'observations.csv: {source}, {cell}'
         if row['value'] is None:
@@ -264,6 +268,15 @@ class Evidence:
             status, basis = 'reference_consistent', 'reference_checks.csv slot=' + ';'.join(matches)
         elif source == PSC and self.psc_cell_matches(row):
             status, basis = 'reproduced', f'psc-refetch/refetch.json {source}, {cell}'
+        elif source == PSE and self.pse_witness:
+            w = self.pse_witness
+            k = row['population'], row['brood_year'], row['source_column']
+            fresh = w['values'].get(k)
+            basis = f"pse-refetch/refetch.json {k}: original {w['pinned_sha256']}, re-fetch {w['sha256']}"
+            if fresh == row['value']:
+                status = 'reproduced'
+            else:
+                basis += f"; original value {row['value']}, re-fetch value {fresh}"
         for slot in dependent:
             basis += f'; consistent with dependent reference {slot}'
         return status, basis, citation, disputes

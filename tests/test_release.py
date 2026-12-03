@@ -52,7 +52,8 @@ def d2_manifest(parquet, raw_pin):
 
 
 @pytest.fixture
-def intake(tmp_path):
+def intake(tmp_path, monkeypatch):
+    monkeypatch.setattr(rc.exposure_usgs, 'ASSUMPTION', 'Invented proxy caveat.')
     root = tmp_path / 'intake'
     rules, ak, psc = root / rc.RULES, root / rc.D1[1], root / rc.D1[0]
     registry = dict(questions=[{'id': 'q:row'}, {'id': 'q:zero'}, {'id': 'q:other'}],
@@ -119,6 +120,47 @@ def intake(tmp_path):
     held = row_id(dict(source=PSC, source_version='synthetic edition', source_record=3, source_column='testcol'), 'observations')
     write_csv(rules / 'held_values.csv', [{'row_id': held}])
     return root
+
+
+def test_assumption_drift_fails_closed(intake, tmp_path, monkeypatch):
+    monkeypatch.setattr(rc.exposure_usgs, 'ASSUMPTION', 'Different invented statement.')
+    with pytest.raises(ValueError, match='A1 differs'):
+        rc.build(intake, tmp_path / 'release')
+    assert not (tmp_path / 'release').exists()
+
+
+def test_alternate_inputs_and_keyed_refetch(intake, tmp_path):
+    import shutil
+
+    for old, new in [(rc.D1[0], 'wide'), (rc.D1[1], 'ak'), (rc.RULES, 'rules'), (rc.PSC_FETCH, 'psc')]:
+        shutil.copytree(intake / old, intake / new)
+    cfg = rc.Inputs(('wide', 'ak'), 'rules', 'psc', 'fresh')
+    meta = rc.read_json(intake / rc.PSE_DIR / 'record.json')
+    meta['datasetid'] = 1
+    write_json(intake / rc.PSE_DIR / 'record.json', meta)
+    p = intake / 'fresh' / PSE
+    original, = d1_join.records(intake / rc.PSE_DIR / PSE)
+    for value, expected in [('37', 'reproduced'), ('38', 'single_read')]:
+        write_csv(p, [dict(original, observed_count=value, source_id='new file')])
+        write_json(p.with_name('refetch.json'), dict(sha256=rc.sha(p), pinned_sha256=meta['sha256'], match=False,
+                   publisher_citation='Invented publisher, test DOI', retrieved_at='2031-05-01'))
+        out = tmp_path / expected
+        rc.build(intake, out, cfg=cfg, rc2=True)
+        row, = (r for r in d1_join.records(out / 'observations.parquet') if r['source_column'] == 'observed_count')
+        assert row['evidence_status'] == expected and 'Invented publisher' in row['citation']
+        assert meta['sha256'] in row['evidence_basis'] and rc.sha(p) in row['evidence_basis']
+
+
+def test_scoped_join_preserves_only_out_of_scope_d1():
+    names = ['population', 'brood_year', 'age', 'age_basis']
+    def table(years):
+        return (names, (), [('Invented', y, '1.2', 'European F.O') for y in years])
+    tables = dict(observations=table([2010, 2018]), exposures=table([2018]))
+    assert rc.join_report(tables, (2015, 2019))['d1_paths_outside_scope'] == 1
+    with pytest.raises(ValueError, match='outside declared'):
+        rc.join_report(dict(tables, exposures=table([2010, 2018])), (2015, 2019))
+    with pytest.raises(ValueError, match='join mismatch'):
+        rc.join_report(dict(tables, observations=table([2010, 2017, 2018])), (2015, 2019))
 
 
 def test_build_check_and_rules(intake, tmp_path):
