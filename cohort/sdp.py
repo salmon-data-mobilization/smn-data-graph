@@ -75,7 +75,7 @@ def comparable(value, kind):
 
 
 def build_sdp(package, out, table, structure):
-    require(version('metasalmonpy') == '0.6.0', 'supported SDK is MetaSalmonPy 0.6.0')
+    require(version('metasalmonpy') == '0.6.1', 'supported SDK is MetaSalmonPy 0.6.1')
     require(not out.exists() and not out.resolve().is_relative_to(package.resolve()), 'choose fresh output outside input')
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp, duckdb.connect(config={'threads': 1}) as db:

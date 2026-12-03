@@ -19,7 +19,7 @@ real cost, time and breakage of each dataset matter as much as the outputs.
   sandbox that blocks writes elsewhere and allows only a fixed list of hosts
   (Zenodo, DOI, w3id, purl, W3C, QUDT, NERC, ICES, EBI OLS, TDWG, GBIF, WoRMS,
   GitHub and GitHub Pages for the salmon ontologies, Creative Commons). If a host is blocked, record it in the report and work around it.
-- Python: use `{PROJECT}/.venv/bin/python`. It already has metasalmonpy 0.6.0,
+- Python: use `{PROJECT}/.venv/bin/python`. It already has metasalmonpy 0.6.1,
   pyoxigraph and DuckDB. Do not install packages and do not run uv or pip.
 - Reference repositories, read-only: `~/code/metasalmonpy` (source, `guides/`,
   `docs/`), `~/code/metasalmon` (R package; graph design note:

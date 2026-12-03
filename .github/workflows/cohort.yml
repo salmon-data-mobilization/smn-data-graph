@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.13'
-      - run: python -m pip install ruff==0.15.16 './python[test]' 'duckdb==2.0.0' 'metasalmonpy @ https://github.com/salmon-data-mobilization/metasalmonpy/archive/58aff2363519693345d4efdebe8a2027d948f6ce.tar.gz'
+      - run: python -m pip install ruff==0.15.16 './python[test]' 'duckdb==2.0.0' 'metasalmonpy @ https://github.com/salmon-data-mobilization/metasalmonpy/archive/fcc9a9ee13e72ae1fa73ebd9da6baff6f2710e34.tar.gz'
       - run: ruff check --preview --select PLW1514 cohort/
       # Ruff can't infer every pathlib receiver (e.g. out / 'coverage.md').
       - run: |
