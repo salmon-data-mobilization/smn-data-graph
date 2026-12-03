@@ -14,6 +14,7 @@ from cohort.release_rules import PSC, flag_tokens
 
 EFS = 'total_broodyr_EFS'
 S1, S2 = (f'total_broodyr_age{i}_smolt' for i in (1, 2))
+POPULATION = 'PSC:7 Chilko'
 
 
 def recruits(ages):
@@ -45,7 +46,7 @@ class Brood:
 def brood_cells(rows):
     cells = defaultdict(Brood)
     for row in rows:
-        if row['population'] != 'PSC:7 Chilko' or row['source'] != PSC:
+        if row['population'] != POPULATION or row['source'] != PSC:
             continue
         year, col = row['brood_year'], row['source_column']
         check(col not in cells[year].values and row['unit'] == 'fish', f'duplicate or non-fish component: {year} {col}')
@@ -75,18 +76,28 @@ def bound(n_missing, d_missing, null_reason):
     return 'upper' if d_missing else 'lower'
 
 
+def ratio(brood, year, series):
+    """Calculate one named estimand from exactly its required fields."""
+    nums, dens = DEFINITIONS[series]
+    n, n_used, n_missing = total(brood.values, nums)
+    d, d_used, d_missing = total(brood.values, dens)
+    reason = ('missing denominator' if d is None else 'zero denominator' if d == 0 else
+              'missing numerator' if n is None else '')
+    return dict(series=series, brood_year=year, numerator=n, denominator=d,
+                value=None if reason else n / d, numerator_used=n_used,
+                denominator_used=d_used, components_missing=n_missing + d_missing,
+                completeness='partial' if n_missing or d_missing else 'complete', null_reason=reason,
+                bound=bound(n_missing, d_missing, reason), source_flags=brood.source_flags(nums + dens))
+
+
 def native(cells):
     for year, brood in sorted(cells.items()):
-        for series, (nums, dens) in DEFINITIONS.items():
-            n, n_used, n_missing = total(brood.values, nums)
-            d, d_used, d_missing = total(brood.values, dens)
-            reason = ('missing denominator' if d is None else 'zero denominator' if d == 0 else
-                      'missing numerator' if n is None else '')
-            row = dict(series=series, brood_year=year, numerator=display(n), denominator=display(d),
-                       value=display(None if reason else n / d), numerator_used=';'.join(n_used),
-                       denominator_used=';'.join(d_used), components_missing=';'.join(n_missing + d_missing),
-                       completeness='partial' if n_missing or d_missing else 'complete', null_reason=reason,
-                       bound=bound(n_missing, d_missing, reason), source_flags=brood.source_flags(nums + dens))
+        for series in DEFINITIONS:
+            row = ratio(brood, year, series)
+            for name in ('numerator', 'denominator', 'value'):
+                row[name] = display(row[name])
+            for name in ('numerator_used', 'denominator_used', 'components_missing'):
+                row[name] = ';'.join(row[name])
             for name, fields in [('sea_type', FRY), ('age3', OLDER)]:
                 value, _, missing = total(brood.values, fields)
                 row[f'excluded_{name}_recruits'] = display(value) if series.startswith('marine') else ''
