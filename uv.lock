@@ -587,13 +587,13 @@ wheels = [
 
 [[package]]
 name = "metasalmonpy"
-version = "0.6.0"
-source = { url = "https://github.com/salmon-data-mobilization/metasalmonpy/archive/943fe1f50d7ac5b88b8be81250dca2e7aeb0f632.tar.gz" }
+version = "0.6.1"
+source = { url = "https://github.com/salmon-data-mobilization/metasalmonpy/archive/fcc9a9ee13e72ae1fa73ebd9da6baff6f2710e34.tar.gz" }
 dependencies = [
     { name = "pandas" },
     { name = "requests" },
 ]
-sdist = { hash = "sha256:a8eda518be43b1049a089a63b1d9fbea7196c0e6a1f07288d6e3b222464ec2ac" }
+sdist = { hash = "sha256:35e2e7dd64f987c014eb122c71421581bc83ccd86d4ff08a028ebffc965599ca" }
 
 [package.optional-dependencies]
 eml = [
@@ -1107,7 +1107,7 @@ dependencies = [
 requires-dist = [
     { name = "claude-agent-sdk", specifier = ">=0.2.173" },
     { name = "duckdb", specifier = ">=2.0.0" },
-    { name = "metasalmonpy", extras = ["eml", "verify"], url = "https://github.com/salmon-data-mobilization/metasalmonpy/archive/943fe1f50d7ac5b88b8be81250dca2e7aeb0f632.tar.gz" },
+    { name = "metasalmonpy", extras = ["eml", "verify"], url = "https://github.com/salmon-data-mobilization/metasalmonpy/archive/fcc9a9ee13e72ae1fa73ebd9da6baff6f2710e34.tar.gz" },
     { name = "pyoxigraph", specifier = ">=0.5.13" },
 ]
 
