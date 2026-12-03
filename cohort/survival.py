@@ -2,6 +2,7 @@
 
 import argparse
 from collections import defaultdict
+from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from cohort.chilko import write_csv
 from cohort.d1_join import records
 from cohort.exposure_fetch import check
 from cohort.release import read_json, sha
-from cohort.release_rules import PSC
+from cohort.release_rules import PSC, flag_tokens
 
 EFS = 'total_broodyr_EFS'
 S1, S2 = (f'total_broodyr_age{i}_smolt' for i in (1, 2))
@@ -21,22 +22,36 @@ def recruits(ages):
 
 R1, R2 = recruits('32 42 52 62 72'), recruits('43 53 63')
 FRY, OLDER = recruits('21 31 41 51'), recruits('64')
+ALL_RECRUITS = tuple(sorted(R1 + R2 + FRY + OLDER))
 DEFINITIONS = {
     'freshwater_all': ((S1, S2), (EFS,)), 'freshwater_age1': ((S1,), (EFS,)),
     'marine_age1': (R1, (S1,)), 'marine_age2': (R2, (S2,)),
     'marine_all': (R1 + R2, (S1, S2)),
+    'comparison_all_recruits_age1': (ALL_RECRUITS, (S1,)),
+    'comparison_all_recruits_all': (ALL_RECRUITS, (S1, S2)),
 }
 
 
+@dataclass
+class Brood:
+    values: dict = field(default_factory=dict)
+    flags: dict = field(default_factory=dict)
+
+    def source_flags(self, fields):
+        tokens = {flag for f in fields for flag in self.flags.get(f, ()) if flag != 'none'}
+        return ';'.join(sorted(tokens)) or 'none'
+
+
 def brood_cells(rows):
-    cells = defaultdict(dict)
+    cells = defaultdict(Brood)
     for row in rows:
         if row['population'] != 'PSC:7 Chilko' or row['source'] != PSC:
             continue
         year, col = row['brood_year'], row['source_column']
-        check(col not in cells[year] and row['unit'] == 'fish', f'duplicate or non-fish component: {year} {col}')
+        check(col not in cells[year].values and row['unit'] == 'fish', f'duplicate or non-fish component: {year} {col}')
         val = row['value']
-        cells[year][col] = None if val is None else Fraction(val)
+        cells[year].values[col] = None if val is None else Fraction(val)
+        cells[year].flags[col] = flag_tokens(row['source_flags'])
     check(cells, 'no Chilko observations')
     return cells
 
@@ -55,16 +70,17 @@ def display(value):
 def native(cells):
     for year, brood in sorted(cells.items()):
         for series, (nums, dens) in DEFINITIONS.items():
-            n, n_used, n_missing = total(brood, nums)
-            d, d_used, d_missing = total(brood, dens)
+            n, n_used, n_missing = total(brood.values, nums)
+            d, d_used, d_missing = total(brood.values, dens)
             reason = ('missing denominator' if d is None else 'zero denominator' if d == 0 else
                       'missing numerator' if n is None else '')
             row = dict(series=series, brood_year=year, numerator=display(n), denominator=display(d),
                        value=display(None if reason else n / d), numerator_used=';'.join(n_used),
                        denominator_used=';'.join(d_used), components_missing=';'.join(n_missing + d_missing),
-                       completeness='partial' if n_missing or d_missing else 'complete', null_reason=reason)
+                       completeness='partial' if n_missing or d_missing else 'complete', null_reason=reason,
+                       source_flags=brood.source_flags(nums + dens))
             for name, fields in [('sea_type', FRY), ('age3', OLDER)]:
-                value, _, missing = total(brood, fields)
+                value, _, missing = total(brood.values, fields)
                 row[f'excluded_{name}_recruits'] = display(value) if series.startswith('marine') else ''
                 row[f'excluded_{name}_missing'] = ';'.join(missing) if series.startswith('marine') else ''
             yield row
