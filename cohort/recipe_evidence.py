@@ -19,6 +19,7 @@ BLOCKS = {'smolt age and outmigration year': {'age', 'event year'},
 
 # Immutable historical D1 projections, not a filename or schema exemption.
 LEGACY_D1 = {'4cf4747713c03669abda7a6f2923c77f6f9ca0845a7dd88f2cdd1cfb12e5377f',
+             '8362710994a914a36cdfe593edb106a493e19e9ae6df8b6adc5d93cd768f636c',
              '22e47cc7f05ad877f8fc578adcc121f10488b69de290ad6c0cc102703daedb0c'}
 LEGACY_PARQUET = {'ad61ab09da31049dd121901a04da92238dfb05e8982c1e3d177397327fcdd7ca'}
 
