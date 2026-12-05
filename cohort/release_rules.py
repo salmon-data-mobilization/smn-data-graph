@@ -87,7 +87,7 @@ class SourceFlags:
 
     def for_row(self, row):
         flags = set()
-        if row['source'] == PSC:
+        if row['source'] in (PSC, DETAIL):
             brood = row['population'], row['brood_year']
             if row['detailed_recruit_record'] is not None:
                 source_brood, age, flags = self.rows[row['detailed_recruit_record']]
@@ -100,9 +100,15 @@ class SourceFlags:
 
 def row_id(row, table):
     key = D1_KEY if table == 'observations' and row['source'] != PSE else KEYS[table]
+    if table == 'observations' and row.get('source_status') == 'source row absent':
+        check(row['source_record'] is None, 'absent slot with physical record')
+        key = ABSENT_KEY
     parts = ['' if row[k] is None else str(row[k]) for k in key]
     check(all('\x1f' not in p for p in parts), 'reserved row key separator')
     return hashlib.sha256('\x1f'.join(parts).encode()).hexdigest()[:16]
+
+
+ABSENT_KEY = ('population', 'brood_year', 'source', 'source_column', 'age')
 
 
 def by_key(rows, field):
@@ -231,12 +237,7 @@ class Evidence:
 
     def psc_cell_matches(self, row):
         token = self.psc_records.get(row['source_record'], {}).get(row['source_column'])
-        if not self.psc_matches[PSC] or (row.get('detailed_recruit_record') and not self.psc_matches[DETAIL]) or token is None:
-            return False
-        try:
-            return Decimal(token) == row['value']
-        except InvalidOperation:
-            return False  # Source NA or not a numeric cell.
+        return psc_cell_matches(row, token, self.psc_matches)
 
     def proxy_result(self):
         if self.proxy is None:
@@ -320,3 +321,12 @@ class Evidence:
         if row['value'] is None:
             status, basis = 'no_value', f"d2.parquet row_id={row_id(row, 'exposures')}: {row['status']}"
         return status, basis, f"{source}, {version or 'no edition (no series)'}, {loc}", set()
+
+
+def psc_cell_matches(row, token, refetched):
+    if not refetched[row['source']] or (row.get('detailed_recruit_record') and not refetched[DETAIL]) or token is None:
+        return False
+    try:
+        return Decimal(token) == row['value']
+    except InvalidOperation:
+        return False  # Source NA or not a numeric cell.
