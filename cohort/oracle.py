@@ -102,18 +102,18 @@ def inventory(spec, paths):
         token = r['num_recruits']
         tables['detail_recruit_cells'].append(dict(stock=code,year=y,age=a,column='num_recruits',return_year=int(r['returnyr']),
                                                    records=[n],source=dname,token=token,state=state(token)))
-    compared = Counter(); recruit_values = 0
+    compared = Counter(); rounded = Counter(); recruit_values = 0
     for cell in tables['summary_cells']:
         c,y,col = cell['stock'],cell['year'],cell['column']
         brood = col in cols
         witness = broods[c,y][0] if brood else aged.get((c,y,recruits[col]))
         other = witness[1][col if brood else 'num_recruits'] if witness else None
         cls = comparison(cell['token'],other,brood=brood)
-        # A missing detailed row is permitted only for a non-value summary recruit.
-        require(cls in ('exact token','rounded') or
-                (not brood and not witness and cell['state'] != 'value'), 'source comparison: '+cls)
+        if not brood and not witness and cell['state'] == 'NA': cls = 'NA without record'
+        require(cls in ('exact token','rounded','NA without record'), 'source comparison: '+cls)
         cell.update(witness_record=witness[0] if witness else None,witness_token=other,comparison=cls)
         compared[cls] += 1
+        if cls=='rounded': rounded[c+':'+col] += 1
         recruit_values += not brood and cell['state']=='value'
 
     through = spec['through']
@@ -127,7 +127,8 @@ def inventory(spec, paths):
     facts = dict(tables={k:len(v) for k,v in tables.items()}, summary_keys=len(summary),detail_keys=len(keys),
                  printed_keys=len(printed_keys), aged_records=len(aged), brood_only=sorted(no_age), brood_groups=len(broods),
                  return_groups=len(returns),age_shape=shape,missing_ages=exceptional,stocks=len(names['detail']),
-                 recruit_values=recruit_values,detail_in_summary=sum((c,y) in summary for c,y,_ in aged),comparisons=compared)
+                 recruit_values=recruit_values,detail_in_summary=sum((c,y) in summary for c,y,_ in aged),comparisons=compared,
+                 rounded_by_stock_column=rounded)
     return raw,tables,facts
 
 

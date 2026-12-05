@@ -17,7 +17,41 @@ A detailed brood row can have no age, return year or recruit count yet. It still
 
 ## Build and check locally
 
-For a summary row set, optional `[added_broods]` requires `source='detail'`, integer `through` (inclusive; no default), and `pending` (a nonempty list of nonblank strings). Put the exact list of admitted years in `[expect].added_years`, even if empty. A source's omission of a brood is labelled, not followed. Only broods absent from the summary qualify. Their brood measures cite the first detailed CSV record in file order; evidence retains every record, whose tokens must agree. Recruits cite the record at that age (the summary measure's detailed witness column, default `num_recruits`); no record means `source row absent` with no record locator. `added_brood=true` and the additional pending strings travel on each such evidence row, including censored rows. Existing broods are never filled. The executor refuses an undeclared age with a populated summary recruit or any aged detail record for the stock, including outside the requested years.
+For a summary row set, optional `[added_broods]` requires `source='detail'`, integer `through` (inclusive; no default), and `pending` (a nonempty list of nonblank strings). Every measure then needs an explicit `added_column` in the detail header, even if no years are added. Put the exact full-source list of admitted years in `[expect].added_years`, even for a selected build. A source's omission of a brood is labelled, not followed. Only broods absent from the summary qualify. Their brood measures cite the first detailed CSV record in file order; evidence retains every record, whose tokens must agree. Recruits cite their detailed record in both pointers; no record means `source row absent` with both pointers blank. No summary witness comparison runs on added broods. `added_brood=true` and the additional pending strings travel on each such evidence row, including censored rows. Existing broods are never filled. The executor refuses an undeclared age with a populated summary recruit or any aged detail record for the stock, including outside the requested years.
+
+Complete extension example for a two-measure invented recipe (add these tables and measures to the usual identity, source pins, age list and other required declarations):
+
+```toml
+[added_broods]
+source = 'detail'
+through = 2080
+pending = ['summary membership unresolved']
+
+[expect]
+added_years = []
+stages = ['parent spawner','recruit']
+locators = ['summary:total_broodyr_spawners','detail:num_recruits']
+
+[[measure]]
+stage = 'parent spawner'
+estimand = 'total spawners'
+source = 'summary'
+column = 'total_broodyr_spawners'
+added_column = 'total_broodyr_spawners'
+basis = 'spawning'
+offset = 0
+
+[[measure]]
+stage = 'recruit'
+estimand = 'returning recruits'
+source = 'summary'
+column = 'recruits_age{age}'
+added_column = 'num_recruits'
+basis = 'return'
+expand = 'ages'
+witness = 'num_recruits'
+compare = 'exact token'
+```
 
 ### Score one stock
 

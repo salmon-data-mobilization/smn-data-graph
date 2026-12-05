@@ -1,6 +1,7 @@
 """Compare one stock's output with an independently built source inventory."""
 import json
 from collections import Counter, defaultdict
+from decimal import Decimal
 from pathlib import Path
 
 from .oracle import TABLES, comparison, lines
@@ -28,13 +29,27 @@ def stock_targets(spec, code, tables):
     active = set(conf['columns'])
     require(active <= set(cols) and all(col in active for (_,col),v in (*summary.items(),*brood.items())
             if col in cols and v['state']=='value'), 'populated brood column excluded')
+    if 'summary_coverage' in spec:
+        target = spec['summary_coverage'][code]
+        positive = [a for a in ages if any(v['state']=='value' and Decimal(v['token'])>0 for (y,col),v in summary.items() if col=='recruits_age'+a)]
+        counts = {col:sum(summary[y,col]['state']=='value' for y in sy) for col in target['juvenile_counts']}
+        require(positive==target['positive_ages'] and counts==target['juvenile_counts'], 'summary coverage differs')
+    if 'added_groups' in spec:
+        grouped = defaultdict(list)
+        for y in sorted(added):
+            sp = brood[y,spec['group_column']]
+            has_recruit = any(v['state']=='value' and Decimal(v['token'])>0 for (yr,_),v in aged.items() if yr==y)
+            group = (sp['state'] if sp['state']!='value' else 'zero' if Decimal(sp['token'])==0 else
+                     'positive with recruit' if has_recruit else 'positive without recruit')
+            grouped[group].append(y)
+        require(dict(grouped)==spec['added_groups'].get(code,{}), 'added group membership differs')
     return sy, added
 
 
 def read_output(d1):
     obs, proofs = defaultdict(list), defaultdict(list)
     for _,r in records(d1/'observations.csv'):
-        obs[r['stock'],int(r['brood_year']),r['source_column'],r['age']].append(r)
+        obs[r['stock'],int(r['brood_year']),r['stage'],r['estimand'],r['age']].append(r)
     for p in lines(d1/'evidence.jsonl'):
         proofs[p['stock'],p['year'],p['column'],p['age']].append(p)
     return obs,proofs
@@ -44,7 +59,7 @@ def account(spec, code, tables, obs, proofs):
     conf = spec['stocks'][code]; label = 'PSC:'+code+' '+conf['name']
     sy, added = stock_targets(spec,code,tables)
     columns = conf['columns']; ages = spec['ages']; censor = conf['censor']
-    failures, scores, seen = [], [], set()
+    failures, scores, slots, seen, seen_proof = [], [], [], set(), set()
     grain_flags = defaultdict(dict); reached = set(); bad_flags = set()
     for grain in ('brood','return'):
         for v in tables['detail_'+grain+'_flags']:
@@ -53,11 +68,12 @@ def account(spec, code, tables, obs, proofs):
     def fail(table,y,col,a,kind,field):
         failures.append(dict(table=table,stock=code,year=y,column=col,age=a,**{'class':kind},field=field))
 
-    def grade(table,v,*,excluded=None,pending=(),reason=None,failed=False):
-        status = ('excluded: '+excluded if excluded else 'censored: '+reason if reason else
-                  'pending: '+pending[0] if pending else 'matched')
-        scores.append(dict(table=table,stock=code,year=v['year'],column=v['column'],age=v.get('age',''),
-                           status=status,excluded_reason=excluded,censor_reason=reason,pending=list(pending),accounted=not failed))
+    def grade(table,v,*,excluded=None,pending=(),reason=None,failed=False,role='primary'):
+        status = 'excluded' if excluded else 'censored' if reason else 'pending' if pending else 'matched'
+        row = dict(table=table,stock=code,year=v['year'],column=v['column'],age=v.get('age',''),role=role,
+                   status=status,excluded_reason=excluded,censor_reason=reason,pending=list(pending),accounted=not failed)
+        if table != 'absent_recruit': scores.append(row)
+        return row
 
     def check_flags(p,v,a,expanded):
         if set(p.get('flags',{})) != {'brood','return'}: return False
@@ -78,23 +94,29 @@ def account(spec, code, tables, obs, proofs):
 
     def measure(table,v,*,expanded=False):
         y,col = v['year'],v['column']; is_added = y in added
-        a = v['age'] if expanded else columns.get(col,{}).get('age','')
-        pids = list(columns.get(col,{}).get('pending',[]))
-        if is_added: pids.insert(0,'P6')
+        meta = spec['recruit'] if expanded else columns.get(col,{})
+        a = v['age'] if expanded else meta.get('age','')
+        pids = list(meta.get('pending',[]))
+        if is_added: pids.append('P6')
         reason = censor.get(str(y)); exclusion = None if expanded or col in columns else 'X4'
         if exclusion:
-            grade(table,v,excluded=exclusion,reason=reason); return
-        key = label,y,col,a; seen.add(key); before = len(failures)
+            grade(table,v,excluded=exclusion,reason=reason,role='out of scope'); return
+        key = label,y,meta['stage'],meta['estimand'],a
+        pk = label,y,col,a
+        require(key not in seen and pk not in seen_proof, 'ambiguous projected slot')
+        seen.add(key); seen_proof.add(pk); before = len(failures)
         reached.add(('brood',y))
         if expanded: reached.add(('return',y+int(a[0])))
         def wrong(kind,field): fail(table,y,col,a,kind,field)
-        for store,name in [(obs,'observations'),(proofs,'evidence')]:
-            size = len(store.get(key,[]))
+        for store,k,name in [(obs,key,'observations'),(proofs,pk,'evidence')]:
+            size = len(store.get(k,[]))
             if size != 1: wrong('row missing' if not size else 'row extra',name)
         if len(obs.get(key,[])) == 1:
             row = obs[key][0]; recs = v['records']
             wit = (recs[0] if recs else None) if is_added else v.get('witness_record')
-            for field,value in dict(source=v['source'],source_record=str(recs[0]) if recs else '',
+            for field,value in dict(source=v['source'],source_column=col,source_record=str(recs[0]) if recs else '',
+                                    event_year_basis=meta['basis'],event_year=str(y+(int(a[0]) if expanded else meta['offset'])),
+                                    age_basis=meta.get('age_basis',''),version=spec['edition'],unit='fish',uncertainty='not supplied',
                                     detailed_recruit_record=str(wit) if expanded and wit else '').items():
                 if row.get(field) != value: wrong('state differs',field)
             if row['status'] != STATUS[v['state']] or (v['state']!='value' and row['value']!=''):
@@ -103,14 +125,15 @@ def account(spec, code, tables, obs, proofs):
                 try: kind = comparison(v['token'],row['value'],brood=False)
                 except ValueError: kind = 'state differs'
                 wrong(kind,'value')
-        if len(proofs.get(key,[])) == 1:
-            proof = proofs[key][0]
+        if len(proofs.get(pk,[])) == 1:
+            proof = proofs[pk][0]
             if not check_flags(proof,v,a,expanded): wrong('state differs','flags')
             for field,value in dict(state=v['state'],records=v['records'],censored=bool(reason)).items():
                 if proof.get(field) != value: wrong('state differs',field)
             if proof.get('added_brood',False) is not is_added: wrong('state differs','added_brood')
-            if sorted(proof.get('pending',[])) != sorted(spec['pending'][i] for i in pids): wrong('state differs','pending')
-        grade(table,v,pending=pids,reason=reason,failed=len(failures)!=before)
+            if proof.get('pending') != [spec['pending'][i] for i in pids]: wrong('state differs','pending')
+        primary = grade(table,v,pending=pids,reason=reason,failed=len(failures)!=before)
+        slots.append(dict(primary,role='slot',age=a,stage=meta['stage'],estimand=meta['estimand']))
 
     for v in tables['summary_cells']:
         col = v['column']; expanded = col.startswith('recruits_age')
@@ -121,7 +144,8 @@ def account(spec, code, tables, obs, proofs):
         for v in tables[table]:
             y = v['year']
             if y not in added:
-                grade(table,v,excluded='X3' if y in sy else 'X1',reason=censor.get(str(y))); continue
+                grade(table,v,excluded='X3' if y in sy else 'X1',reason=censor.get(str(y)),
+                      role='witness only' if y in sy else 'out of scope'); continue
             if expanded: present.add((y,v['age']))
             measure(table,v,expanded=expanded)
     for y,a in sorted({(y,a) for y in added for a in ages} - present):
@@ -132,15 +156,15 @@ def account(spec, code, tables, obs, proofs):
         for col,v in group.items():
             table = 'detail_'+grain+'_flags'; bad = (grain,y,col) in bad_flags
             if bad: fail(table,y,col,'','state differs','joined records/tokens')
-            grade(table,v,excluded=None if (grain,y) in reached else 'X5',failed=bad)
-    for key in sorted((obs.keys()|proofs.keys()) - seen):
-        stock,y,col,a = key
-        for store,name in [(obs,'observations'),(proofs,'evidence')]:
-            if key in store: fail(name,y,col,a,'row extra',stock)
-    reasons = Counter(reason for row in scores if row['accounted'] for reason in
+            grade(table,v,excluded=None if (grain,y) in reached else 'X5',failed=bad,
+                  role='flag only' if (grain,y) in reached else 'out of scope')
+    for store,expected,name in [(obs,seen,'observations'),(proofs,seen_proof,'evidence')]:
+        for stock,y,*measure,a in sorted(store.keys()-expected):
+            fail(name,y,' / '.join(measure),a,'row extra',stock)
+    reasons = Counter(reason for row in scores+slots if row['accounted'] for reason in
                       [row['excluded_reason'],row['censor_reason'],*row['pending']] if reason)
-    return dict(counts=dict(Counter(row['status'] for row in scores if row['accounted'])),reason_counts=dict(reasons),
-                failures=failures,cells=scores)
+    counts = {name:dict(Counter(r['status'] for r in rows if r['accounted'])) for name,rows in [('raw',scores),('slots',slots)]}
+    return dict(counts=counts,reason_counts=dict(reasons),failures=failures,cells=scores,slots=slots)
 
 
 def score(spec_path, oracle, stock, d1):

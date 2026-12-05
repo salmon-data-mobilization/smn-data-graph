@@ -10,6 +10,8 @@ from cohort import recipe
 def invented(root):
     r=recipe.load(recipe.DEFAULT)
     r.pop('added_broods',None); r['expect'].pop('added_years',None)
+    for m in r['measure']: m.pop('added_column',None)
+    r['expect'].pop('censored_years',None); r['expect']['locators']=['summary:total_broodyr_spawners','detail:num_recruits']
     r.update(edition='test',row_set='detail',ages=['31','52'])
     r['identity'].update(code='88',name='Invented')
     r['flags']={'brood':['channel'],'return':['event']}
@@ -70,9 +72,15 @@ def test_added_broods_are_labelled_not_backfilled(tmp_path):
     replace_rows(tmp_path, r, 'detail', rows)
     before = json.dumps(recipe.extract(r,tmp_path)[:2]).encode()
     r['added_broods'] = dict(source='detail', through=1999, pending=['selection unknown'])
+    for m in r['measure']: m['added_column'] = m.get('witness',m['column'])
     r['expect']['added_years'] = []
     assert json.dumps(recipe.extract(r,tmp_path)[:2]).encode() == before
     r['added_broods']['through'] = 2001; r['expect']['added_years'] = [2001]
+    for bad in ('blank', 'missing'):
+        rule = copy.deepcopy(r)
+        if bad == 'blank': rule['measure'][0]['added_column'] = 'unknown'
+        else: del rule['measure'][0]['added_column']
+        with pytest.raises(ValueError, match='added .*column'): recipe.extract(rule,tmp_path,selected=[2000])
     obs, evidence, _, _, years = recipe.extract(r,tmp_path)
     assert years == [2000,2001] and json.dumps([obs[:5],evidence[:5]]).encode() == before
     assert [r['value'] for r in obs[5:]] == ['55','1.20','','0','']

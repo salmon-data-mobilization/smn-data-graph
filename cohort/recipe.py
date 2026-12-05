@@ -76,7 +76,8 @@ def validate(r):
     expanded=set()
     for m in r['measure']:
         require(m['source'] in ('summary','detail') and m['estimand'] and m['basis'],'unknown authority or facet')
-        require(set(m)<=set('stage estimand source column basis offset age age_basis expand pending witness compare terms'.split()),'unknown measure field')
+        require(('added_column' in m) == ('added_broods' in r), 'partial added column declaration')
+        require(set(m)<=set('stage estimand source column added_column basis offset age age_basis expand pending witness compare terms'.split()),'unknown measure field')
         require(all(re.fullmatch(r'(https?://|urn:)\S+',t) for t in m.get('terms',[])),'invalid term IRI')
         ages=r['ages'] if 'expand' in m else [m.get('age','')]
         if 'expand' in m:
@@ -107,6 +108,10 @@ def extract(recipe, intake, selected=None):
     """Return D1 and its per-cell policy/locator evidence; never impute a missing row."""
     validate(recipe); paths=inputs(recipe,intake); ident=recipe['identity']; summary={}; detail={}
     by_brood=defaultdict(list); by_return=defaultdict(list); brood_only=set()
+    if 'added_broods' in recipe:
+        with paths[recipe['added_broods']['source']].open(encoding='utf-8-sig',newline='') as f:
+            header = next(csv.reader(f), [])
+        require(all(m['added_column'] in header for m in recipe['measure']), 'added source column missing')
     for name,dest in [('summary',summary),('detail',detail)]:
         for i,r in records(paths[name]):
             if i==2:
@@ -150,8 +155,7 @@ def extract(recipe, intake, selected=None):
                 src=m['source']; col=m['column'].replace('{age}',age); expanded='expand' in m
                 if y in added:
                     src = rule['source']
-                    if expanded and m['source']=='summary':
-                        col = m.get('witness','num_recruits')
+                    col = m['added_column']
                 event=y+(int(age[0]) if expanded else m['offset']); witness=detail.get((y,age)) if expanded else None
                 if src=='summary':
                     rows=[summary[y]] if y in summary else []
@@ -169,12 +173,12 @@ def extract(recipe, intake, selected=None):
                 method=''
                 if witness:
                     d=witness[1]; method=d['run_size_type']+'; '+d['age_comp_method']
-                    if 'witness' in m and rows:
+                    if 'witness' in m and rows and y not in added:
                         other=d[m['witness']]; ok=token==other
                         if not ok and m['compare']=='decimal' and state=='value' and other not in ('NA',''):
                             ok=Decimal(token)==Decimal(other)
                         require(ok,'detailed witness differs')
-                elif 'witness' in m:
+                elif 'witness' in m and y not in added:
                     require(state!='value','no detailed witness')
                 obs.append(dict(stock=f"PSC:{ident['code']} {ident['name']}",brood_year=y,stage=m['stage'],estimand=m['estimand'],age=age,
                                 age_basis=recipe['notation'] if expanded else m.get('age_basis',''),event_year_basis=m['basis'],event_year=event,

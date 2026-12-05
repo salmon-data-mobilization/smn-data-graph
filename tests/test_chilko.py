@@ -25,7 +25,7 @@ def test_year_selection_is_repeatable_and_guards_existing_outputs(tmp_path, monk
     fake_rows = [dict(base, **counts, broodyr=y, **{'recruits_age'+a:'NA' for a in c.AGES}) for y in range(2014, 2020)]
     next(row for row in fake_rows if row['broodyr'] == 2018).update(total_broodyr_age1_smolt='NA', total_broodyr_age2_smolt='NA')
     c.write_csv(local(c.SUMMARY), fake_rows)
-    c.write_csv(local(c.DETAIL), [], ['age', *base, 'broodyr','num_recruits'])
+    c.write_csv(local(c.DETAIL), [], ['age', *base, *counts, 'broodyr','num_recruits'])
     c.write_csv(local(c.PS), [], ['region','species_name','cuid','year'])
     local(c.DOC).write_bytes(b'invented documentation')
     pins = {p: hashlib.sha256(local(p).read_bytes()).hexdigest() for p in c.PINS}
