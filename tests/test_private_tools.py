@@ -27,3 +27,10 @@ def test_no_unreviewed_disclosure(tmp_path):
     assert reviewed_packet(candidate,candidate,bind,bind)==candidate
     assert not reviewed_packet(candidate,candidate,bind,dict(bind,prior_reports='new'))
     assert not reviewed_packet(candidate,{'rows':8},bind,bind)
+
+
+def test_exception_frame_has_no_private_text(tmp_path):
+    src=tmp_path/'example.py'; src.write_text("raise ValueError('hidden example')\n")
+    result=run(tmp_path/'logs',[sys.executable,str(src)],sources=[src])
+    assert result['frames']==[['example.py',1,'<module>']] and result['exception']=='ValueError'
+    assert 'hidden example' not in json.dumps(result)
