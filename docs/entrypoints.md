@@ -6,7 +6,10 @@ One line per feature: the command to run and the document to read. Add a feature
 |---|---|---|
 | Cohort store (D1 → Parquet, DuckDB, generated RDF) | `python -m cohort.slice build EXPORT NEW_STORE --dataset ID` | [cohort.md](cohort.md) |
 | SDP observations into the cohort store | `python -m cohort.slice sdp PACKAGE NEW_OUTPUT --table T --structure S` | [cohort.md](cohort.md#direct-sdp-input) |
-| Chilko D1 export (all PSC brood years by default; optional inclusive range) | `python3 -I cohort/chilko.py --intake INTAKE --output NEW_OUTPUT [--years FIRST-LAST]` | [cohort/README.md](../cohort/README.md) |
+| PSC population D1 and policy evidence | `python -m cohort.recipe RECIPE.toml INTAKE NEW_OUTPUT` | [recipes.md](recipes.md) |
+| Private source diagnostics | `python scripts/private_run.py --logs DIR -- python -m cohort.private_tools --help` | [recipes.md](recipes.md#build-and-check-locally) |
+| Round ledger validation and trends | `python scripts/round_ledger.py ROUNDS.csv` | [recipes.md](recipes.md#build-and-check-locally) |
+| Chilko five-file RC2 input (optional inclusive range) | `python -m cohort.chilko --intake INTAKE --output NEW_OUTPUT [--years FIRST-LAST]` | [Chilko pilot](../cohort/README.md), [recipes.md](recipes.md) |
 | Native brood-year survival (local, exact arithmetic; output rounded to 12 decimal places, ties to even) | `python -m cohort.survival RC2 NATIVE.csv` | [release.md](release.md) |
 | Guarded Chilko request and receipt (local descriptive pilot) | `python -m cohort.chilko_guard RC2 --trusted-manifest-sha256 DIGEST < REQUEST.json` | [release.md](release.md#guarded-chilko-pilot) |
 | Extract Akenhead Table 1 text layer (requires Poppler `pdftotext`); compare its components and derived intervals (local only) | `python -I cohort/akenhead_extract.py BULLETIN.pdf NEW_EXTRACT.csv`; `python -m cohort.akenhead_compare RC2 EXTRACT.csv OUTPUT_DIR` | [release.md](release.md) |
