@@ -34,6 +34,9 @@ DESCRIPTIONS = {
     'rights': 'Key in the supplied rights register.', 'holds': 'Sorted hold tokens; none alone when empty.',
     'assumptions': 'Sorted assumption IDs from the supplied rulings; none when empty. See codes for full statements.',
     'source_flags': 'Publisher flags on the source record(s), independent of evidence status. See codes and PSC stock-recruit data documentation.',
+    'recipe_evidence': 'Full paired native recipe evidence (JSON), including attribution limits, source states, flags and holds.',
+    'censor_reason': 'Censor reason code for the brood from the pinned oracle spec, absent for an uncensored brood.',
+    'value_lexical': 'Original recipe value token when present; the source status distinguishes non-value states.',
 }
 KINDS = {'INTEGER': 'integer', 'BIGINT': 'integer', 'VARCHAR': 'string', 'DOUBLE': 'number', 'DATE': 'date',
          'DECIMAL(38,12)': 'number'}
@@ -65,8 +68,10 @@ def write_package(folder, tables, rights, assumptions, dataset='cohort-rc1'):
         meta = dict(dataset_id=dataset, table_id=table)
         frame = pd.DataFrame(rows, columns=names)
         resources[table] = frame
+        native_only = table == 'native_only'
         metadata.append(dict(**meta, file_name=f'data/{table}.csv', table_label=table, primary_key='row_id',
-                             description=USE, observation_unit='One stated estimate' if table == 'observations' else 'One stage-window statistic'))
+                             description='Native evidence only. Not for joins, event-year grouping or derived/comparable cells.' if native_only else USE,
+                             observation_unit='One stage-window statistic' if table == 'exposures' else 'One stated estimate'))
         for col, dtype in zip(names, types, strict=True):
             kind = KINDS[dtype]
             if kind == 'integer':
@@ -75,7 +80,9 @@ def write_package(folder, tables, rights, assumptions, dataset='cohort-rc1'):
                     if col in {'rights', 'evidence_status', 'holds', 'assumptions', 'source_flags'} else 'temporal' if kind == 'date' else 'attribute')
             description = DESCRIPTIONS[col]
             if col == 'stage':
-                description = 'Life stage for the stated estimate.' if table == 'observations' else 'Conventional exposure window name, not a D1 life stage.'
+                description = 'Conventional exposure window name, not a D1 life stage.' if table == 'exposures' else 'Life stage for the stated estimate.'
+            if col == 'event_year' and native_only:
+                description = 'Source-native convention only; not a verified calendar attribution.'
             dictionary.append(dict(**meta, column_name=col, column_label=col.replace('_', ' '), column_role=role,
                                    column_description=description, required=col in COMMON or col == 'source_flags', value_type=kind))
         # Codes describe both the closed token vocabulary and literal composite cell values.

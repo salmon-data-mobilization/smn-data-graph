@@ -359,6 +359,12 @@ def single_build(root, d2, out, cfg=Inputs(), rc2=False):
 def check(out, other=None):
     manifest = read_json(out / 'manifest.json')
     require({k: v for k, v in tree(out).items() if k != 'manifest.json'} == manifest['outputs'], 'output hash mismatch')
+    if manifest.get('profile') == 'cohort-rc3':
+        from cohort import release_rc3
+        release_rc3.check(out, manifest)
+        if other:
+            require(tree(out) == tree(other), 'two builds differ')
+        return
     with duckdb.connect() as db:
         for t in TABLES:
             db.read_parquet(str(out / f'{t}.parquet')).create_view(t)
@@ -396,12 +402,19 @@ def main():
     b.add_argument('--psc-refetch', default=PSC_FETCH)
     b.add_argument('--pse-refetch')
     b.add_argument('--rc2', action='store_true', help='RC2 package identity and declared 2015–2019 D2 scope')
+    r = sub.add_parser('rc3', help='build local RC3 from a pinned view and intake-relative admission plan')
+    r.add_argument('intake', type=Path)
+    r.add_argument('plan')
+    r.add_argument('output', type=Path)
     c = sub.add_parser('check')
     c.add_argument('output', type=Path)
     c.add_argument('other', type=Path, nargs='?')
     args = p.parse_args()
     if args.command == 'build':
         build(args.intake, args.output, args.d2, Inputs(tuple(args.d1), args.rules, args.psc_refetch, args.pse_refetch), args.rc2)
+    elif args.command == 'rc3':
+        from cohort import release_rc3
+        release_rc3.build(args.intake, args.plan, args.output)
     else:
         check(args.output, args.other)
     print(json.dumps(read_json(args.output / 'manifest.json')['join'], sort_keys=True))

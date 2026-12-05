@@ -87,7 +87,7 @@ class SourceFlags:
 
     def for_row(self, row):
         flags = set()
-        if row['source'] == PSC:
+        if row['source'] in (PSC, DETAIL):
             brood = row['population'], row['brood_year']
             if row['detailed_recruit_record'] is not None:
                 source_brood, age, flags = self.rows[row['detailed_recruit_record']]
