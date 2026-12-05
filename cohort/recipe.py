@@ -91,7 +91,7 @@ def inputs(recipe, intake):
 def extract(recipe, intake, selected=None):
     """Return D1 and its per-cell policy/locator evidence; never impute a missing row."""
     validate(recipe); paths=inputs(recipe,intake); ident=recipe['identity']; summary={}; detail={}
-    by_brood=defaultdict(list); by_return=defaultdict(list)
+    by_brood=defaultdict(list); by_return=defaultdict(list); brood_only=set()
     for name,dest in [('summary',summary),('detail',detail)]:
         for i,r in records(paths[name]):
             if i==2:
@@ -100,10 +100,18 @@ def extract(recipe, intake, selected=None):
                 continue
             require(r['production_stock_name']==ident['name'],'stock code/name mismatch')
             y=int(r['broodyr']); key=y if name=='summary' else (y,r['age'])
-            require(key not in dest,'nonunique source key'); dest[key]=(i,r)
             if name=='detail':
-                require(re.fullmatch('[2-9][1-9]',r['age']) and int(r['returnyr'])==y+int(r['age'][0]),'inconsistent calendar')
-                by_brood[y].append((i,r)); by_return[int(r['returnyr'])].append((i,r))
+                by_brood[y].append((i,r))
+                if r['age'] in ('', 'NA'):
+                    # A brood-level record is evidence for its brood, never for a return.
+                    require(r['returnyr'] in ('', 'NA') and r['num_recruits'] in ('', 'NA'), 'inconsistent calendar')
+                    require(y not in brood_only, 'duplicate brood-only record')
+                    brood_only.add(y)
+                    continue
+                require(re.fullmatch('[2-9][1-9]',r['age']) and r['returnyr'].isdecimal()
+                        and int(r['returnyr'])==y+int(r['age'][0]),'inconsistent calendar')
+                by_return[int(r['returnyr'])].append((i,r))
+            require(key not in dest,'nonunique source key'); dest[key]=(i,r)
     available=set(summary if recipe['row_set']=='summary' else by_brood)
     years=sorted(available if selected is None else selected)
     require(years and len(set(years))==len(years) and set(years)<=available,'brood years absent from row set')

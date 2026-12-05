@@ -76,7 +76,7 @@ evidence = 'reference fixtures: age4_return slot; separate independence ruling r
 relation = 'pending'
 
 [flags]
-brood = ['hatchery_supplementation','active_spawning_channel','major_spawn_event','exclude_SR_modelling_spawners']
+brood = ['hatchery_supplementation','active_spawning_channel','major_spawn_events','exclude_SR_modelling_spawners']
 return = ['big_bar_flag','run_size_type','age_comp_method','stock_ID_quality','exclude_SR_modelling_recruits']
 
 [censor]

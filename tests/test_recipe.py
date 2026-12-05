@@ -44,3 +44,33 @@ def test_recipe_refuses_unruled_changes(tmp_path):
                    lambda v:v['measure'][-1].update(compare='exact token'),lambda v:v['flags']['return'].append('channel')):
         v=copy.deepcopy(r); mutate(v)
         with pytest.raises(ValueError): recipe.extract(v,tmp_path)
+
+
+def test_detail_brood_without_age_is_not_a_return(tmp_path):
+    """A detail-defined brood may have parent evidence before any aged returns."""
+    conf = invented(tmp_path)
+    path = tmp_path / 'detail.csv'
+    with path.open(encoding='utf-8', newline='') as f:
+        sample = next(csv.DictReader(f))
+    parent = dict(sample, broodyr='2088', age='NA', returnyr='NA', num_recruits='NA', channel='juvenile survey')
+
+    def replace_detail(row):
+        with path.open('w', encoding='utf-8', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=sample)
+            writer.writeheader()
+            writer.writerows([sample, row])
+        conf['sources']['detail']['sha256'] = recipe.digest(path)
+
+    replace_detail(parent)
+    obs, proof, _, detail, years = recipe.extract(conf, tmp_path)
+    assert years == [2000, 2088]
+    assert all(p['flags']['brood'] == [{'record': 3, 'channel': 'juvenile survey'}] for p in proof[-3:])
+    assert all(p['flags']['return'] == [] and p['censored'] for p in proof[-3:])
+    assert not any(row['detailed_recruit_record'] for row in obs[-3:])
+    assert all(key[1] != 'NA' for key in detail)  # input to the reference roll-up
+
+    for bad in (dict(parent,num_recruits='0'), dict(parent,returnyr='2092'), dict(parent,age='52'),
+                dict(parent,age='52',returnyr='2092')):
+        replace_detail(bad)
+        with pytest.raises(ValueError, match='calendar'):
+            recipe.extract(conf, tmp_path)
