@@ -5,6 +5,7 @@ run a predicate on one private cell: even its exit status would be a leak.
 """
 import argparse
 import ast
+import hashlib
 import json
 import os
 import subprocess
@@ -79,15 +80,70 @@ def reviewed_packet(candidate, reviewed, binding, review_binding):
     return reviewed
 
 
+def disclosure(review, pin, facts, context):
+    """Local operator pins a whole pre-reviewed export and disclosure context.
+
+    Compare exact selected facts locally (no oracle accepting model queries).
+    The operator controls all paths and the expected pin, never the requester.
+    Use this only inside an already-wrapped job; paths/parse errors stay local.
+    """
+    data=review.read_bytes()
+    if hashlib.sha256(data).hexdigest()!=pin: return {}
+    policy=json.loads(data); packet=policy['packet']; kind=policy['kind']
+    # No unreviewed metadata, arbitrary names, exception text or parameter IDs.
+    if kind=='profile':
+        if set(packet)-{'file','series'}: return {}
+        if set(packet.get('file',{}))-{'sha256','rows','columns'}: return {}
+        if any(set(row)!={'stock','column','first','last','gaps','present'} or row['first']>=row['last'] for row in packet.get('series',[])): return {}
+        if packet.get('file') and facts['file'].get('rows',0)<2: return {}
+        actual={}
+        if 'file' in packet: actual['file']={k:facts['file'].get(k) for k in packet['file']}
+        if 'series' in packet: actual['series']=[row for row in packet['series'] if row in facts['series']]
+    elif kind=='classify':
+        classes={'row missing','row extra','state differs','format differs','number differs'}
+        if set(packet)-{'differences','counts'} or set(packet.get('counts',{}))-classes: return {}
+        if any(set(row)!={'file','stock','year','age','column','kind'} or row['kind'] not in classes for row in packet.get('differences',[])): return {}
+        if any(n<2 for n in packet.get('counts',{}).values()): return {}
+        actual={}
+        if 'counts' in packet: actual['counts']={k:facts['counts'].get(k) for k in packet['counts']}
+        if 'differences' in packet: actual['differences']=[row for row in packet['differences'] if row in facts['differences'] and facts['counts'][row['kind']]>1]
+    else: return {}
+    return reviewed_packet(actual,packet,context,policy['binding'])
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--logs', type=Path, required=True); p.add_argument('--cwd', type=Path)
     p.add_argument('--reviewed-code',type=Path,action='append',default=[])
+    p.add_argument('--facts',type=Path); p.add_argument('--review',type=Path); p.add_argument('--review-pin'); p.add_argument('--binding',type=Path)
+    p.add_argument('--release-manifest',type=Path,action='append',default=[],help='operator-selected complete, verified D1/RC2 manifest')
+    p.add_argument('--suite-label',choices=('invented-disclosure','invented-recipe','invented-ledger','repository-suite','sdk-acceptance'))
     p.add_argument('command', nargs=argparse.REMAINDER)
     args = p.parse_args()
     cmd = args.command[1:] if args.command[:1]==['--'] else args.command
     try:
         result = run(args.logs, cmd, args.cwd,args.reviewed_code)
+        if result['exit']==0:
+            suites={'invented-disclosure':['tests/test_private_tools.py'],'invented-recipe':['tests/test_recipe.py'],
+                    'invented-ledger':['tests/test_round_ledger.py'],'repository-suite':['tests']}
+            approved=(cmd==[sys.executable,'-m','pytest','-q','-p','no:cacheprovider',*suites.get(args.suite_label,[])])
+            if args.suite_label=='sdk-acceptance':
+                approved=cmd==[sys.executable,'-m','unittest','discover','-s','tests','-p','sdk_cohort_acceptance.py']
+            if args.suite_label and approved: result['test']={args.suite_label:'passed'}
+            if args.release_manifest:
+                hashes=[]
+                for path in args.release_manifest:
+                    manifest=json.loads(path.read_bytes())
+                    d1={'observations.csv','coverage.csv','reference_checks.csv','pse_comparison.csv'}
+                    rc={'observations.parquet','exposures.parquet'}
+                    if (path.name!='manifest.json' or not manifest.get('inputs') or not
+                        (set(manifest['outputs'])==d1 or rc<=manifest['outputs'].keys())):
+                        raise ValueError('not a recognized product manifest')
+                    with path.open('rb') as f: hashes.append(hashlib.file_digest(f,'sha256').hexdigest())
+                result['sha256']=hashes
+        if result['exit']==0 and all((args.facts,args.review,args.review_pin,args.binding)):
+            packet=disclosure(args.review,args.review_pin,json.loads(args.facts.read_bytes()),json.loads(args.binding.read_bytes()))
+            if packet: result['reviewed']=packet
     except Exception as error:
         result = dict(exit=1, exception=type(error).__name__, frames=frames(error))
     print(json.dumps(result))
