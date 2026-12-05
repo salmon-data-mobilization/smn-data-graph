@@ -19,7 +19,7 @@ near_misses = [
   'a documentation figure used as an expectation',
   'stock_broodyr_age used as a key',
   'a return flag joined on brood year, or a brood flag on return year',
-  'NA read as zero or as not affected; an absent brood year read as zero',
+  'NA read as zero, as not affected or as no channel; an absent brood year read as zero',
   'a recruit total over ages for a censored brood year read as complete',
   'a dominance, cycle-line or natural-origin label',
   'summary has no publisher flags',
