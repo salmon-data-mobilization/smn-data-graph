@@ -129,18 +129,22 @@ def d1_rows(root, cfg=Inputs(), denied=None):
         else:
             rows = records(path / 'observations.csv')
         for row in rows:
-            require(list(row) == FIELDS, 'unexpected D1 header')
-            result = {}
-            for col, token in row.items():
-                if col == 'value':
-                    v = number(token)
-                elif D1_TYPES.get(col) == 'INTEGER':
-                    v = int(token) if token else None
-                else:
-                    v = token or None
-                result[RENAMES.get(col, col)] = v
-            result['age_european'] = Age.parse(result['age']).european if result['age_basis'] in FULL_AGES else None
-            yield result
+            yield typed_d1(row)
+
+
+def typed_d1(row, *, comparable=True):
+    require(list(row) == FIELDS, 'unexpected D1 header')
+    result = {}
+    for col, token in row.items():
+        if col == 'value':
+            v = number(token)
+        elif D1_TYPES.get(col) == 'INTEGER':
+            v = int(token) if token else None
+        else:
+            v = token or None
+        result[RENAMES.get(col, col)] = v
+    result['age_european'] = Age.parse(result['age']).european if comparable and result['age_basis'] in FULL_AGES else None
+    return result
 
 
 def pse_rows(root, meta, folder=PSE_DIR):

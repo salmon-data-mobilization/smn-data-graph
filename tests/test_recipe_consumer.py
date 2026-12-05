@@ -163,6 +163,24 @@ def test_recordless_slot_identity_includes_age_and_brood(tmp_path, monkeypatch):
                           [str(out/'cohort.parquet')]).fetchone() == (3,)
 
 
+def test_event_year_alone_requires_resolved_p2():
+    assert policy.reasons({'pending': [P2]}, 'event year') == [P2]
+
+
+def test_sidecars_take_precedence_over_pinned_observations(tmp_path, monkeypatch, capsys):
+    folder = export(tmp_path, monkeypatch, [P2])
+    csv = folder/'observations.csv'
+    monkeypatch.setattr(policy, 'LEGACY_D1', {recipe.digest(csv)})
+    table = tmp_path/'paths.csv'
+    write_csv(table, [r for r in d1_join.records(csv) if r['age_basis'] in d1_join.FULL_AGES])
+    monkeypatch.setattr('sys.argv', ['join', str(table), str(csv)])
+    assert d1_join.main() == 1
+    assert P2 in capsys.readouterr().out
+    denied = policy.Abstentions()
+    list(release.d1_rows(tmp_path, SimpleNamespace(d1=[folder.name]), denied))
+    assert [r['reason'] for r in denied.report()] == [P2]
+
+
 @pytest.mark.parametrize('mutation', ['pending','holds','flags','censored','rights','compare'])
 def test_policy_regression(tmp_path, mutation):
     base = tmp_path/'pinned'; base.mkdir()
