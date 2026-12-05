@@ -1,0 +1,57 @@
+kind = 'dwc'
+archive = 'TINRO'
+shared = 'iys.toml'
+station_regex = '^IYS2022-TINRO-(?P<zone>[0-9]+)-(?P<station>[0-9]+)-(?P<gear>Trawl)$'
+note_type = 'Trawl'
+
+[offsets]
+'+12' = '+12:00'
+
+[absent]
+measurement = ['measurementMethod']
+
+[duration]
+unit = 'minutes'
+same_event_unit = false
+
+[bundles.archive]
+key = "trawl-2022-tinro-dwca"
+path = "iys/raw/trawl-2022-tinro-dwca"
+zip = "dwca.zip"
+sha256 = "416df672b37577095a6629e319abceff710e2dc901197fd577f6ca768b5109b1"
+provenance = "PROVENANCE.txt"
+provenance_sha256 = "8c7f94cde046983fb55f8ba47aa2692d87b3b4a76e704133a5dd1b88474b653e"
+doi = "10.21966/wevm-ww19"
+licence = "CC-BY-4.0"
+holds = "local-only"
+rights_url = "http://creativecommons.org/licenses/by/4.0/legalcode"
+
+[bundles.archive.members.eml]
+member = "eml.xml"
+extracted = "x/eml.xml"
+sha256 = "91b50cc97a3afa7832294004d02dbe56a8e965a8319430d67cb4c7bb6d19e49d"
+
+[bundles.archive.members.meta]
+member = "meta.xml"
+extracted = "x/meta.xml"
+sha256 = "f679cd032b9ea896c1c9c5de6b690c3adc0cf57f060d0f2336124674dff6669d"
+
+[bundles.archive.members.event]
+member = "event.txt"
+extracted = "x/event.txt"
+sha256 = "41dd19c0c2f37868ec9db1acbb26c29be322a4a2b97414ae236363c1e57ce164"
+
+[bundles.archive.members.occurrence]
+member = "occurrence.txt"
+extracted = "x/occurrence.txt"
+sha256 = "c1f95ad07fa4fcc2c07e28da4abe030ccb7269640b00a1b600ea55a1a963bff4"
+
+[bundles.archive.members.measurement]
+member = "extendedmeasurementorfact.txt"
+extracted = "x/extendedmeasurementorfact.txt"
+sha256 = "d8ed6a53f8049d19d8f42b5b564fc0a3934a1a91cadbd84e7cb492df486edfec"
+
+[bundles.archive.members.relationship]
+member = "resourcerelationship.txt"
+extracted = "x/resourcerelationship.txt"
+sha256 = "6e84af5f226f946c68843b1e2738fff2f2fa7126ca29cad8a877207796dff2a1"

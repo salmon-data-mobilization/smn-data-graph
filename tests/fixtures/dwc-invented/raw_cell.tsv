@@ -1,0 +1,93 @@
+src	file	record	column	header	header_state	token	token_state	cell_type	cell_type_state	cell_type_reason	labels	licence	edition	attribution	holds
+archive	event	2	1	eventID	value	Tow:Q	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	2	datasetID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	3	bibliographicCitation	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	4	eventDate	value	2040-06-07T00:00:00Z/2040-06-07T00:09:00Z	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	5	decimalLatitude	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	6	decimalLongitude	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	7	geodeticDatum	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	8	coordinateUncertaintyInMeters	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	9	footprintWKT	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	10	minimumDepthInMeters	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	11	maximumDepthInMeters	value	70	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	12	samplingEffort	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	13	sampleSizeValue	value	9	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	14	sampleSizeUnit	value	minutes	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	15	year	value	2040	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	event	2	16	id	value	Tow:Q	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	2	1	occurrenceID	value	Tow:Q:alpha	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	2	2	eventID	value	Tow:Q	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	2	3	scientificName	value	Invented fish	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	2	4	scientificNameID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	2	5	verbatimIdentification	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	2	6	lifeStage	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	2	7	sex	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	2	8	occurrenceStatus	value	present	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	2	9	individualCount	value	0	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	2	10	id	value	Tow:Q	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	3	1	occurrenceID	value	Tow:Q:alpha:one	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	3	2	eventID	value	Tow:Q	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	3	3	scientificName	value	Invented fish	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	3	4	scientificNameID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	3	5	verbatimIdentification	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	3	6	lifeStage	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	3	7	sex	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	3	8	occurrenceStatus	value	present	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	3	9	individualCount	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	3	10	id	value	Tow:Q	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	4	1	occurrenceID	value	Tow:Q:gone:fish	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	4	2	eventID	value	Tow:Q	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	4	3	scientificName	value	Invented fish	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	4	4	scientificNameID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	4	5	verbatimIdentification	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	4	6	lifeStage	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	4	7	sex	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	4	8	occurrenceStatus	value	present	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	4	9	individualCount	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	occurrence	4	10	id	value	Tow:Q	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	2	1	id	value	Tow:Q	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	2	2	occurrenceID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	2	3	measurementID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	2	4	measurementType	value	vessel	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	2	5	measurementTypeID	value	vessel	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	2	6	measurementValue	value	V	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	2	7	measurementValueID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	2	8	measurementUnit	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	2	9	measurementUnitID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	2	10	measurementMethod	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	3	1	id	value	Tow:Q	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	3	2	occurrenceID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	3	3	measurementID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	3	4	measurementType	value	duration	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	3	5	measurementTypeID	value	duration	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	3	6	measurementValue	value	9	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	3	7	measurementValueID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	3	8	measurementUnit	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	3	9	measurementUnitID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	3	10	measurementMethod	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	4	1	id	value	Tow:Q	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	4	2	occurrenceID	value	Tow:Q:alpha	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	4	3	measurementID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	4	4	measurementType	value	count	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	4	5	measurementTypeID	value	count	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	4	6	measurementValue	value	0	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	4	7	measurementValueID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	4	8	measurementUnit	value	fish	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	4	9	measurementUnitID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	measurement	4	10	measurementMethod	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	relationship	2	1	id	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	relationship	2	2	resourceRelationshipID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	relationship	2	3	resourceID	value	Tow:Q:gone:fish	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	relationship	2	4	relatedResourceID	value	Tow:Q:alpha	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	relationship	2	5	relationshipOfResource	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	relationship	3	1	id	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	relationship	3	2	resourceRelationshipID	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	relationship	3	3	resourceID	value	Tow:Q:alpha:one	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	relationship	3	4	relatedResourceID	value	Tow:Q:alpha	value		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+archive	relationship	3	5	relationshipOfResource	value		empty		null	not a workbook cell		invented licence	edition-X	doi:example.invalid/archive	local-only
+gsi	gsi	2	1	specimen_id	value	Tow:Q:alpha:one	value		null	not a workbook cell		invented licence	sha256:3edf8afd53bf747d01e6656b963f437458ccd3b4567873d867d04bd3f2913ff5	doi:example.invalid/gsi	local-only
+gsi	gsi	2	2	IAgroup	value	x,group	value		null	not a workbook cell		invented licence	sha256:3edf8afd53bf747d01e6656b963f437458ccd3b4567873d867d04bd3f2913ff5	doi:example.invalid/gsi	local-only
+scales	Example	3	B	Specimen ID	value	Tow:Q:alpha:one	value	s	value			invented licence	sha256:c6f232e8c8eaa8bb02dc5361e64d87f71687474ab0ea8a7d5dd2c38e4da3e24b	doi:example.invalid/scales	local-only
+scales	Example	3	D	ADFG Age	value	2.60000000001	value		null	no t attribute		invented licence	sha256:c6f232e8c8eaa8bb02dc5361e64d87f71687474ab0ea8a7d5dd2c38e4da3e24b	doi:example.invalid/scales	local-only
+scales	Example	3	F	Line\nBreak	value		empty		null	no t attribute		invented licence	sha256:c6f232e8c8eaa8bb02dc5361e64d87f71687474ab0ea8a7d5dd2c38e4da3e24b	doi:example.invalid/scales	local-only
+scales	Example	3	G		absent	#REF!	error	e	value		L22	invented licence	sha256:c6f232e8c8eaa8bb02dc5361e64d87f71687474ab0ea8a7d5dd2c38e4da3e24b	doi:example.invalid/scales	local-only

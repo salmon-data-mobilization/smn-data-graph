@@ -1,0 +1,2 @@
+specimen_id	specimen_id_state	IAgroup	IAgroup_state	route	join_key	v4_record	v4_record_state	v4_record_reason	target_archive	specimen	specimen_state	specimen_reason	labels	src	licence	edition	attribution	holds
+Tow:Q:alpha:one	value	x,group	value	exact	Tow:Q:alpha:one		null	not v4 route	V	Tow:Q:alpha:one	value			archive;gsi	invented licence;invented licence	edition-X;sha256:3edf8afd53bf747d01e6656b963f437458ccd3b4567873d867d04bd3f2913ff5	doi:example.invalid/archive;doi:example.invalid/gsi	local-only;local-only

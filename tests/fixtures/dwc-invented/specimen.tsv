@@ -1,0 +1,3 @@
+archive	record	occurrenceID	occurrenceID_state	eventID	eventID_state	class	parent_catch	parent_catch_state	parent_catch_reason	scientificName	scientificName_state	sex	sex_state	lifeStage	lifeStage_state	labels	src	licence	edition	attribution	holds
+V	3	Tow:Q:alpha:one	value	Tow:Q	value	linked	Tow:Q:alpha	value		Invented fish	value		empty		empty		archive	invented licence	edition-X	doi:example.invalid/archive	local-only
+V	4	Tow:Q:gone:fish	value	Tow:Q	value	orphan		null	parent catch row absent	Invented fish	value		empty		empty	L4	archive	invented licence	edition-X	doi:example.invalid/archive	local-only

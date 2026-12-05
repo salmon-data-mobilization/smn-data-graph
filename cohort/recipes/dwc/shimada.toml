@@ -1,0 +1,51 @@
+kind = 'dwc'
+archive = 'Shimada'
+shared = 'iys.toml'
+station_regex = '^IYS2022-Shimada-(?P<zone>[0-9]+)-(?P<station>[0-9]+)-(?P<gear>Trawl)$'
+note_type = 'Trawl'
+
+[duration]
+unit = 'minutes'
+same_event_unit = true
+
+[bundles.archive]
+key = "trawl-2022-shimada-dwca"
+path = "iys/raw/trawl-2022-shimada-dwca"
+zip = "dwca.zip"
+sha256 = "7309b78e99718d7ae80da1c6a7b945811d26785d591f5fca0801ee1b3a394e64"
+provenance = "PROVENANCE.txt"
+provenance_sha256 = "4b70b7963118e2f85253af85273e8c6375a0e05f09db930c27d9b6fa0b1e75f7"
+doi = "10.21966/nt8w-je90"
+licence = "CC-BY-4.0"
+holds = "local-only"
+rights_url = "http://creativecommons.org/licenses/by/4.0/legalcode"
+
+[bundles.archive.members.eml]
+member = "eml.xml"
+extracted = "x/eml.xml"
+sha256 = "f774f27b32bc5f83ff2aaf70193692c2cca323c555f7b50fae9a12eae4bbd0fc"
+
+[bundles.archive.members.meta]
+member = "meta.xml"
+extracted = "x/meta.xml"
+sha256 = "fc33eea31b3592fe7e25369e02313a229a627f5003d7a74336b0981318d2de92"
+
+[bundles.archive.members.event]
+member = "event.txt"
+extracted = "x/event.txt"
+sha256 = "ec311444838a6b3cd46ec0a72ea55810e42b59d747b7efb791a9d21814a1cbfc"
+
+[bundles.archive.members.occurrence]
+member = "occurrence.txt"
+extracted = "x/occurrence.txt"
+sha256 = "66b5d16d910f8bd854a5e9f3ce7693b66ba5f84955e3a2b50fc32d2e227e251d"
+
+[bundles.archive.members.measurement]
+member = "extendedmeasurementorfact.txt"
+extracted = "x/extendedmeasurementorfact.txt"
+sha256 = "e5a384af9bcf349b3bc9759d112231d99167e3c7f45a0bfebd6b5281b8cf995c"
+
+[bundles.archive.members.relationship]
+member = "resourcerelationship.txt"
+extracted = "x/resourcerelationship.txt"
+sha256 = "a70b02252a3ab1f4748656115c64e1f7a5ed0e9c4eb4a0a61ec82def26cdae5e"

@@ -1,0 +1,3 @@
+archive	record	id	id_state	resourceRelationshipID	resourceRelationshipID_state	resourceID	resourceID_state	relatedResourceID	relatedResourceID_state	relationshipOfResource	relationshipOfResource_state	resource_class	agrees	labels	src	licence	edition	attribution	holds
+V	2		empty		empty	Tow:Q:gone:fish	value	Tow:Q:alpha	value		empty	orphan	false	L3	archive	invented licence	edition-X	doi:example.invalid/archive	local-only
+V	3		empty		empty	Tow:Q:alpha:one	value	Tow:Q:alpha	value		empty	linked	true		archive	invented licence	edition-X	doi:example.invalid/archive	local-only
