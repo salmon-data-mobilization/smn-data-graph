@@ -31,6 +31,31 @@ def export(tmp, monkeypatch, pending=()):
     return folder
 
 
+@pytest.mark.parametrize('pinned,missing', [
+    (False, ('evidence.jsonl', 'recipe.toml')), (True, ()),
+    (True, ('evidence.jsonl',)), (True, ('recipe.toml',)),
+])
+def test_manifest_cannot_replace_recipe_evidence(tmp_path, monkeypatch, pinned, missing):
+    folder = export(tmp_path, monkeypatch, [P2])
+    bundle = policy.Export(folder)
+    obs_pin = bundle.pins['observations.csv']
+    (folder/'manifest.json').write_text(json.dumps(dict(inputs=bundle.sources, outputs={'observations.csv': obs_pin})))
+    monkeypatch.setattr(policy, 'LEGACY_D1', {obs_pin} if pinned else set())
+    for name in missing:
+        (folder/name).unlink()
+    out = tmp_path/'slice'
+    if missing:
+        with pytest.raises(FileNotFoundError, match=missing[0]):
+            slice.build(folder, out, 'invented')
+        assert not out.exists()
+    else:
+        slice.build(folder, out, 'invented')
+        assert json.loads((out/'manifest.json').read_bytes())['recipe_inputs'] == bundle.pins
+        with duckdb.connect() as db:
+            proofs = db.execute('SELECT recipe_evidence FROM read_parquet(?)', [str(out/'cohort.parquet')]).fetchall()
+        assert any(P2 in json.loads(proof)['pending'] for proof, in proofs)
+
+
 @pytest.mark.parametrize('pending', [[P2], [P3], ['brood absent from summary']])
 def test_native_join_release_and_survival(tmp_path, monkeypatch, pending):
     folder = export(tmp_path, monkeypatch, pending)

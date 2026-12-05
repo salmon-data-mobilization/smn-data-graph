@@ -13,7 +13,7 @@ import duckdb
 from salmongraph import iri
 from salmongraph.graph import GraphBuilder, L
 from salmongraph.io import det
-from cohort.recipe_evidence import Export
+from cohort import recipe_evidence
 
 
 # The blind-loop fitness uses. stock_recruit refers to S, not a complete S/R series.
@@ -99,8 +99,11 @@ def evidence(receipt, slug, manifest_hash):
 
 def populate(db, source, slug, receipt, rights):
     recipe = None
-    if (source / 'recipe.toml').exists() or (source / 'evidence.jsonl').exists() or not (source / 'manifest.json').exists():
-        recipe = Export(source)
+    raw = None
+    if (source / 'manifest.json').is_file() and not any((source / name).exists() for name in ('recipe.toml', 'evidence.jsonl')):
+        raw = (source / 'observations.csv').read_bytes()
+    if raw is None or det.sha256_bytes(raw) not in recipe_evidence.LEGACY_D1:
+        recipe = recipe_evidence.Export(source)
         sources = {k: digest(v) for k, v in recipe.sources.items()}
         manifest_hash = det.sha256_bytes(det.json_bytes(recipe.pins))
         fields, pairs = recipe.fields, recipe.pairs
@@ -108,7 +111,6 @@ def populate(db, source, slug, receipt, rights):
         manifest_bytes = (source / 'manifest.json').read_bytes()
         manifest_hash = det.sha256_bytes(manifest_bytes)
         manifest = read_record(manifest_bytes)
-        raw = (source / 'observations.csv').read_bytes()
         require(det.sha256_bytes(raw) == manifest['outputs']['observations.csv'], 'D1 export hash mismatch')
         sources = {Path(k).name: digest(v) for k, v in manifest['inputs'].items()}
         require(len(sources) == len(manifest['inputs']), 'ambiguous source basename')
