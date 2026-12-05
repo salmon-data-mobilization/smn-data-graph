@@ -1,5 +1,6 @@
 import copy
 import csv
+import json
 
 import pytest
 
@@ -8,6 +9,9 @@ from cohort import recipe
 
 def invented(root):
     r=recipe.load(recipe.DEFAULT)
+    r.pop('added_broods',None); r['expect'].pop('added_years',None)
+    for m in r['measure']: m.pop('added_column',None)
+    r['expect'].pop('censored_years',None); r['expect']['locators']=['summary:total_broodyr_spawners','detail:num_recruits']
     r.update(edition='test',row_set='detail',ages=['31','52'])
     r['identity'].update(code='88',name='Invented')
     r['flags']={'brood':['channel'],'return':['event']}
@@ -23,6 +27,86 @@ def invented(root):
             w=csv.DictWriter(f,fieldnames=rows[0]); w.writeheader(); w.writerows(rows)
         r['sources'][name]['sha256']=recipe.digest(p)
     return r
+
+
+def replace_rows(root, conf, source, rows):
+    path = root / conf['sources'][source]['path']
+    with path.open('w', encoding='utf-8', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=rows[0])
+        writer.writeheader(); writer.writerows(rows)
+    conf['sources'][source]['sha256'] = recipe.digest(path)
+
+
+@pytest.mark.parametrize('table', ['identity','sources.summary','sources.detail','sources.note','censor','expect'])
+def test_closed_keys(tmp_path, table):
+    r = invented(tmp_path)
+    r['sources']['note'] = dict(r['sources']['summary']); del r['sources']['note']['key']
+    dest = r
+    for part in table.split('.'):
+        dest = dest[part]
+    dest['typo'] = True
+    with pytest.raises(ValueError, match='unknown .* key'):
+        recipe.extract(r, tmp_path)
+
+
+@pytest.mark.parametrize('source', ['summary','detail'])
+def test_undeclared_recruit_age(tmp_path, source):
+    r = invented(tmp_path)
+    rows = [v for _,v in recipe.records(tmp_path/(source+'.csv'))]
+    if source == 'summary':
+        rows[0]['recruits_age61'] = '0'
+    else:
+        rows[-1].update(age='61', returnyr=str(int(rows[-1]['broodyr'])+6), num_recruits='NA')
+    replace_rows(tmp_path, r, source, rows)
+    with pytest.raises(ValueError, match='undeclared'):
+        recipe.extract(r, tmp_path)
+
+
+def test_added_broods_reject_unknown_key(tmp_path):
+    r = invented(tmp_path); r['row_set'] = 'summary'
+    r['added_broods'] = dict(source='detail', through=1999, pending=['selection unknown'], typo=True)
+    r['expect']['added_years'] = []
+    for m in r['measure']: m['added_column'] = m.get('witness',m['column'])
+    with pytest.raises(ValueError, match='invalid added brood rule'):
+        recipe.validate(r)
+
+
+def test_added_broods_are_labelled_not_backfilled(tmp_path):
+    r = invented(tmp_path); r.update(row_set='summary', ages=['31','52','61','71'])
+    s, = [v for _,v in recipe.records(tmp_path/'summary.csv')]
+    replace_rows(tmp_path, r, 'summary', [dict(s, recruits_age61='', recruits_age71='NA')])
+    d, a = [dict(v,total_broodyr_spawners='55') for _,v in recipe.records(tmp_path/'detail.csv')]
+    rows = [d, dict(a,num_recruits='1.20'), dict(a,age='52',returnyr='2006',num_recruits='NA'),
+            dict(a,age='61',returnyr='2007',num_recruits='0'), dict(a,broodyr='2090',returnyr='2093')]
+    replace_rows(tmp_path, r, 'detail', rows)
+    before = json.dumps(recipe.extract(r,tmp_path)[:2]).encode()
+    r['added_broods'] = dict(source='detail', through=1999, pending=['selection unknown'])
+    for m in r['measure']: m['added_column'] = m.get('witness',m['column'])
+    r['expect']['added_years'] = []
+    assert json.dumps(recipe.extract(r,tmp_path)[:2]).encode() == before
+    r['added_broods']['through'] = 2001; r['expect']['added_years'] = [2001]
+    for bad in ('blank', 'missing'):
+        rule = copy.deepcopy(r)
+        if bad == 'blank': rule['measure'][0]['added_column'] = 'unknown'
+        else: del rule['measure'][0]['added_column']
+        with pytest.raises(ValueError, match='added .*column'): recipe.extract(rule,tmp_path,selected=[2000])
+    obs, evidence, _, _, years = recipe.extract(r,tmp_path)
+    assert years == [2000,2001] and json.dumps([obs[:5],evidence[:5]]).encode() == before
+    assert [r['value'] for r in obs[5:]] == ['55','1.20','','0','']
+    assert [p['state'] for p in evidence[5:]] == ['value','value','NA','value','absent']
+    assert [r['source_record'] for r in obs[5:]] == [3,3,4,5,'']
+    assert all(r['source']=='detail.csv' for r in obs[5:]) and evidence[5]['records']==[3,4,5]
+    assert all(p['added_brood'] and p['censored'] and 'selection unknown' in p['pending'] for p in evidence[5:])
+    for key, value in [('through',None),('pending',None),('pending',[]),('pending',[' '])]:
+        rule = copy.deepcopy(r)
+        if value is None: del rule['added_broods'][key]
+        else: rule['added_broods'][key] = value
+        with pytest.raises(ValueError, match='added brood'): recipe.extract(rule,tmp_path)
+    r['expect']['added_years'] = []
+    with pytest.raises(ValueError, match='unexpected added years'): recipe.extract(r,tmp_path)
+    r['expect']['added_years'] = [2001]; rows[2]['total_broodyr_spawners'] = '55.0'
+    replace_rows(tmp_path, r, 'detail', rows)
+    with pytest.raises(ValueError, match='ambiguous repeated measure'): recipe.extract(r,tmp_path)
 
 
 def test_authority_grain_and_states(tmp_path):

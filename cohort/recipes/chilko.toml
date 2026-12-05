@@ -84,14 +84,22 @@ rule = 'missing required age or explicit brood year'
 years = []
 
 [expect]
+added_years = []
+censored_years = [2018,2019]
 stages = ['parent spawner','smolt','fry','recruit']
-locators = ['summary:total_broodyr_spawners','detail:num_recruits']
+locators = ['summary:total_broodyr_spawners','detail:num_recruits','summary:total_broodyr_age1_smolt','summary:total_broodyr_age2_smolt','summary:total_broodyr_fry_estimate']
+
+[added_broods]
+source = 'detail'
+through = 2019
+pending = ['brood absent from summary']
 
 [[measure]]
 stage = 'parent spawner'
 estimand = 'total spawners'
 source = 'summary'
 column = 'total_broodyr_spawners'
+added_column = 'total_broodyr_spawners'
 basis = 'spawning'
 offset = 0
 pending = ['enhanced spawner inclusion']
@@ -101,6 +109,8 @@ stage = 'parent spawner'
 estimand = 'effective female spawners'
 source = 'summary'
 column = 'total_broodyr_EFS'
+added_column = 'total_broodyr_EFS'
+pending = ['enhanced spawner inclusion']
 basis = 'spawning'
 offset = 0
 
@@ -109,6 +119,7 @@ stage = 'smolt'
 estimand = 'outmigrants'
 source = 'summary'
 column = 'total_broodyr_age1_smolt'
+added_column = 'total_broodyr_age1_smolt'
 age = '1'
 age_basis = 'years rearing in freshwater'
 basis = 'outmigration'
@@ -120,6 +131,7 @@ stage = 'smolt'
 estimand = 'outmigrants'
 source = 'summary'
 column = 'total_broodyr_age2_smolt'
+added_column = 'total_broodyr_age2_smolt'
 age = '2'
 age_basis = 'years rearing in freshwater'
 basis = 'outmigration'
@@ -131,6 +143,7 @@ stage = 'fry'
 estimand = 'fry estimate'
 source = 'summary'
 column = 'total_broodyr_fry_estimate'
+added_column = 'total_broodyr_fry_estimate'
 basis = 'fry year'
 offset = 1
 
@@ -139,6 +152,7 @@ stage = 'recruit'
 estimand = 'returning recruits'
 source = 'summary'
 column = 'recruits_age{age}'
+added_column = 'num_recruits'
 expand = 'ages'
 basis = 'return'
 witness = 'num_recruits'

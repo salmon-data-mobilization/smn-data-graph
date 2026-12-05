@@ -37,10 +37,25 @@ def load(path):
 
 
 def validate(r):
-    require(set(r)<=set('schema edition row_set ages notation rights holds assumptions near_misses identity sources auxiliary flags censor expect measure checks'.split()),'unknown recipe key')
+    require(set(r)<=set('schema edition row_set added_broods ages notation rights holds assumptions near_misses identity sources auxiliary flags censor expect measure checks'.split()),'unknown recipe key')
     require(r['schema']==1 and r['row_set'] in ('summary','detail'),'unknown schema or row set')
     require(r['notation']=='Gilbert-Rich' and r['ages'] and len(set(r['ages']))==len(r['ages']) and
             all(re.fullmatch('[2-9][1-9]',a) and int(a[0])>=int(a[1]) for a in r['ages']),'invalid ages')
+    require(r['identity'].keys() <= {'code','name','evidence','mapping_conflict','external'}, 'unknown identity key')
+    require(r['censor'].keys() <= {'years','rule'}, 'unknown censor key')
+    require(r['expect'].keys() <= {'stages','locators','censored_years','added_years'}, 'unknown expect key')
+    for name, spec in r['sources'].items():
+        join = {'key','return_key'} if name == 'detail' else {'key'} if name == 'summary' else set()
+        require(spec.keys() <= {'path','sha256','optional'} | join, 'unknown source key')
+    require(('added_broods' in r) == ('added_years' in r['expect']), 'added broods require an expectation')
+    if 'added_broods' in r:
+        a = r['added_broods']
+        require(a.keys() == {'source','through','pending'} and a['source'] == 'detail' and r['row_set'] == 'summary'
+                and type(a['through']) is int and 1000 <= a['through'] <= 9999, 'invalid added brood rule')
+        require(isinstance(a['pending'], list) and a['pending'] and all(isinstance(p,str) and p.strip() for p in a['pending']),
+                'added broods require pending strings')
+        ys = r['expect']['added_years']
+        require(isinstance(ys,list) and all(type(y) is int for y in ys) and len(set(ys)) == len(ys), 'invalid added years')
     require(r['identity']['code'].isdecimal() and all(r['identity'][k] for k in ('name','evidence','mapping_conflict')),'identity')
     for ident in r['identity'].get('external',[]):
         require(ident.keys()=={'scheme','id','evidence','relation'} and all(ident.values()) and
@@ -61,7 +76,8 @@ def validate(r):
     expanded=set()
     for m in r['measure']:
         require(m['source'] in ('summary','detail') and m['estimand'] and m['basis'],'unknown authority or facet')
-        require(set(m)<=set('stage estimand source column basis offset age age_basis expand pending witness compare terms'.split()),'unknown measure field')
+        require(('added_column' in m) == ('added_broods' in r), 'partial added column declaration')
+        require(set(m)<=set('stage estimand source column added_column basis offset age age_basis expand pending witness compare terms'.split()),'unknown measure field')
         require(all(re.fullmatch(r'(https?://|urn:)\S+',t) for t in m.get('terms',[])),'invalid term IRI')
         ages=r['ages'] if 'expand' in m else [m.get('age','')]
         if 'expand' in m:
@@ -92,6 +108,10 @@ def extract(recipe, intake, selected=None):
     """Return D1 and its per-cell policy/locator evidence; never impute a missing row."""
     validate(recipe); paths=inputs(recipe,intake); ident=recipe['identity']; summary={}; detail={}
     by_brood=defaultdict(list); by_return=defaultdict(list); brood_only=set()
+    if 'added_broods' in recipe:
+        with paths[recipe['added_broods']['source']].open(encoding='utf-8-sig',newline='') as f:
+            header = next(csv.reader(f), [])
+        require(all(m['added_column'] in header for m in recipe['measure']), 'added source column missing')
     for name,dest in [('summary',summary),('detail',detail)]:
         for i,r in records(paths[name]):
             if i==2:
@@ -100,6 +120,11 @@ def extract(recipe, intake, selected=None):
                 continue
             require(r['production_stock_name']==ident['name'],'stock code/name mismatch')
             y=int(r['broodyr']); key=y if name=='summary' else (y,r['age'])
+            if name=='summary':
+                for col, token in r.items():
+                    match = re.fullmatch(r'recruits_age(\d+)', col)
+                    if match and token not in ('', 'NA'):
+                        require(match[1] in recipe['ages'], 'undeclared summary recruit age')
             if name=='detail':
                 by_brood[y].append((i,r))
                 if r['age'] in ('', 'NA'):
@@ -110,9 +135,16 @@ def extract(recipe, intake, selected=None):
                     continue
                 require(re.fullmatch('[2-9][1-9]',r['age']) and r['returnyr'].isdecimal()
                         and int(r['returnyr'])==y+int(r['age'][0]),'inconsistent calendar')
+                require(r['age'] in recipe['ages'], 'undeclared detailed recruit age')
                 by_return[int(r['returnyr'])].append((i,r))
             require(key not in dest,'nonunique source key'); dest[key]=(i,r)
     available=set(summary if recipe['row_set']=='summary' else by_brood)
+    added = set()
+    if 'added_broods' in recipe:
+        rule = recipe['added_broods']
+        added = {y for y in by_brood if y <= rule['through']} - available
+        require(added == set(recipe['expect']['added_years']), 'unexpected added years')
+        available |= added
     years=sorted(available if selected is None else selected)
     require(years and len(set(years))==len(years) and set(years)<=available,'brood years absent from row set')
     obs=[]; evidence=[]
@@ -121,6 +153,9 @@ def extract(recipe, intake, selected=None):
         for m in recipe['measure']:
             for age in (recipe['ages'] if 'expand' in m else [m.get('age','')]):
                 src=m['source']; col=m['column'].replace('{age}',age); expanded='expand' in m
+                if y in added:
+                    src = rule['source']
+                    col = m['added_column']
                 event=y+(int(age[0]) if expanded else m['offset']); witness=detail.get((y,age)) if expanded else None
                 if src=='summary':
                     rows=[summary[y]] if y in summary else []
@@ -138,12 +173,12 @@ def extract(recipe, intake, selected=None):
                 method=''
                 if witness:
                     d=witness[1]; method=d['run_size_type']+'; '+d['age_comp_method']
-                    if 'witness' in m and rows:
+                    if 'witness' in m and rows and y not in added:
                         other=d[m['witness']]; ok=token==other
                         if not ok and m['compare']=='decimal' and state=='value' and other not in ('NA',''):
                             ok=Decimal(token)==Decimal(other)
                         require(ok,'detailed witness differs')
-                elif 'witness' in m:
+                elif 'witness' in m and y not in added:
                     require(state!='value','no detailed witness')
                 obs.append(dict(stock=f"PSC:{ident['code']} {ident['name']}",brood_year=y,stage=m['stage'],estimand=m['estimand'],age=age,
                                 age_basis=recipe['notation'] if expanded else m.get('age_basis',''),event_year_basis=m['basis'],event_year=event,
@@ -153,8 +188,13 @@ def extract(recipe, intake, selected=None):
                 flags={}
                 for grain,related in [('brood',by_brood[y]),('return',by_return[event] if expanded else [])]:
                     flags[grain]=[{ 'record':n, **{f:r[f] for f in recipe['flags'][grain]}} for n,r in related]
-                evidence.append(dict(state=state,records=[n for n,_ in rows],flags=flags,pending=m.get('pending',[]),terms=m.get('terms',[]),
+                pending = m.get('pending',[])
+                if y in added:
+                    pending = list(dict.fromkeys(pending + rule['pending']))
+                evidence.append(dict(state=state,records=[n for n,_ in rows],flags=flags,pending=pending,terms=m.get('terms',[]),
                                      rights=recipe['rights'],holds=recipe['holds'],assumptions=recipe['assumptions']))
+                if y in added:
+                    evidence[-1]['added_brood'] = True
         for row in evidence[start:]: row['censored']=partial
     for locator in recipe['expect']['locators']:
         name,col=locator.split(':'); path=paths[name]
