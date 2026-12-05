@@ -1,0 +1,145 @@
+schema = 1
+edition = '2026.05.07'
+row_set = 'summary'
+ages = ['21','31','32','41','42','43','51','52','53','62','63','64','72']
+notation = 'Gilbert-Rich'
+rights = 'PSC'
+holds = ['local-only','redistribution-unconfirmed']
+assumptions = ['source-native; not an approved semantic mapping']
+near_misses = ['PSE CU counts are not PSC stock estimates','EFS is not total spawners','summary has no publisher flags']
+
+[identity]
+code = '7'
+name = 'Chilko'
+evidence = 'summary:production_stock_code,production_stock_name; documentation:Table 2'
+mapping_conflict = 'CSV authoritative; do not infer CU equivalence'
+external = [
+  {scheme='PSE cuid', id='720', relation='comparison only', evidence='PSE:region,species_name,cuid,cu_name_pse; documentation:Table 2'},
+  {scheme='PSE cuid', id='721', relation='comparison only', evidence='PSE:region,species_name,cuid,cu_name_pse; documentation:Table 2'}
+]
+
+[sources.summary]
+path = 'cohort-r5/raw/psc-sr-dataset-summary-csv/stock-recruit-data_summary-format.csv'
+sha256 = '0911fcc9343d7e77c4e36eeed7eec392857dcbc6053bbce71a1f670885cccf2c'
+key = ['production_stock_code','broodyr']
+[sources.detail]
+path = 'cohort-r5/raw/psc-sr-dataset-detailed-csv/stock-recruit-data_detailed-format.csv'
+sha256 = '26e40797893eab19320d2f89a7f8fa92b8fbfed67018196a5d71df98f2d2d205'
+key = ['production_stock_code','broodyr','age']
+return_key = ['production_stock_code','returnyr']
+[sources.documentation]
+path = 'cohort-r5/raw/psc-sr-dataset-documentation/stock-recruit-data-documentation.pdf'
+sha256 = '92922db4f16f48b6b3e0b6a1c5a7c2a6992294bd1f32f4fded760ad0ea12bdae'
+[sources.pse]
+path = 'pse/dataset1/dataset1_spawner_abundance.csv'
+sha256 = '92a6ebb1b9dd41c7b008817526624d734e6deb5760ef10f0a60c5ec58708bc7e'
+[sources.reference]
+path = 'crossmodel-r5-cohort-20261128/coordinator/fixtures/g2-fixtures.json'
+sha256 = '768f42bf362e19e29d1753917953195b6359a6f0a4250fb1fd5aac6830aa38d6'
+optional = true
+
+[auxiliary]
+reference_profile = 'chilko-round5'
+pse_profile = 'chilko-round6'
+pse_ids = ['720','721']
+identity_evidence = 'pse:dataset1/record.json and CSV cuid,cu_name_pse; comparison only'
+
+[[checks]]
+source = 'summary'
+column = 'total_broodyr_EFS'
+scope = 'brood year; rounded DFO reference'
+slot = 'efs:chilko:by{year}'
+years = [2018,2019]
+fixture = 'reference'
+evidence = 'reference fixtures: efs slots; separate independence ruling required'
+relation = 'dependent'
+
+[[checks]]
+source = 'detail'
+column = 'num_recruits'
+scope = 'all ages and brood years; return-year aggregate'
+slot = 'total_run:chilko:ry{year}'
+years = [2020,2023]
+fixture = 'reference'
+evidence = 'reference fixtures: total_run and age4_return slots; separate independence ruling required'
+relation = 'pending'
+
+[[checks]]
+source = 'detail'
+column = 'num_recruits'
+scope = 'age 4 only; Panel in-season'
+slot = 'age4_return:chilko:ry{year}'
+years = [2020]
+return_age = '4'
+fixture = 'reference'
+evidence = 'reference fixtures: age4_return slot; separate independence ruling required'
+relation = 'pending'
+
+[flags]
+brood = ['hatchery_supplementation','active_spawning_channel','major_spawn_event','exclude_SR_modelling_spawners']
+return = ['big_bar_flag','run_size_type','age_comp_method','stock_ID_quality','exclude_SR_modelling_recruits']
+
+[censor]
+rule = 'missing required age or explicit brood year'
+years = []
+
+[expect]
+stages = ['parent spawner','smolt','fry','recruit']
+locators = ['summary:total_broodyr_spawners','detail:num_recruits']
+
+[[measure]]
+stage = 'parent spawner'
+estimand = 'total spawners'
+source = 'summary'
+column = 'total_broodyr_spawners'
+basis = 'spawning'
+offset = 0
+pending = ['enhanced spawner inclusion']
+
+[[measure]]
+stage = 'parent spawner'
+estimand = 'effective female spawners'
+source = 'summary'
+column = 'total_broodyr_EFS'
+basis = 'spawning'
+offset = 0
+
+[[measure]]
+stage = 'smolt'
+estimand = 'outmigrants'
+source = 'summary'
+column = 'total_broodyr_age1_smolt'
+age = '1'
+age_basis = 'years rearing in freshwater'
+basis = 'outmigration'
+offset = 2
+pending = ['use in reference smolt-age comparison']
+
+[[measure]]
+stage = 'smolt'
+estimand = 'outmigrants'
+source = 'summary'
+column = 'total_broodyr_age2_smolt'
+age = '2'
+age_basis = 'years rearing in freshwater'
+basis = 'outmigration'
+offset = 3
+pending = ['use in reference smolt-age comparison']
+
+[[measure]]
+stage = 'fry'
+estimand = 'fry estimate'
+source = 'summary'
+column = 'total_broodyr_fry_estimate'
+basis = 'fry year'
+offset = 1
+
+[[measure]]
+stage = 'recruit'
+estimand = 'returning recruits'
+source = 'summary'
+column = 'recruits_age{age}'
+expand = 'ages'
+basis = 'return'
+witness = 'num_recruits'
+compare = 'exact token'

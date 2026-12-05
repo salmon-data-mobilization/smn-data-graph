@@ -2,6 +2,7 @@
 import csv
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from decimal import Decimal
@@ -24,7 +25,7 @@ def test_year_selection_is_repeatable_and_guards_existing_outputs(tmp_path, monk
     fake_rows = [dict(base, **counts, broodyr=y, **{'recruits_age'+a:'NA' for a in c.AGES}) for y in range(2014, 2020)]
     next(row for row in fake_rows if row['broodyr'] == 2018).update(total_broodyr_age1_smolt='NA', total_broodyr_age2_smolt='NA')
     c.write_csv(local(c.SUMMARY), fake_rows)
-    c.write_csv(local(c.DETAIL), [], ['age', *base, 'broodyr'])
+    c.write_csv(local(c.DETAIL), [], ['age', *base, 'broodyr','num_recruits'])
     c.write_csv(local(c.PS), [], ['region','species_name','cuid','year'])
     local(c.DOC).write_bytes(b'invented documentation')
     pins = {p: hashlib.sha256(local(p).read_bytes()).hexdigest() for p in c.PINS}
@@ -57,21 +58,22 @@ class Chilko(unittest.TestCase):
             c.cell('-989898', {'NA'})
 
     # Structure and determinism only: no source values or check outcomes belong in Git.
-    @unittest.skipUnless(all(p.exists() for p in c.PINS), 'local source snapshots required')
+    @unittest.skipUnless(os.environ.get('PSC_RECIPE_INTAKE'), 'explicit private input view required')
     def test_pinned_extract(self):
+        intake = Path(os.environ['PSC_RECIPE_INTAKE'])
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / 'first'
-            c.build(out)
+            c.build(out,intake)
             snapshot = {p.name:p.read_bytes() for p in out.iterdir()}
             other = Path(tmp) / 'second'
-            c.build(other)
+            c.build(other,intake)
             self.assertEqual(snapshot, {p.name:p.read_bytes() for p in other.iterdir()})
             def read(name):
                 with (out / (name+'.csv')).open() as f:
                     return list(csv.DictReader(f))
             obs = read('observations')
             self.assertEqual(len({(r['brood_year'], r['source_column']) for r in obs}), len(obs))
-            src = dict(c.records(c.SUMMARY))
+            src = dict(c.records(intake/c.SUMMARY.relative_to(c.INTAKE)))
             for r in obs:
                 v = src[int(r['source_record'])][r['source_column']]
                 self.assertEqual(v, r['value'] if r['value'] else 'NA')
