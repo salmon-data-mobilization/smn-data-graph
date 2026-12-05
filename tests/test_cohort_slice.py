@@ -176,6 +176,26 @@ class CohortSlice(unittest.TestCase):
             with self.assertRaises(ValueError):
                 number(invalid)
 
+    def test_rejects_unknown_or_inconsistent_source_states(self):
+        src = self.root / 'd1'
+        shutil.copytree(FIXTURE, src)
+        obs = src / 'observations.csv'
+        with obs.open(newline='') as stream:
+            rows = list(csv.DictReader(stream))
+        manifest = json.loads((src / 'manifest.json').read_bytes())
+        for status, value, record in [('unknown', '', '2'), ('provisional', '', '2'),
+                                      ('source empty', '0', '2'), ('source NA', '1', '2'),
+                                      ('source row absent', '0', ''), ('source row absent', '', '2'),
+                                      ('source NA', '', '')]:
+            with self.subTest(status=status, value=value, record=record):
+                rows[0].update(status=status, value=value, source_record=record)
+                with obs.open('w', newline='') as stream:
+                    writer = csv.DictWriter(stream, fieldnames=rows[0]); writer.writeheader(); writer.writerows(rows)
+                manifest['outputs']['observations.csv'] = det.sha256_file(obs)
+                det.write_json(src / 'manifest.json', manifest)
+                with self.assertRaisesRegex(ValueError, 'invalid D1 cell'):
+                    build(src, self.out, DATASET)
+
     @unittest.skipUnless(os.environ.get('COHORT_D1_FIXTURE'), 'optional local D1 export not configured')
     def test_local_chilko_export_without_scoped_receipt(self):
         source = Path(os.environ['COHORT_D1_FIXTURE'])

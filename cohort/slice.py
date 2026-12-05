@@ -13,6 +13,7 @@ import duckdb
 from salmongraph import iri
 from salmongraph.graph import GraphBuilder, L
 from salmongraph.io import det
+from cohort.recipe_evidence import Export
 
 
 # The blind-loop fitness uses. stock_recruit refers to S, not a complete S/R series.
@@ -97,14 +98,22 @@ def evidence(receipt, slug, manifest_hash):
 
 
 def populate(db, source, slug, receipt, rights):
-    manifest_bytes = (source / 'manifest.json').read_bytes()
-    manifest_hash = det.sha256_bytes(manifest_bytes)
-    manifest = read_record(manifest_bytes)
-    raw = (source / 'observations.csv').read_bytes()
-    require(det.sha256_bytes(raw) == manifest['outputs']['observations.csv'], 'D1 export hash mismatch')
-    # Manifest keys may refer to private paths. Never follow them or export them.
-    sources = {Path(k).name: digest(v) for k, v in manifest['inputs'].items()}
-    require(len(sources) == len(manifest['inputs']), 'ambiguous source basename')
+    recipe = None
+    if (source / 'recipe.toml').exists() or (source / 'evidence.jsonl').exists() or not (source / 'manifest.json').exists():
+        recipe = Export(source)
+        sources = {k: digest(v) for k, v in recipe.sources.items()}
+        manifest_hash = det.sha256_bytes(det.json_bytes(recipe.pins))
+        fields, pairs = recipe.fields, recipe.pairs
+    else:
+        manifest_bytes = (source / 'manifest.json').read_bytes()
+        manifest_hash = det.sha256_bytes(manifest_bytes)
+        manifest = read_record(manifest_bytes)
+        raw = (source / 'observations.csv').read_bytes()
+        require(det.sha256_bytes(raw) == manifest['outputs']['observations.csv'], 'D1 export hash mismatch')
+        sources = {Path(k).name: digest(v) for k, v in manifest['inputs'].items()}
+        require(len(sources) == len(manifest['inputs']), 'ambiguous source basename')
+        rows = csv.DictReader(io.StringIO(raw.decode('utf-8-sig'), newline=''))
+        fields, pairs = rows.fieldnames, ((r, None) for r in rows)
     checks = evidence(receipt, slug, manifest_hash)
     holds = {}
     if rights is not None:
@@ -116,47 +125,54 @@ def populate(db, source, slug, receipt, rights):
             holds[digest(sha)] = ids
     dependencies = set(sources.values()) | {c['reference_sha256'] for items in checks.values() for c in items}
     require(holds.keys() <= dependencies, 'hold declaration without a matching input')
-    rows = csv.DictReader(io.StringIO(raw.decode('utf-8-sig'), newline=''))
-    require(rows.fieldnames and sorted(rows.fieldnames) == sorted(FIELDS), 'not a D1 observations export')
+    require(fields and sorted(fields) == sorted(FIELDS), 'not a D1 observations export')
 
     db.execute('''CREATE TABLE cohort (
         obs_iri VARCHAR PRIMARY KEY, dataset_iri VARCHAR, stock VARCHAR, brood_year INTEGER,
         stage VARCHAR, estimand VARCHAR, age VARCHAR, age_basis VARCHAR, event_year_basis VARCHAR,
         event_year INTEGER, value DECIMAL(38,12), value_lexical VARCHAR, unit VARCHAR, source_status VARCHAR,
         uncertainty VARCHAR, method_detail VARCHAR, version VARCHAR, source_sha256 VARCHAR,
-        source_record INTEGER, source_column VARCHAR, detailed_recruit_record INTEGER,
+        source_record INTEGER, source_column VARCHAR, detailed_recruit_record INTEGER, recipe_evidence VARCHAR,
         UNIQUE(source_sha256, source_record, source_column))''')
     db.execute('''CREATE TABLE evidence_use (
         obs_iri VARCHAR, intended_use VARCHAR, evidence_status VARCHAR,
         checks STRUCT(test VARCHAR, outcome VARCHAR, reference_sha256 VARCHAR, locator VARCHAR)[],
         hold_ids VARCHAR[], unassessed_inputs VARCHAR[], PRIMARY KEY(obs_iri, intended_use))''')
     count = 0
-    for r in rows:
+    for r, proof in pairs:
         require(None not in r and None not in r.values(), 'incomplete D1 row')
         for f in ('stock', 'stage', 'estimand', 'event_year_basis', 'unit', 'version', 'source_column', 'uncertainty'):
             text(r[f])
         sha = sources[r['source']]
-        record = int(r['source_record'])
-        require(record >= 2 and r['status'] == ('provisional' if r['value'] else 'source NA'), 'invalid D1 cell')
+        record = int(r['source_record']) if r['source_record'] else None
+        absent = r['status'] == 'source row absent'
+        require(r['status'] in ('provisional', 'source NA', 'source empty', 'source row absent') and
+                (r['status'] == 'provisional') == bool(r['value']) and
+                ((record is None) if absent else (record is not None and record >= 2)), 'invalid D1 cell')
         cell = sha, record, r['source_column']
         version = r['version']
-        obs = iri.obs(slug, version, *cell)
+        # An absent primary record has no physical-cell locator. Identify the
+        # projected slot, including age for detail columns shared across ages.
+        key = (sha, 'absent', r['stock'], int(r['brood_year']), r['stage'], r['estimand'],
+               r['source_column'], r['age'] or 'unaged') if absent else cell
+        obs = iri.obs(slug, version, *key)
         value = number(r['value'])
         values = (obs, iri.dataset(slug, version), r['stock'], int(r['brood_year']), r['stage'], r['estimand'],
                   r['age'] or None, r['age_basis'] or None, r['event_year_basis'], int(r['event_year']),
                   value, r['value'] or None, r['unit'], r['status'], r['uncertainty'], r['method_detail'] or None,
-                  version, *cell, int(r['detailed_recruit_record']) if r['detailed_recruit_record'] else None)
+                  version, *cell, int(r['detailed_recruit_record']) if r['detailed_recruit_record'] else None,
+                  json.dumps(proof, sort_keys=True) if proof is not None else None)
         db.execute(f"INSERT INTO cohort VALUES ({','.join('?' for _ in values)})", values)
         for use in USES:
             items = sorted(checks.pop((*cell, use), []), key=det.json_bytes)
             # D1 has no dependency DAG. Take the conservative closure of the whole input manifest.
             dependencies = set(sources.values()) | {i['reference_sha256'] for i in items}
-            ids = sorted({h for d in dependencies for h in holds.get(d, [])})
+            ids = sorted({h for d in dependencies for h in holds.get(d, [])} | set(proof['holds'] if proof else ()))
             db.execute('INSERT INTO evidence_use VALUES (?,?,?,?,?,?)',
                        [obs, use, evidence_status(value, items), items, ids, sorted(dependencies - holds.keys())])
         count += 1
     require(count > 0 and not checks, 'empty export or check without a matching cell')
-    return manifest_hash, count
+    return manifest_hash, count, recipe.pins if recipe else None
 
 
 def project(db, folder):
@@ -174,7 +190,8 @@ def project(db, folder):
         graph.add(obs, 'dcterms:isPartOf', dataset, g)
         graph.add(obs, 'rdfs:label', L(estimand), g)
         graph.add(obs, 'prov:wasDerivedFrom', f'urn:sha256:{sha}', g)
-        graph.add(obs, 'dcterms:identifier', L(f'record {record}, column {column}'), g)
+        locator = f'record {record}, column {column}' if record is not None else f'absent record, column {column}'
+        graph.add(obs, 'dcterms:identifier', L(locator), g)
         graph.add(claim, 'dcterms:subject', obs, g)
         graph.add(claim, 'dcterms:type', iri.code('intended-use', use), g)
         graph.add(claim, 'dcterms:type', iri.code('evidence-status', status), g)
@@ -207,7 +224,7 @@ def build(source, out, slug, receipt=None, *, receipt_pin=None, rights=None, rig
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp, duckdb.connect(config={'threads': 1}) as db:
         folder = Path(tmp) / 'slice'
         folder.mkdir(mode=0o700)
-        pin, count = populate(db, source, slug, receipt, rights)
+        pin, count, recipe_pins = populate(db, source, slug, receipt, rights)
         for table, order in [('cohort', 'obs_iri'), ('evidence_use', 'obs_iri, intended_use')]:
             db.sql(f'SELECT * FROM {table} ORDER BY {order}').write_parquet(
                 str(folder / f'{table}.parquet'), compression='zstd')
@@ -215,6 +232,7 @@ def build(source, out, slug, receipt=None, *, receipt_pin=None, rights=None, rig
         det.write_json(folder / 'manifest.json', {
             'format': 'cohort-slice/2', 'scope': 'local diagnostic; not a model-input or public release',
             'input_manifest_sha256': pin, 'receipt_sha256': receipt_pin, 'rights_sha256': rights_pin,
+            'recipe_inputs': recipe_pins,
             'dataset': slug, 'cells': count, 'duckdb': duckdb.__version__,
             'outputs': {f.name: det.sha256_file(f) for f in sorted(folder.iterdir())},
         })
