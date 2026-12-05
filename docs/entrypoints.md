@@ -9,7 +9,7 @@ One line per feature: the command to run and the document to read. Add a feature
 | PSC population D1 and policy evidence | `python -m cohort.recipe RECIPE.toml INTAKE NEW_OUTPUT` | [recipes.md](recipes.md) |
 | Private source diagnostics | `python scripts/private_run.py --logs DIR -- python -m cohort.private_tools --help` | [recipes.md](recipes.md#build-and-check-locally) |
 | Round ledger validation and trends | `python scripts/round_ledger.py ROUNDS.csv` | [recipes.md](recipes.md#build-and-check-locally) |
-| Chilko five-file RC2 input (optional inclusive range) | `python -m cohort.chilko --intake INTAKE --output NEW_OUTPUT [--years FIRST-LAST]` | [recipes.md](recipes.md) |
+| Chilko five-file RC2 input (optional inclusive range) | `python -m cohort.chilko --intake INTAKE --output NEW_OUTPUT [--years FIRST-LAST]` | [Chilko pilot](../cohort/README.md), [recipes.md](recipes.md) |
 | Native brood-year survival (local, exact arithmetic; output rounded to 12 decimal places, ties to even) | `python -m cohort.survival RC2 NATIVE.csv` | [release.md](release.md) |
 | Guarded Chilko request and receipt (local descriptive pilot) | `python -m cohort.chilko_guard RC2 --trusted-manifest-sha256 DIGEST < REQUEST.json` | [release.md](release.md#guarded-chilko-pilot) |
 | Extract Akenhead Table 1 text layer (requires Poppler `pdftotext`); compare its components and derived intervals (local only) | `python -I cohort/akenhead_extract.py BULLETIN.pdf NEW_EXTRACT.csv`; `python -m cohort.akenhead_compare RC2 EXTRACT.csv OUTPUT_DIR` | [release.md](release.md) |
