@@ -2,6 +2,8 @@
 
 Current cohort path: [ADR-0002](adr/0002-cohort-evidence-and-graph-home.md) and [runnable entrypoints](entrypoints.md). The dated inventories and PICES plans below describe the original design, not the current status of every branch.
 
+Target graph shape and approval rules: [ADR-0003](adr/0003-graph-shape-and-internal-approval.md). For internal use of mappings and semantic joins, it replaces the requirement in §11 that a person accept critical claims; for a public release, Brett must approve the release and explicitly accept its critical assertions in the assertion ledger. The plan in §17 is historical.
+
 This document describes the initial architecture of the salmon data corpus: what
 exists, the design it is moving to, and why. It is written for people and agents
 who will review and improve it. Decisions are recorded separately in
