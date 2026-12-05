@@ -1,0 +1,3 @@
+archive	eventID	eventID_state	species	disposition	n_rows	catch_rows	catch_rows_state	catch_rows_reason	raw_count_sum	raw_count_sum_state	raw_count_sum_reason	std_count_60_sum	std_count_60_sum_state	std_count_60_sum_reason	labels	src	licence	edition	attribution	holds
+V	Tow:Q	value	example	reported	1	Tow:Q:alpha	value		0	value		0.000000	value			archive	invented licence	edition-X	doi:example.invalid/archive	local-only
+V	Tow:Q	value	other	unknown	0		null	no catch row		null	no catch row		null	no catch row		archive	invented licence	edition-X	doi:example.invalid/archive	local-only

@@ -1,5 +1,8 @@
-interval_margin = "0.9"
 no_event_route_reason = 'not Franklin'
+
+[local_packet]
+path = 'round11-iys-dwc/build/local-packet.json'
+sha256 = '0e61cd54130e4f40b3ee6173900ed5ad2c1efe8d2b8fec2eee9d60f8fffc6252'
 
 [hierarchy]
 kind = 'id-prefix'
@@ -16,7 +19,6 @@ render = 'half-even-r6'
 
 [age]
 kind = 'pending-european'
-epsilon = '1e-9'
 
 [species]
 'Oncorhynchus nerka' = 'sockeye'

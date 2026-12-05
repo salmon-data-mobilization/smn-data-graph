@@ -1,11 +1,10 @@
 """Edition-specific acceptance facts belong in a separately pinned local packet, not in a recipe."""
-import json
 from collections import Counter, defaultdict
 from fractions import Fraction
 
-from .dwc_io import SCHEMA, header, inside
-from .dwc_rules import exact
-from .recipe import digest, require
+from .dwc_io import SCHEMA, header, pinned_json
+from .dwc_rules import DURATION_UNIT, exact
+from .recipe import require
 
 
 def census(directory):
@@ -32,7 +31,7 @@ def census(directory):
                         add('K16.labels', table, archive, label)
                 if table == 'haul':
                     add('K1.hauls', archive)
-                    if row['sampleSizeValue_state'] == row['duration_minutes_state'] == 'value':
+                    if row['sampleSizeUnit'] == DURATION_UNIT and row['sampleSizeValue_state'] == row['duration_minutes_state'] == 'value':
                         add('K6.sample_size', archive)
                     add('K7.interval', 'nonpositive' if Fraction(row['interval_minutes']) <= 0 else 'positive')
                     add('K13.duration', archive, row['duration_minutes_state'])
@@ -78,10 +77,8 @@ def compare(counters, expected):
 def check(directory, intake, packet=None, negatives=None):
     facts = census(directory)
     facts['K18.negatives'] = negatives or {}
-    status = 'not supplied'
-    if packet:
-        path = inside(intake, packet['path'])
-        require(digest(path) == packet['sha256'], 'acceptance packet pin changed')
-        compare(facts, json.loads(path.read_bytes()))
-        status = 'matched local acceptance packet'
-    return status
+    if packet is None:
+        return {'status': 'not supplied', 'sha256': None, 'matched_checks': []}
+    expected = pinned_json(intake, packet, 'acceptance packet')
+    compare(facts, expected)
+    return {'status': 'compared', 'sha256': packet['sha256'], 'matched_checks': sorted(expected)}

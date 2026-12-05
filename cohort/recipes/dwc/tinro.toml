@@ -3,7 +3,6 @@ archive = 'TINRO'
 shared = 'iys.toml'
 station_regex = '^IYS2022-TINRO-(?P<zone>[0-9]+)-(?P<station>[0-9]+)-(?P<gear>Trawl)$'
 note_type = 'Trawl'
-note_keys = ["IYS2022-TINRO-3-6-Trawl"]
 
 [offsets]
 '+12' = '+12:00'

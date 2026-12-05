@@ -20,7 +20,7 @@ One line per feature: the command to run and the document to read. Add a feature
 | Local cohort release and evidence-guarded D1 join | `python -m cohort.release build INTAKE NEW_OUTPUT`; `python -m cohort.d1_join TABLE RECIPE_EXPORT` | [release.md](release.md) |
 | Local scored-recipe release (RC3) | `python -m cohort.release rc3 VIEW PLAN NEW_OUTPUT`; `python -m cohort.release check OUTPUT [REPEAT]` | [release.md](release.md#scored-recipe-release-rc3) |
 | Source intake replay (36 datasets) | `python specs/source-intake/replay.py --batch N --intake-dir DIR --store DB --build-date YYYY-MM-DD` (executor commit `b11d3bc`) | [source-intake/README.md](../specs/source-intake/README.md) |
-| Darwin Core survey recipe | `python -m cohort.dwc_recipe RECIPE.toml INTAKE NEW_OUTPUT` | [Darwin Core recipes](recipes.md#darwin-core-survey-recipes) |
+| Darwin Core survey recipe | `python -m cohort.dwc_recipe RECIPE.toml INTAKE NEW_OUTPUT` (intake includes the profile’s pinned rule packet) | [Darwin Core recipes](recipes.md#darwin-core-survey-recipes) |
 | Intake provenance contract | — | [intake-provenance.md](intake-provenance.md) |
 | Source-integration ontology review | — | [ontology-integration.md](ontology-integration.md) |
 | Declared DataCite relations | `salmongraph.datacite.read_record`, `add_record` | [python/README.md](../python/README.md#declared-datacite-relations-local-source-intake) |

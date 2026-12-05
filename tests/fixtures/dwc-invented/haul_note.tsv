@@ -1,0 +1,2 @@
+archive	eventID	eventID_state	v4_record	v4_station_event_id	v4_station_event_id_state	comment	comment_state	comment_src	labels	src	licence	edition	attribution	holds
+V	Tow:Q	value	2	Tow:Q	value	a\\b\r\nc	value	reference_events:2:comments	L15	archive;reference	invented licence;invented licence	edition-X;sha256:96c9daacab8b95178e474e4bcdbbc0fb198d5e463208a7287ae2f1b001deaf67	doi:example.invalid/archive;doi:example.invalid/reference	local-only;local-only+dependent (v4)

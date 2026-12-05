@@ -34,6 +34,13 @@ def inside(root, relative):
     return path
 
 
+def pinned_json(root, pin, role):
+    require(pin.keys() == {'path', 'sha256'}, 'invalid ' + role + ' declaration')
+    raw = inside(root, pin['path']).read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == pin['sha256'], role + ' pin changed')
+    return json.loads(raw)
+
+
 def verify(intake, bundles):
     """Hash the container and both copies of every declared member before decoding."""
     files, policies = {}, {}

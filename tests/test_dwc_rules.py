@@ -132,7 +132,7 @@ def test_exact_arithmetic_and_disposition():
 
 
 def test_age_notation_never_promotes_an_age():
-    rule = dict(kind='pending-european', epsilon='1e-9')
+    rule = dict(kind='pending-european')
     fields, labels = age_fields('5.299999999', None, rule)
     assert labels == [18] and fields['gr_total'] == (9, 'pending (P2)', 'notation not named by a source (P2)')
     assert age_fields('5.3', 'n', rule)[1] == []

@@ -7,8 +7,8 @@ from collections import defaultdict
 from pathlib import Path
 
 from .dwc_checks import check
-from .dwc_io import SCHEMA, Tables, derived, inside, records, sheets, state, verify
-from .dwc_rules import (age_fields, depth_labels, duration, fixed, grid_cell, hierarchy,
+from .dwc_io import SCHEMA, Tables, derived, inside, pinned_json, records, sheets, state, verify
+from .dwc_rules import (DURATION_UNIT, age_fields, depth_labels, duration, fixed, grid_cell, hierarchy,
                         measurement_index, measurement_labels, ptr, rational, relationship,
                         standardize, time_interval, unique)
 from .recipe import digest, load, require
@@ -49,11 +49,11 @@ def gsi_key(token, rule, crosswalk, linked, wrong_namespace):
 
 def side_inputs(path, intake, names):
     shared = load(path)
-    require(shared.keys() == {'interval_margin', 'no_event_route_reason', 'hierarchy', 'depth', 'standardization', 'age',
+    require(shared.keys() == {'local_packet', 'no_event_route_reason', 'hierarchy', 'depth', 'standardization', 'age',
                               'species', 'suffix_units', 'selectors', 'sheets', 'routes', 'required', 'bundles'},
             'unknown or incomplete source profile')
     require(shared['hierarchy'].keys() == {'kind', 'separator'} and shared['depth'].keys() == {'above', 'basis', 'locator'} and
-            shared['standardization'].keys() == {'render', 'period_minutes'} and shared['age'].keys() == {'kind', 'epsilon'} and
+            shared['standardization'].keys() == {'render', 'period_minutes'} and shared['age'].keys() == {'kind'} and
             shared['selectors'].keys() == {'duration', 'count', 'weight', 'vessel'}, 'invalid rule declaration')
     require(shared['species'] and len(set(shared['species'].values())) == len(shared['species']), 'ambiguous grid species')
     for rule in shared['routes'].values():
@@ -61,6 +61,12 @@ def side_inputs(path, intake, names):
                   'v4 crosswalk': {'input', 'output', 'scope_column', 'suffix_separator'}}
         require(rule['kind'] in fields and rule.keys() == fields[rule['kind']] | {'kind', 'prefix'} and all(rule.values()),
                 'invalid GSI route')
+    packet = pinned_json(intake, shared['local_packet'], 'local packet')
+    require(packet.keys() == {'note_keys', 'interval_margin'} and packet['note_keys'].keys() <= shared['routes'].keys() and
+            all(isinstance(keys, list) and all(isinstance(k, str) and k for k in keys) and len(set(keys)) == len(keys)
+                for keys in packet['note_keys'].values()), 'invalid local packet')
+    margin = rational(packet['interval_margin'])
+    require(margin >= 0, 'negative interval margin')
     files, policies = verify(intake, shared['bundles'])
     head, gsi = records(files['gsi'])
     require({'specimen_id', 'IAgroup'} <= set(head), 'GSI header')
@@ -75,18 +81,18 @@ def side_inputs(path, intake, names):
     head, specimens = records(files['reference_specimens'])
     require(set('station_event_id specimen_id original_specimen_id'.split()) <= set(head), 'specimen reference header')
     return dict(shared=shared, files=files, policies=policies, gsi=gsi, workbook=[item for item in workbook if item[0] in selected],
-                events=events, specimens=specimens)
+                events=events, specimens=specimens, note_keys=packet['note_keys'], interval_margin=margin)
 
 
 def archive_tables(out, r, intake, side):
     archive = r['archive']
     shared = side['shared']
     require(r.keys() <= {'kind', 'archive', 'shared', 'station_regex', 'duration', 'bundles', 'absent', 'offsets',
-                         'count_equivalents', 'note_keys', 'note_type', 'event_join'}, 'unknown archive recipe key')
+                         'count_equivalents', 'note_type', 'event_join'}, 'unknown archive recipe key')
     require(r['duration'].keys() == {'unit', 'same_event_unit'} and set(r['bundles']) == {'archive'}, 'invalid archive declarations')
     files, policies = verify(intake, r['bundles'])
     own = policies['archive']
-    require(type(r['duration']['same_event_unit']) is bool and r['duration']['unit'] == 'minutes', 'invalid duration rule')
+    require(type(r['duration']['same_event_unit']) is bool and r['duration']['unit'] == DURATION_UNIT, 'invalid duration rule')
     ref = side['policies']['reference']
     require('dependent' in ref['holds'], 'reference join requires dependent policy')
     selectors = shared['selectors']
@@ -119,7 +125,7 @@ def archive_tables(out, r, intake, side):
     mfile, efile = files['measurement'].name, files['event'].name
     haul, gear = {}, {}
     v4_rule = r.get('event_join')
-    note_keys = set(r.get('note_keys', []))
+    note_keys = set(side['note_keys'].get(archive, []))
     require(note_keys <= events.keys(), 'missing declared haul note target')
     for event, (n, row) in events.items():
         match = re.fullmatch(r['station_regex'], event)
@@ -143,9 +149,9 @@ def archive_tables(out, r, intake, side):
         if interval <= 0:
             labels.append(8)
         if effort[0] is not None:
-            if state(row.get('sampleSizeValue')) == 'value':
+            if row.get('sampleSizeUnit') == r['duration']['unit'] and state(row.get('sampleSizeValue')) == 'value':
                 require(rational(effort[0]) == rational(row['sampleSizeValue']), 'K6: sample size differs')
-            require(interval <= 0 or abs(rational(effort[0]) - interval) <= rational(shared['interval_margin']),
+            require(interval <= 0 or abs(rational(effort[0]) - interval) <= side['interval_margin'],
                     'K7: duration differs from interval')
         contributors = [own]
         i, v4 = None, {}

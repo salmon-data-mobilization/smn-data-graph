@@ -3,7 +3,6 @@ archive = 'Shimada'
 shared = 'iys.toml'
 station_regex = '^IYS2022-Shimada-(?P<zone>[0-9]+)-(?P<station>[0-9]+)-(?P<gear>Trawl)$'
 note_type = 'Trawl'
-note_keys = ["IYS2022-Shimada-4-1-Trawl", "IYS2022-Shimada-4-2-Trawl"]
 
 [duration]
 unit = 'minutes'

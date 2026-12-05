@@ -9,6 +9,7 @@ from .recipe import require
 
 
 NUM = re.compile(r'-?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?')
+DURATION_UNIT = 'minutes'  # Unit of the duration_minutes product column.
 INSTANT = re.compile(r'([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(Z|[+-][0-9]{2}(?::[0-9]{2})?)')
 
 
@@ -195,7 +196,7 @@ def grid_cell(rows):
 
 
 def age_fields(token, typ, rule):
-    require(rule['kind'] == 'pending-european' and rule['epsilon'] == '1e-9', 'unsupported age rule')
+    require(rule == {'kind': 'pending-european'}, 'unsupported age rule')
     names = ('age_european', 'f', 'm', 'gr_total', 'gr_subscript')
     if typ == 's' and token == 'NA':
         return dict.fromkeys(names, derived(None, 'ADFG Age is NA', 'NA')), []
@@ -203,7 +204,7 @@ def age_fields(token, typ, rule):
     num = rational(token)
     noise = not re.fullmatch('[0-9]\\.[0-9]', token)
     normalized = fixed(num, 1) if noise else token
-    require(re.fullmatch('[0-9]\\.[0-9]', normalized) and abs(num - rational(normalized)) <= Fraction(rule['epsilon']),
+    require(re.fullmatch('[0-9]\\.[0-9]', normalized) and abs(num - rational(normalized)) <= Fraction('1e-9'),
             'age outside normalization rule')
     f, m = int(normalized[0]), int(normalized[-1])
     values = (normalized, f, m, f + m + 1, f + 1)
