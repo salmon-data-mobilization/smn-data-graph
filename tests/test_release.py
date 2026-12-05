@@ -92,6 +92,7 @@ def intake(tmp_path, monkeypatch):
                                          method_detail='A:test; example', age='1.2', age_basis='European F.O', value='8', detailed_recruit_record='')])
     for directory in (psc, ak):
         write_json(directory / 'manifest.json', dict(inputs=originals, outputs={p.name: rc.sha(p) for p in directory.glob('*.csv')}))
+    monkeypatch.setattr(rc.policy, 'LEGACY_D1', {rc.sha(d / 'observations.csv') for d in (psc, ak)})
     write_csv(root / rc.PINK_JOIN, [dict(cell_id='TR17-article:2:2020:Total/Pink', builder_token='40', reader_token='40', agree='True')])
     fetched = root / rc.FETCH / 'pdo.dat'
     fetched.parent.mkdir(parents=True)
@@ -309,11 +310,12 @@ def test_proxy_receipt_mismatch_reaches_manifest_and_row(intake, tmp_path, chang
 
 
 def test_two_way_join(intake, tmp_path, monkeypatch, capsys):
-    a, b = tmp_path / 'table.csv', tmp_path / 'd1.csv'
+    a, b = tmp_path / 'table.csv', tmp_path / 'observations.csv'
     write_csv(a, [dict(population='One', brood_year=2017, age='1.1'), dict(population='Two District', brood_year=2017, age='2.1')])
     write_csv(b, [dict(stock=p, brood_year=2017, age=age, age_basis=basis) for p, age, basis in
                   [('One', '32', 'Gilbert-Rich'), ('Two River', '43', 'Gilbert-Rich'), ('Skipped', '1', 'years rearing in freshwater')]])
     monkeypatch.setattr('sys.argv', ['join', str(a), str(b)])
+    monkeypatch.setattr(rc.policy, 'LEGACY_D1', {rc.sha(b)})
     assert d1_join.main() == 1
     report = json.loads(capsys.readouterr().out)
     assert report['only_table'] == [['Two District', 2017, '2.1']] and report['only_d1'] == [['Two River', 2017, '2.1']]

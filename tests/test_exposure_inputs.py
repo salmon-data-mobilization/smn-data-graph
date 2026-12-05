@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 import pytest
 
+from cohort import recipe_evidence
 from cohort.exposure import Observation, build, hydat_unit_check, inputs, measure
 from cohort.exposure_fetch import GRID, HYDAT, STATION, canonical, sha
 from cohort.exposure_sources import gauge, pink_cells, temperatures
@@ -62,11 +63,12 @@ def test_gauge_flags_preserve_daily_values_and_belong_to_variable_and_window(tmp
 
 
 @pytest.mark.parametrize('missing', ['first', 'next', 'truncated', 'narrow-range'])
-def test_build_refuses_incomplete_hydat_capture(tmp_path, missing):
+def test_build_refuses_incomplete_hydat_capture(tmp_path, missing, monkeypatch):
     raw = tmp_path/'raw'
     raw.mkdir()
     records = gauge_metadata(raw)
     records.update(capture(raw, 'd1-test.csv', 'stock,brood_year,age,age_basis\nPSC:7 Chilko,2018,0.1,European F.O\n', 'd1'))
+    monkeypatch.setattr(recipe_evidence, 'LEGACY_D1', {records['d1-test.csv']['sha256']})
     url = gauge_url('2018-09-01', '2019-05-31')
     if missing == 'narrow-range':
         url = gauge_url('2018-09-01', '2019-05-30')
@@ -180,6 +182,7 @@ def test_build_manifest_pins_inputs_receipt_outputs_and_commit(tmp_path, monkeyp
     raw.mkdir()
     records = source_capture(raw)
     records.update(capture(raw, 'd1-test.csv', 'stock,brood_year,age,age_basis\nPSC:7 Chilko,2018,0.1,European F.O\n', 'd1'))
+    monkeypatch.setattr(recipe_evidence, 'LEGACY_D1', {records['d1-test.csv']['sha256']})
     (raw/'manifest.json').write_text(json.dumps(records), encoding='utf-8')
     receipt = {'files': [{'file': 'ctd.csv', 'match': False}]}
     (raw/'refetch.json').write_text(json.dumps(receipt), encoding='utf-8')

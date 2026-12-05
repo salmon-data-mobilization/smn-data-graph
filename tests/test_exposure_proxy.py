@@ -6,6 +6,7 @@ from datetime import date
 
 import pytest
 
+from cohort import recipe_evidence
 from cohort.exposure import NO_USGS, Observation, build, measure
 from cohort.exposure_fetch import sha, verify
 from cohort.exposure_usgs import ASSUMPTION, NOTE, REGION, SITE, DailySeries, fetch_usgs, plan, refetch_usgs, usgs_inputs
@@ -36,17 +37,18 @@ def test_proxy_mean_and_max_of_daily_means_share_coverage_and_assumption():
                    for _,s,_,o,n in measure(inc, data))
 
 
-def kvichak_raw(raw, brood, age):
+def kvichak_raw(raw, brood, age, monkeypatch):
     raw.mkdir()
     body = f'stock,brood_year,age,age_basis\nADF&G:Kvichak River,{brood},{age},European F.O\n'.encode()
     (raw/'d1-test.csv').write_bytes(body)
     record = dict(bytes=len(body), sha256=sha(body), canonical_sha256=sha(body), dropped_root_fields=[])
+    monkeypatch.setattr(recipe_evidence, 'LEGACY_D1', {sha(body)})
     (raw/'manifest.json').write_text(json.dumps({'d1-test.csv': record}), encoding='utf-8')
     return raw
 
 
-def test_build_rejects_kvichak_rearing_past_fetch_range(tmp_path):
-    raw = kvichak_raw(tmp_path/'raw', 2019, '3.1')  # Smolt year 2023; request ends 2022.
+def test_build_rejects_kvichak_rearing_past_fetch_range(tmp_path, monkeypatch):
+    raw = kvichak_raw(tmp_path/'raw', 2019, '3.1', monkeypatch)  # Smolt year 2023; request ends 2022.
     with pytest.raises(ValueError, match='window outside pinned USGS range'):
         build(raw, tmp_path/'out', tmp_path/'usgs')
 
@@ -90,7 +92,7 @@ def test_proxy_pin_refetch_and_independent_route(tmp_path, monkeypatch, differen
                                           api_value='13', route_value='13.000', match=True)
     if different:
         with pytest.raises(ValueError, match='recorded re-fetch mismatch: usgs-00010-00003.json'):
-            build(kvichak_raw(tmp_path/'main', 2018, '0.1'), tmp_path/'out', raw)
+            build(kvichak_raw(tmp_path/'main', 2018, '0.1', monkeypatch), tmp_path/'out', raw)
         return
     leap = date(2016,2,29)
     series, sources = usgs_inputs(raw, {leap})

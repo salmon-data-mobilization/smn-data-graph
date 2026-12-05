@@ -1,6 +1,7 @@
 """Invented tokens, profiles, grids and daily series; no local-data outcomes."""
 
 import json
+import hashlib
 import math
 import struct
 from collections import Counter
@@ -13,12 +14,16 @@ from cohort.exposure import NO_USGS, Observation, continuous, measure, point_sam
 from cohort.exposure_fetch import canonical, sha, verify
 from cohort.exposure_sources import casts, daily_box, dap_grid, monthly, pink_table
 from cohort.exposure_windows import Window, paths, windows
+from cohort import recipe_evidence
 
 
-def test_age_paths_window_grain(tmp_path):
+def test_age_paths_window_grain(tmp_path, monkeypatch):
     p = tmp_path/'paths.csv'
     p.write_text('stock,brood_year,age,age_basis\nX,2016,41,Gilbert-Rich\nX,2016,0.3,European F.O\n'
                  'Y,2016,0.3,European F.O\nX,2016,3,years rearing in freshwater\nX,2014,51,Gilbert-Rich\n')
+    with pytest.raises(ValueError, match='pinned legacy D1'):
+        paths([p])
+    monkeypatch.setattr(recipe_evidence, 'LEGACY_D1', {hashlib.sha256(p.read_bytes()).hexdigest()})
     assert paths([p]) == [('X', 2016, '0.3'), ('Y', 2016, '0.3')]
     fresh, lake, out, summer, first, second, adult = windows('PSC:7 Chilko', 2043, '0.2')
     assert (fresh.start, fresh.end) == (date(2043,9,1), date(2044,4,30))

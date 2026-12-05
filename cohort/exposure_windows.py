@@ -2,11 +2,14 @@
 
 import calendar
 import csv
+import hashlib
+import io
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 from cohort.calendar import Age
+from cohort import recipe_evidence
 
 DAY = timedelta(days=1)
 BOXES = {'bc_seak_shelf': (51, 58, -137, -128), 'ebs_shelf': (55, 60, -170, -157),
@@ -18,7 +21,10 @@ SYSTEM = {'PSC:7 Chilko': 'Fraser', 'ADF&G:Egegik District': 'Bristol Bay',
 def paths(files):
     result = set()
     for path in files:
-        with path.open(encoding='utf-8-sig', newline='') as fp:
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() not in recipe_evidence.LEGACY_D1:
+            raise ValueError('exposure windows require pinned legacy D1 observations')
+        with io.StringIO(raw.decode('utf-8-sig'), newline='') as fp:
             for row in csv.DictReader(fp):
                 if row['age_basis'] in ('European F.O', 'Gilbert-Rich') and '2015' <= row['brood_year'] <= '2019':
                     result.add((row['stock'], int(row['brood_year']), Age.parse(row['age']).european))

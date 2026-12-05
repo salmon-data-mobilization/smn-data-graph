@@ -11,7 +11,9 @@ from pathlib import Path
 
 import duckdb
 import pyoxigraph as ox
+import pytest
 
+from cohort import recipe_evidence
 from cohort.slice import TABLES, USES, build, candidates, evidence_status, number, project, read_record
 from salmongraph import iri
 from salmongraph.io import det
@@ -40,6 +42,11 @@ def trusted_build(folder, checks=None, policy=None):
 
 
 class CohortSlice(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def invented_legacy_pins(self, monkeypatch):
+        monkeypatch.setattr(recipe_evidence, 'LEGACY_D1',
+                            recipe_evidence.LEGACY_D1 | {det.sha256_file(FIXTURE / 'observations.csv')})
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -152,6 +159,7 @@ class CohortSlice(unittest.TestCase):
         observations = src / 'observations.csv'
         lines = observations.read_text().splitlines()
         observations.write_text('\n'.join([*lines, lines[-1]]) + '\n')
+        recipe_evidence.LEGACY_D1.add(det.sha256_file(observations))
         with self.assertRaisesRegex(ValueError, 'export hash mismatch'):
             build(src, self.out, DATASET)
         self.assertFalse(self.out.exists())
@@ -175,6 +183,27 @@ class CohortSlice(unittest.TestCase):
         for invalid in ('NA', '-1', 'nan', 'inf', '1' * 27, '0.' + '1' * 13):
             with self.assertRaises(ValueError):
                 number(invalid)
+
+    def test_rejects_unknown_or_inconsistent_source_states(self):
+        src = self.root / 'd1'
+        shutil.copytree(FIXTURE, src)
+        obs = src / 'observations.csv'
+        with obs.open(newline='') as stream:
+            rows = list(csv.DictReader(stream))
+        manifest = json.loads((src / 'manifest.json').read_bytes())
+        for status, value, record in [('unknown', '', '2'), ('provisional', '', '2'),
+                                      ('source empty', '0', '2'), ('source NA', '1', '2'),
+                                      ('source row absent', '0', ''), ('source row absent', '', '2'),
+                                      ('source NA', '', '')]:
+            with self.subTest(status=status, value=value, record=record):
+                rows[0].update(status=status, value=value, source_record=record)
+                with obs.open('w', newline='') as stream:
+                    writer = csv.DictWriter(stream, fieldnames=rows[0]); writer.writeheader(); writer.writerows(rows)
+                manifest['outputs']['observations.csv'] = det.sha256_file(obs)
+                recipe_evidence.LEGACY_D1.add(det.sha256_file(obs))
+                det.write_json(src / 'manifest.json', manifest)
+                with self.assertRaisesRegex(ValueError, 'invalid D1 cell'):
+                    build(src, self.out, DATASET)
 
     @unittest.skipUnless(os.environ.get('COHORT_D1_FIXTURE'), 'optional local D1 export not configured')
     def test_local_chilko_export_without_scoped_receipt(self):

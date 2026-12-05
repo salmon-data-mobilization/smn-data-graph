@@ -16,6 +16,8 @@ from cohort.chilko import VERSION, require
 from cohort.release_package import USE
 from cohort.release_rules import COMMON, PSC, parse_holds, row_id
 from cohort.survival import DEFINITIONS, POPULATION, S1, brood_cells, display, ratio
+from cohort import recipe_evidence as policy
+from cohort.slice import FIELDS as D1_FIELDS
 
 OBS = 'observations.parquet'
 ESTIMANDS = ('marine_age1', 'marine_age2', 'marine_all')
@@ -97,7 +99,7 @@ def _valid_grain(row):
     return tuple(row[k] for k in GRAIN) == expected
 
 
-def answer(folder, trusted_manifest_sha256, request):
+def answer(folder, trusted_manifest_sha256, request, *, recipe_export=None, recipe_pin=None):
     """Return a local receipt. Folder and pin must come from the host, never the model."""
     years = _validate(request, trusted_manifest_sha256)
     estimand = request['estimand']
@@ -106,11 +108,19 @@ def answer(folder, trusted_manifest_sha256, request):
     require(manifest['use'] == USE and manifest['rights'].get('PSC') and
             re.fullmatch(r'[0-9a-f]{40}', manifest['code_commit']), 'unsupported release use, rights or build commit')
     snapshot = _checked_bytes(folder / OBS, observation_pin, 16 * 1024 * 1024)
+    index = None
+    if recipe_export is not None or not policy.legacy_release(observation_pin, manifest):
+        require(recipe_export is not None and recipe_pin, 'host-pinned component evidence required')
+        export = policy.Export(recipe_export)
+        export.check_release_inputs(manifest)
+        require(hashlib.sha256(json.dumps(export.pins, sort_keys=True).encode()).hexdigest() == recipe_pin,
+                'component evidence pin mismatch')
+        index = export.components(D1_FIELDS)
     with TemporaryDirectory(prefix='chilko-guard-') as temp:
         path = Path(temp) / OBS
         path.write_bytes(snapshot)
         with duckdb.connect() as db:
-            cohorts = _cohorts(db, path, years, estimand)
+            cohorts = _cohorts(db, path, years, estimand, index)
 
     comparison = {'status': 'not_requested'}
     if request['comparison'] == 'akenhead_table_1':
@@ -123,7 +133,7 @@ def answer(folder, trusted_manifest_sha256, request):
                              build_commit=manifest['code_commit']), comparison=comparison, cohorts=cohorts)
 
 
-def _cohorts(db, path, years, estimand):
+def _cohorts(db, path, years, estimand, index):
     required = sum(DEFINITIONS[estimand], ())
     cohorts = []
     params = [str(path), POPULATION, PSC, [y for y in years if y in RC2_YEARS], list(required)]
@@ -138,6 +148,13 @@ def _cohorts(db, path, years, estimand):
         if not valid:
             cohorts.append(dict(brood_year=year, status='blocked', value=None, reason='local use not allowed'))
             continue
+        if index is not None:
+            denied = policy.Abstentions()
+            for row in _rows(db, '*', [*params[:3], [year], params[4]]):
+                denied.blocked(POPULATION, policy.component(row, index), 'age', 'smolt scope')
+            if denied:
+                cohorts.append(dict(brood_year=year, status='blocked', value=None, abstained=denied.report()))
+                continue
         # An absent required row is different from a present, explicitly null observation.
         require(len(selected) == len(required) and {r['source_column'] for r in selected} == set(required),
                 'missing or duplicate expected observation')
@@ -174,12 +191,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('release_directory', type=Path, help='Host-configured release directory')
     parser.add_argument('--trusted-manifest-sha256', required=True, help='Host-configured manifest digest')
+    parser.add_argument('--recipe-export', type=Path)
+    parser.add_argument('--trusted-recipe-pin')
     args = parser.parse_args()
     try:
         data = sys.stdin.buffer.read(REQUEST_LIMIT + 1)
         require(len(data) <= REQUEST_LIMIT, 'request too large')
         request = _strict_json(data)
-        result = answer(args.release_directory, args.trusted_manifest_sha256, request)
+        result = answer(args.release_directory, args.trusted_manifest_sha256, request,
+                        recipe_export=args.recipe_export, recipe_pin=args.trusted_recipe_pin)
     except (ValueError, OSError, KeyError, TypeError, AttributeError, RecursionError, duckdb.Error):
         # Do not echo denied request data, malformed evidence or internal paths.
         print(json.dumps({'status': 'rejected', 'reason': 'invalid request or release evidence'}))
