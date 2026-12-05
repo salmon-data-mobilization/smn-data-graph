@@ -62,6 +62,15 @@ def test_undeclared_recruit_age(tmp_path, source):
         recipe.extract(r, tmp_path)
 
 
+def test_added_broods_reject_unknown_key(tmp_path):
+    r = invented(tmp_path); r['row_set'] = 'summary'
+    r['added_broods'] = dict(source='detail', through=1999, pending=['selection unknown'], typo=True)
+    r['expect']['added_years'] = []
+    for m in r['measure']: m['added_column'] = m.get('witness',m['column'])
+    with pytest.raises(ValueError, match='invalid added brood rule'):
+        recipe.validate(r)
+
+
 def test_added_broods_are_labelled_not_backfilled(tmp_path):
     r = invented(tmp_path); r.update(row_set='summary', ages=['31','52','61','71'])
     s, = [v for _,v in recipe.records(tmp_path/'summary.csv')]
