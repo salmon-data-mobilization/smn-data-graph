@@ -1,0 +1,95 @@
+schema = 1
+edition = '2026.05.07'
+row_set = 'summary'
+ages = ['21','31','32','41','42','43','51','52','53','62','63','64','72']
+notation = 'Gilbert-Rich'
+rights = 'PSC'
+holds = ['local-only','redistribution-unconfirmed']
+assumptions = ['source-native; not an approved semantic mapping']
+near_misses = [
+  'a sea-type, river-type or lake-type label; the documentation gives none',
+  'Misc. Harrison/Lillooet (28) or Weaver (13) joined by the word Harrison',
+  'a check that expects one particular age class to be the main age',
+  'lifting the censoring of a recent brood because an age class is assumed never to return',
+  'EFS is not total spawners, and total spawners are not females',
+  'a join on a common name instead of the production stock code and exact name',
+  'NuSEDS escapement or PSE CU counts are not PSC stock estimates',
+  'a detailed value used to fill a cell of a summary brood',
+  'an in-season detailed recruit value read as a summary recruit',
+  'a documentation figure used as an expectation',
+  'stock_broodyr_age used as a key',
+  'a return flag joined on brood year, or a brood flag on return year',
+  'NA read as zero or as not affected; an absent brood year read as zero',
+  'a recruit total over ages for a censored brood year read as complete',
+  'a dominance, cycle-line or natural-origin label',
+  'summary has no publisher flags',
+]
+
+[identity]
+code = '19'
+name = 'Harrison'
+evidence = 'summary:production_stock_code,production_stock_name; documentation:Table 2'
+mapping_conflict = 'none known; CSV authoritative'
+
+[sources.summary]
+path = 'cohort-r5/raw/psc-sr-dataset-summary-csv/stock-recruit-data_summary-format.csv'
+sha256 = '0911fcc9343d7e77c4e36eeed7eec392857dcbc6053bbce71a1f670885cccf2c'
+key = ['production_stock_code','broodyr']
+[sources.detail]
+path = 'cohort-r5/raw/psc-sr-dataset-detailed-csv/stock-recruit-data_detailed-format.csv'
+sha256 = '26e40797893eab19320d2f89a7f8fa92b8fbfed67018196a5d71df98f2d2d205'
+key = ['production_stock_code','broodyr','age']
+return_key = ['production_stock_code','returnyr']
+[sources.documentation]
+path = 'cohort-r5/raw/psc-sr-dataset-documentation/stock-recruit-data-documentation.pdf'
+sha256 = '92922db4f16f48b6b3e0b6a1c5a7c2a6992294bd1f32f4fded760ad0ea12bdae'
+
+[flags]
+brood = ['hatchery_supplementation','active_spawning_channel','major_spawn_events','exclude_SR_modelling_spawners']
+return = ['big_bar_flag','run_size_type','age_comp_method','stock_ID_quality','exclude_SR_modelling_recruits']
+
+[censor]
+rule = 'missing required age or explicit brood year'
+years = []
+
+[added_broods]
+source = 'detail'
+through = 2019
+pending = ['brood absent from summary']
+
+[expect]
+added_years = []
+censored_years = [2018,2019]
+stages = ['parent spawner','recruit']
+locators = ['summary:total_broodyr_spawners','detail:num_recruits']
+
+[[measure]]
+stage = 'parent spawner'
+estimand = 'total spawners'
+source = 'summary'
+column = 'total_broodyr_spawners'
+added_column = 'total_broodyr_spawners'
+basis = 'spawning'
+offset = 0
+pending = ['enhanced spawner inclusion']
+
+[[measure]]
+stage = 'parent spawner'
+estimand = 'effective female spawners'
+source = 'summary'
+column = 'total_broodyr_EFS'
+added_column = 'total_broodyr_EFS'
+basis = 'spawning'
+offset = 0
+pending = ['enhanced spawner inclusion']
+
+[[measure]]
+stage = 'recruit'
+estimand = 'returning recruits'
+source = 'summary'
+column = 'recruits_age{age}'
+added_column = 'num_recruits'
+basis = 'return'
+expand = 'ages'
+witness = 'num_recruits'
+compare = 'exact token'
