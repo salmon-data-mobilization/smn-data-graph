@@ -12,6 +12,12 @@ from cohort.release_package import USE
 from cohort.release_rules import PSC, row_id
 
 
+@pytest.fixture(autouse=True)
+def invented_legacy_pins(monkeypatch):
+    from cohort import recipe_evidence
+    monkeypatch.setattr(recipe_evidence, 'LEGACY_PARQUET', set())
+
+
 def fixture_release(folder, *, hold=None, omit=False, wrong_basis=False, zero=False):
     """Invented counts, but the same grain and policy fields as RC2."""
     parquet = folder / 'observations.parquet'
@@ -42,6 +48,8 @@ def fixture_release(folder, *, hold=None, omit=False, wrong_basis=False, zero=Fa
     manifest = {'outputs': {parquet.name: hashlib.sha256(parquet.read_bytes()).hexdigest()}, 'code_commit': 'a' * 40,
                 'use': USE, 'rights': {'PSC': 'Local provisional cohort work only.'}}
     content = json.dumps(manifest).encode()
+    from cohort import recipe_evidence
+    recipe_evidence.LEGACY_PARQUET.add(manifest['outputs'][parquet.name])
     (folder / 'manifest.json').write_bytes(content)
     return hashlib.sha256(content).hexdigest()
 

@@ -1,6 +1,7 @@
 """Exact descriptive ratios from released Chilko observations (no source re-extraction)."""
 
 import argparse
+import json
 from collections import defaultdict
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -11,6 +12,8 @@ from cohort.d1_join import records
 from cohort.exposure_fetch import check
 from cohort.release import read_json, sha
 from cohort.release_rules import PSC, flag_tokens
+from cohort import recipe_evidence as policy
+from cohort.slice import FIELDS
 
 EFS = 'total_broodyr_EFS'
 S1, S2 = (f'total_broodyr_age{i}_smolt' for i in (1, 2))
@@ -105,18 +108,34 @@ def native(cells):
             yield row
 
 
-def release_cells(folder):
+def release_cells(folder, recipe_export=None):
     obs = folder / 'observations.parquet'
-    check(sha(obs) == read_json(folder / 'manifest.json')['outputs'][obs.name], 'release observations pin mismatch')
-    return brood_cells(records(obs))
+    manifest = read_json(folder / 'manifest.json')
+    pin = sha(obs)
+    check(pin == manifest['outputs'][obs.name], 'release observations pin mismatch')
+    if recipe_export is None and policy.legacy_release(pin, manifest):
+        return brood_cells(records(obs))
+    check(recipe_export is not None, 'recipe component evidence required')
+    export = policy.Export(recipe_export)
+    export.check_release_inputs(manifest)
+    index = export.components(FIELDS)
+    selected = [r for r in records(obs) if r['population'] == POPULATION and r['source'] == PSC]
+    denied = policy.Abstentions()
+    for row in selected:
+        denied.blocked(row['population'], policy.component(row, index), 'age', 'smolt scope')
+    # These historical comparison contracts cannot encode a withheld component.
+    # Refuse the calculation, never turn withheld into a partial numeric ratio.
+    check(not denied, 'survival abstained: ' + json.dumps(denied.report()))
+    return brood_cells(selected)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('release', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--recipe-export', type=Path)
     args = parser.parse_args()
-    write_csv(args.output, list(native(release_cells(args.release))))
+    write_csv(args.output, list(native(release_cells(args.release, args.recipe_export))))
 
 
 if __name__ == '__main__':

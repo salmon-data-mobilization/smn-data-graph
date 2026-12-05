@@ -14,7 +14,8 @@ from pathlib import Path
 import duckdb
 
 from cohort.calendar import Age
-from cohort.d1_join import FULL_AGES, compare, key as path_key, records
+from cohort.d1_join import FULL_AGES, _compare_admitted, key as path_key, records
+from cohort import recipe_evidence as policy
 from cohort import exposure_usgs
 from cohort.exposure_fetch import canonical, check as require
 from cohort.release_package import USE, verify_package, write_package
@@ -83,6 +84,10 @@ def inventory(root, d2, cfg=Inputs()):
         files.append(held)
     for name in cfg.d1:
         files.extend(f'{name}/{f}' for f in ('observations.csv', 'manifest.json'))
+        require(sha(root / name / 'observations.csv') == read_json(root / name / 'manifest.json')['outputs']['observations.csv'],
+                f'D1 output changed: {name}/observations.csv')
+        if _recipe_input(root / name):
+            files.extend(f'{name}/{f}' for f in ('evidence.jsonl', 'recipe.toml'))
     for name in (READS, FETCH):
         files.extend(f'{name}/{f}' for f in tree(root / name))
     pins = {k: sha(root / k) for k in files}
@@ -108,9 +113,22 @@ def flags_source(root, pins, cfg=Inputs()):
     return relative.as_posix()
 
 
-def d1_rows(root, cfg=Inputs()):
+def _recipe_input(folder):
+    return ((folder / 'recipe.toml').exists() or (folder / 'evidence.jsonl').exists() or
+            sha(folder / 'observations.csv') not in policy.LEGACY_D1)
+
+
+def d1_rows(root, cfg=Inputs(), denied=None):
+    if denied is None:
+        denied = policy.Abstentions()
     for folder in cfg.d1:
-        for row in records(root / folder / 'observations.csv'):
+        path = root / folder
+        if _recipe_input(path):
+            pairs = policy.Export(path).pairs
+            rows = (r for r, proof in pairs if not denied.blocked(r['stock'], proof, 'age', 'event year', 'smolt scope'))
+        else:
+            rows = records(path / 'observations.csv')
+        for row in rows:
             require(list(row) == FIELDS, 'unexpected D1 header')
             result = {}
             for col, token in row.items():
@@ -275,7 +293,7 @@ def join_report(tables, scope=None):
         require(all(lo <= r['brood_year'] <= hi for r in d2), 'D2 outside declared join scope')
         outside = {path_key(r) for r in d1 if r['age_basis'] in FULL_AGES and not lo <= r['brood_year'] <= hi}
         d1 = [r for r in d1 if lo <= r['brood_year'] <= hi]
-    report = compare(d2, d1)
+    report = _compare_admitted(d2, d1)
     if scope:
         report.update(brood_year_scope=list(scope), d1_paths_outside_scope=len(outside))
     require(report['ok'], f'D1 join mismatch: {report}')
@@ -302,9 +320,10 @@ def single_build(root, d2, out, cfg=Inputs(), rc2=False):
     pse = list(pse_rows(root, evidence.pse_metadata))
     d1_schema = [(RENAMES.get(c, c), D1_TYPES.get(c, 'VARCHAR')) for c in FIELDS] + [('age_european', 'VARCHAR')]
     ids = set()
+    denied = policy.Abstentions()
     # Only the policy evaluator sees the SQL text, never on a connection with filesystem access.
     with duckdb.connect(config={'enable_external_access': False, 'threads': 1}) as db, duckdb.connect(config={'threads': 1}) as io:
-        materialize(db, 'observations', d1_schema, [*d1_rows(root, cfg), *pse], evidence, mappings, held, scopes, assumptions.values(), ids, flags)
+        materialize(db, 'observations', d1_schema, [*d1_rows(root, cfg, denied), *pse], evidence, mappings, held, scopes, assumptions.values(), ids, flags)
         rel = io.read_parquet(str(root / d2))
         schema = list(zip(rel.columns, map(str, rel.types), strict=True))
         require(all(re.fullmatch('[a-z_]+', c) for c, _ in schema), 'invalid D2 column')
@@ -327,6 +346,8 @@ def single_build(root, d2, out, cfg=Inputs(), rc2=False):
                         psc_refetch='match' if all(evidence.psc_matches.values()) else 'changed', usgs_refetch=evidence.proxy_result(),
                         assumptions=statements, rights=rights, join=join_report(tables, (2015, 2019) if rc2 else None), counts=counts(io, questions, rights, statements),
                         tools={pkg: version(pkg) for pkg in ('metasalmonpy', 'duckdb')}, outputs=tree(out))
+    if denied:
+        manifest['abstained'] = denied.report()
     require(inventory(root, d2, cfg) == pins, 'input changed during build')
     (out / 'manifest.json').write_text(json.dumps(manifest, sort_keys=True, indent=2) + '\n', encoding='utf-8')
 
