@@ -7,7 +7,7 @@ rights = 'PSC'
 holds = ['local-only','redistribution-unconfirmed']
 assumptions = ['source-native; not an approved semantic mapping']
 near_misses = [
-  'Scotch (15), Misc. Early Shuswap (21) or Late Shuswap (9) joined by the word Shuswap or a shared conservation unit name',
+  'Scotch (15) or Misc. Early Shuswap (21) joined by the shared conservation unit name; Late Shuswap (9) joined by the word Shuswap',
   'EFS is not total spawners, and total spawners are not females',
   'a join on a common name instead of the production stock code and exact name',
   'NuSEDS escapement or PSE CU counts are not PSC stock estimates',

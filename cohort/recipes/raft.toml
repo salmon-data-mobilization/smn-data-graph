@@ -7,7 +7,7 @@ rights = 'PSC'
 holds = ['local-only','redistribution-unconfirmed']
 assumptions = ['source-native; not an approved semantic mapping']
 near_misses = [
-  'Misc. N. Thompson Main. (25) or Misc. N. Thompson Tribs. (26) joined by the shared catch-and-racial group or the Table 2 footnote',
+  'a North Thompson group joined to Raft using the Table 2 grouping or in-season footnote; the documentation and CSV disagree on the two North Thompson codes',
   'dropping brood or return years that carry a publisher exclusion flag',
   'EFS is not total spawners, and total spawners are not females',
   'a join on a common name instead of the production stock code and exact name',

@@ -7,7 +7,7 @@ rights = 'PSC'
 holds = ['local-only','redistribution-unconfirmed']
 assumptions = ['source-native; not an approved semantic mapping']
 near_misses = [
-  'Gates (16) joined by a Seton or Anderson conservation unit name',
+  'Gates (16) joined by the word Seton in distinct conservation unit names',
   'a brood year absent from the summary read as zero',
   'an added brood with a recorded zero beside a missing EFS read as proven absence of fish',
   'dropping brood or return years that carry a publisher exclusion flag',

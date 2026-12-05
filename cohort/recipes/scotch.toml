@@ -7,7 +7,7 @@ rights = 'PSC'
 holds = ['local-only','redistribution-unconfirmed']
 assumptions = ['source-native; not an approved semantic mapping']
 near_misses = [
-  'Seymour (8), Misc. Early Shuswap (21) or Late Shuswap (9) joined by the word Shuswap or a shared conservation unit name',
+  'Seymour (8) or Misc. Early Shuswap (21) joined by the shared conservation unit name; Late Shuswap (9) joined by the word Shuswap',
   'a brood year absent from the summary read as zero',
   'an added brood with a recorded zero beside a missing EFS read as proven absence of fish',
   'an added brood with missing spawners dropped, or its spawners filled from another year or column',
