@@ -1,0 +1,136 @@
+interval_margin = "0.9"
+no_event_route_reason = 'not Franklin'
+
+[hierarchy]
+kind = 'id-prefix'
+separator = '-'
+
+[depth]
+above = '100'
+basis = 'default'
+locator = '10.23849/npafcb7/2ksd-00ig p.5, mixed-layer figure'
+
+[standardization]
+period_minutes = 60
+render = 'half-even-r6'
+
+[age]
+kind = 'pending-european'
+epsilon = '1e-9'
+
+[species]
+'Oncorhynchus nerka' = 'sockeye'
+'Oncorhynchus keta' = 'chum'
+'Oncorhynchus gorbuscha' = 'pink'
+'Oncorhynchus kisutch' = 'coho'
+'Oncorhynchus tshawytscha' = 'Chinook'
+
+[suffix_units]
+_kilometers_per_hour = 'kilometers per hour'
+_Meters = 'meters'
+_Minutes = 'minutes'
+_Degrees = 'degrees'
+
+[selectors]
+duration = 'http://vocab.nerc.ac.uk/collection/P01/current/AZDRZZ01/'
+count = 'http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/'
+weight = 'http://vocab.nerc.ac.uk/collection/S06/current/S0600088/'
+vessel = 'http://vocab.nerc.ac.uk/collection/L06/current/31/'
+
+[sheets]
+Shimada = 'Shimada'
+'NW Explorer' = 'NW'
+Tinro = 'TINRO'
+
+[routes.Shimada]
+kind = 'exact'
+prefix = 'IYS2022-Shimada-'
+
+[routes.NW]
+kind = 'substitution'
+prefix = 'IYS2022-NW-'
+from = '-Trawl-'
+to = '-CanTrawl-'
+negative_to = '-CanTrawl2-'
+excluded_gear = 'CanTrawl2'
+
+[routes.TINRO]
+kind = 'exact'
+prefix = 'IYS2022-TINRO-'
+
+[routes.Franklin]
+kind = 'v4 crosswalk'
+suffix_separator = '-'
+prefix = 'IYS2022-Franklin-'
+scope_column = 'station_event_id'
+input = 'specimen_id'
+output = 'original_specimen_id'
+
+[required]
+event = ["eventID", "datasetID", "bibliographicCitation", "eventDate", "decimalLatitude", "decimalLongitude", "geodeticDatum", "coordinateUncertaintyInMeters", "footprintWKT", "minimumDepthInMeters", "maximumDepthInMeters", "samplingEffort", "sampleSizeValue", "sampleSizeUnit", "id", "year"]
+occurrence = ["occurrenceID", "eventID", "scientificName", "scientificNameID", "verbatimIdentification", "lifeStage", "sex", "occurrenceStatus", "individualCount", "id"]
+measurement = ["id", "occurrenceID", "measurementID", "measurementType", "measurementTypeID", "measurementValue", "measurementValueID", "measurementUnit", "measurementUnitID", "measurementMethod"]
+relationship = ["id", "resourceRelationshipID", "resourceID", "relatedResourceID", "relationshipOfResource"]
+
+[bundles.gsi]
+key = "gsi-2022-a59e-0t51"
+path = "iys/raw/gsi-2022-a59e-0t51"
+zip = "main.zip"
+sha256 = "0887d8ad13f1ac6cc83bafb17b8582d2289629cb7e1f01b78b4af57cdd47c7da"
+provenance = "PROVENANCE.txt"
+provenance_sha256 = "4f9b885f515002f209014d17ed2ee8e06b06e14742cc54aed685532f5a9a99c3"
+doi = "10.21966/a59e-0t51"
+licence = "CC-BY-4.0"
+holds = "local-only"
+
+[bundles.gsi.members.gsi]
+member = "2022-Genetic-stock-id-main/standardized_data/gsi_2022.csv"
+extracted = "x/2022-Genetic-stock-id-main/standardized_data/gsi_2022.csv"
+sha256 = "565bbbfd997c31ebb629e290f6499b118e5b86e98e308dcc6efdc2b5c8b76792"
+
+[bundles.scales]
+key = "scales-2022"
+path = "iys/raw/scales-2022"
+zip = "main.zip"
+sha256 = "01d264ef1cfb8bd6193e670cb566eebaa3e83519a3f2842a06294c68a92ce86f"
+provenance = "PROVENANCE.txt"
+provenance_sha256 = "6d354ef04a457fa21c7797f74f97183a57a600853ad6e32e4cb9aa8ac03d42a3"
+doi = "10.23849/a78-lpq"
+licence = "CC-BY-4.0"
+holds = "local-only"
+
+[bundles.scales.members.workbook]
+member = "2022-Salmon-Age-Data-from-Scales-main/original_data/IYS 2022 scale age data.xlsx"
+extracted = "x/2022-Salmon-Age-Data-from-Scales-main/original_data/IYS 2022 scale age data.xlsx"
+sha256 = "ad2d0373aff79bb105c7278af58ff2f56f6012bac544a7e49501ec0388da6e9f"
+
+[bundles.reference]
+key = "integrated-81jn-6p63"
+path = "iys/raw/integrated-81jn-6p63"
+zip = "v4.zip"
+sha256 = "2d4bbb6c826bd8e736a151b5485d6d2b449d0a6c0db2789c333c085439eb3d47"
+provenance = "PROVENANCE.txt"
+provenance_sha256 = "1ed421543e564a0e4d75003d7348575869aae61802141db26350dff668503f5a"
+doi = "10.21966/81jn-6p63"
+licence = "CC-BY-4.0"
+holds = "local-only+dependent (v4)"
+
+[bundles.reference.members.reference_events]
+member = "IYS-Integrated-Data-Collection-4/output_datasets/IYS_events.csv"
+extracted = "x/IYS-Integrated-Data-Collection-4/output_datasets/IYS_events.csv"
+sha256 = "8e751edbd1e4ff211e3096d91963524f17167ffb00b943305fcb7d6e1828233f"
+
+[bundles.reference.members.reference_specimens]
+member = "IYS-Integrated-Data-Collection-4/output_datasets/IYS_trawl_specimen.csv"
+extracted = "x/IYS-Integrated-Data-Collection-4/output_datasets/IYS_trawl_specimen.csv"
+sha256 = "300f114441612949a12783dc0847337a94a0db5f00bb8e79d1588dca2861f175"
+
+[bundles.reference.members.reference_catch]
+member = "IYS-Integrated-Data-Collection-4/output_datasets/IYS_trawl_catch.csv"
+extracted = "x/IYS-Integrated-Data-Collection-4/output_datasets/IYS_trawl_catch.csv"
+sha256 = "78244c389896150ab406af3fe746a9755112430b15171365e4e6438af7acf91e"
+
+[bundles.reference.members.reference_ctd]
+member = "IYS-Integrated-Data-Collection-4/output_datasets/IYS_CTD.csv"
+extracted = "x/IYS-Integrated-Data-Collection-4/output_datasets/IYS_CTD.csv"
+sha256 = "bc21c2c2d98870f07481c7262e92ba84f70b609932ae321bf96d6f0b69393692"

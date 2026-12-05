@@ -1,0 +1,53 @@
+kind = 'dwc'
+archive = 'NW'
+shared = 'iys.toml'
+station_regex = '^IYS2022-NW-(?P<zone>[0-9]+)-(?P<station>[0-9]+)-(?P<gear>CanTrawl2?)$'
+
+[absent]
+event = ['samplingEffort', 'sampleSizeValue', 'sampleSizeUnit']
+
+[duration]
+unit = 'minutes'
+same_event_unit = false
+
+[bundles.archive]
+key = "trawl-2022-nwexplorer-dwca"
+path = "iys/raw/trawl-2022-nwexplorer-dwca"
+zip = "dwca.zip"
+sha256 = "79b6e07d5cd915d030fef65e534acf68823a96b61b0ba5d032cba27daaad6c77"
+provenance = "PROVENANCE.txt"
+provenance_sha256 = "04b8a6889ee4572294cee7d71d79539c3cd4b9be6a5139485828d1b6c2c0c782"
+doi = "10.21966/shnm-s480"
+licence = "CC-BY-4.0"
+holds = "local-only"
+rights_url = "http://creativecommons.org/licenses/by/4.0/legalcode"
+
+[bundles.archive.members.eml]
+member = "eml.xml"
+extracted = "x/eml.xml"
+sha256 = "48218cee78683a4ae8a98fc67517d2c5fd0fbda920822fc2567e2194c4f6b4bd"
+
+[bundles.archive.members.meta]
+member = "meta.xml"
+extracted = "x/meta.xml"
+sha256 = "e707fb9bef35ce7c34ff7536e19e7e2481dad08830bfb5561394bf779df8731a"
+
+[bundles.archive.members.event]
+member = "event.txt"
+extracted = "x/event.txt"
+sha256 = "eba2ed873b5ede530ffed832c05a005761ba4bb913a63670d042408c1d20f449"
+
+[bundles.archive.members.occurrence]
+member = "occurrence.txt"
+extracted = "x/occurrence.txt"
+sha256 = "b3c9cad522681463ffd51446f2a5a9514aefe5d0a38623a7708bb7804015b059"
+
+[bundles.archive.members.measurement]
+member = "extendedmeasurementorfact.txt"
+extracted = "x/extendedmeasurementorfact.txt"
+sha256 = "6f7ec8bb42a611fbaf0f00e84b992d7eae677fe1eea7c757b9979449d26ab67d"
+
+[bundles.archive.members.relationship]
+member = "resourcerelationship.txt"
+extracted = "x/resourcerelationship.txt"
+sha256 = "12efe5473789d37213242698cc8e4163adb3321dc634484f808310a562f5ba62"

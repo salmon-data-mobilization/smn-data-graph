@@ -1,0 +1,57 @@
+kind = 'dwc'
+archive = 'Franklin'
+shared = 'iys.toml'
+station_regex = '^IYS2022-(?P<part1>[0-9]{3})-(?P<part2>[0-9]{3})$'
+count_equivalents = [['', '"NA"']]
+
+[event_join]
+key = 'original_event_id'
+scope_column = 'station_event_id'
+prefix = 'IYS2022-Franklin-'
+event_type = 'Trawl'
+
+[duration]
+unit = 'minutes'
+same_event_unit = false
+
+[bundles.archive]
+key = "trawl-2022-franklin-dwca"
+path = "iys/raw/trawl-2022-franklin-dwca"
+zip = "dwca.zip"
+sha256 = "3448e42dd9391aeeb1c7c1df7ac296b7c062240fa8064ca45135503a1f39dd45"
+provenance = "PROVENANCE.txt"
+provenance_sha256 = "693e0454dafe12ab252ef3d437218cfe974ecf3c26fb6cd2eb4b87575799a077"
+doi = "10.21966/gmrz-ad56"
+licence = "CC-BY-4.0"
+holds = "local-only"
+rights_url = "http://creativecommons.org/licenses/by/4.0/legalcode"
+
+[bundles.archive.members.eml]
+member = "eml.xml"
+extracted = "x/eml.xml"
+sha256 = "c7587f81f32481472711a4b646482f8f41f93936cc539c185d12769f9f3b4333"
+
+[bundles.archive.members.meta]
+member = "meta.xml"
+extracted = "x/meta.xml"
+sha256 = "f0cd6c56f1bbed927450f489a43123f70a605d32336233f291260e7e5ff9a5aa"
+
+[bundles.archive.members.event]
+member = "event.txt"
+extracted = "x/event.txt"
+sha256 = "a14a4135eee2656801587f8ed9bc0e117eca04a9e2e21487ff2d1762ecd0613f"
+
+[bundles.archive.members.occurrence]
+member = "occurrence.txt"
+extracted = "x/occurrence.txt"
+sha256 = "d700d7436886f261765dccd2d9c68f9ac94c6e2c85c0692e70c8955e3dd75ca3"
+
+[bundles.archive.members.measurement]
+member = "extendedmeasurementorfact.txt"
+extracted = "x/extendedmeasurementorfact.txt"
+sha256 = "7b75c184370752ac5d08f8395f1c694f3177c6cad2b764499d3b0b2e63cbaa2e"
+
+[bundles.archive.members.relationship]
+member = "resourcerelationship.txt"
+extracted = "x/resourcerelationship.txt"
+sha256 = "50814d7529f06dbac2084312c9af75e007da507cdad6d2964f4b1c7f1d0b49ac"

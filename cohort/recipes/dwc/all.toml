@@ -1,0 +1,2 @@
+kind = 'dwc-collection'
+recipes = ['shimada.toml', 'nw.toml', 'tinro.toml', 'franklin.toml']

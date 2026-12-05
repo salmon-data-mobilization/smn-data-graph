@@ -1,0 +1,279 @@
+{
+  "haul": {
+    "key": [
+      "archive",
+      "eventID"
+    ],
+    "columns": {
+      "archive": "enum",
+      "record": "int",
+      "eventID": "token",
+      "datasetID": "token",
+      "bibliographicCitation": "token",
+      "eventDate": "token",
+      "decimalLatitude": "token",
+      "decimalLongitude": "token",
+      "geodeticDatum": "token",
+      "coordinateUncertaintyInMeters": "token",
+      "footprintWKT": "token",
+      "minimumDepthInMeters": "token",
+      "maximumDepthInMeters": "token",
+      "samplingEffort": "token",
+      "sampleSizeValue": "token",
+      "sampleSizeUnit": "token",
+      "id_zone": "?text",
+      "id_station": "?text",
+      "id_gear": "?text",
+      "id_part1": "?text",
+      "id_part2": "?text",
+      "vessel_name": "token",
+      "vessel_id": "token",
+      "vessel_src": "pointer",
+      "start_utc": "utc",
+      "end_utc": "utc",
+      "interval_minutes": "rational",
+      "duration_minutes": "?text",
+      "duration_src": "?pointer_list",
+      "duration_unit_src": "?pointer_list",
+      "v4_station_event_id": "token",
+      "v4_zone": "token",
+      "v4_station": "token",
+      "v4_record": "?int",
+      "labels": "label_list",
+      "src": "text_list",
+      "licence": "text_list",
+      "edition": "text_list",
+      "attribution": "text_list",
+      "holds": "text_list"
+    }
+  },
+  "catch": {
+    "key": [
+      "archive",
+      "occurrenceID"
+    ],
+    "columns": {
+      "archive": "enum",
+      "record": "int",
+      "occurrenceID": "token",
+      "eventID": "token",
+      "scientificName": "token",
+      "scientificNameID": "token",
+      "verbatimIdentification": "token",
+      "lifeStage": "token",
+      "sex": "token",
+      "occurrenceStatus": "token",
+      "individualCount": "token",
+      "species": "?enum",
+      "count_emof": "token",
+      "count_method": "token",
+      "count_src": "pointer",
+      "catch_weight": "token",
+      "catch_weight_unit": "token",
+      "catch_weight_src": "?pointer",
+      "n_specimen_rows": "int",
+      "minutes": "?text",
+      "minutes_src": "?pointer_list",
+      "minutes_unit_src": "?pointer_list",
+      "std_count_60": "?rational",
+      "labels": "label_list",
+      "src": "text_list",
+      "licence": "text_list",
+      "edition": "text_list",
+      "attribution": "text_list",
+      "holds": "text_list"
+    }
+  },
+  "catch_by_haul_species": {
+    "key": [
+      "archive",
+      "eventID",
+      "species"
+    ],
+    "columns": {
+      "archive": "enum",
+      "eventID": "token",
+      "species": "enum",
+      "disposition": "enum",
+      "n_rows": "int",
+      "catch_rows": "?id_list",
+      "raw_count_sum": "?rational",
+      "std_count_60_sum": "?rational",
+      "labels": "label_list",
+      "src": "text_list",
+      "licence": "text_list",
+      "edition": "text_list",
+      "attribution": "text_list",
+      "holds": "text_list"
+    }
+  },
+  "specimen": {
+    "key": [
+      "archive",
+      "occurrenceID"
+    ],
+    "columns": {
+      "archive": "enum",
+      "record": "int",
+      "occurrenceID": "token",
+      "eventID": "token",
+      "class": "enum",
+      "parent_catch": "?text",
+      "scientificName": "token",
+      "sex": "token",
+      "lifeStage": "token",
+      "labels": "label_list",
+      "src": "text_list",
+      "licence": "text_list",
+      "edition": "text_list",
+      "attribution": "text_list",
+      "holds": "text_list"
+    }
+  },
+  "measurement": {
+    "key": [
+      "archive",
+      "record"
+    ],
+    "columns": {
+      "archive": "enum",
+      "record": "int",
+      "id": "token",
+      "occurrenceID": "token",
+      "measurementID": "token",
+      "measurementType": "token",
+      "measurementTypeID": "token",
+      "measurementValue": "token",
+      "measurementValueID": "token",
+      "measurementUnit": "token",
+      "measurementUnitID": "token",
+      "measurementMethod": "token",
+      "level": "enum",
+      "repeat_group": "?int_list",
+      "labels": "label_list",
+      "src": "text_list",
+      "licence": "text_list",
+      "edition": "text_list",
+      "attribution": "text_list",
+      "holds": "text_list"
+    }
+  },
+  "relationship": {
+    "key": [
+      "archive",
+      "record"
+    ],
+    "columns": {
+      "archive": "enum",
+      "record": "int",
+      "id": "token",
+      "resourceRelationshipID": "token",
+      "resourceID": "token",
+      "relatedResourceID": "token",
+      "relationshipOfResource": "token",
+      "resource_class": "enum",
+      "agrees": "bool",
+      "labels": "label_list",
+      "src": "text_list",
+      "licence": "text_list",
+      "edition": "text_list",
+      "attribution": "text_list",
+      "holds": "text_list"
+    }
+  },
+  "gsi": {
+    "key": [
+      "specimen_id"
+    ],
+    "columns": {
+      "specimen_id": "token",
+      "IAgroup": "token",
+      "route": "enum",
+      "join_key": "text",
+      "v4_record": "?int",
+      "target_archive": "enum",
+      "specimen": "?text",
+      "labels": "label_list",
+      "src": "text_list",
+      "licence": "text_list",
+      "edition": "text_list",
+      "attribution": "text_list",
+      "holds": "text_list"
+    }
+  },
+  "scale_age": {
+    "key": [
+      "sheet",
+      "row"
+    ],
+    "columns": {
+      "sheet": "enum",
+      "row": "int",
+      "archive": "enum",
+      "Vessel": "token",
+      "Vessel_t": "?enum",
+      "Specimen ID": "token",
+      "Specimen ID_t": "?enum",
+      "Field Species": "token",
+      "Field Species_t": "?enum",
+      "ADFG Age": "token",
+      "ADFG Age_t": "?enum",
+      "ADFG Comment": "token",
+      "ADFG Comment_t": "?enum",
+      "specimen": "?text",
+      "age_european": "?text",
+      "f": "?int",
+      "m": "?int",
+      "gr_total": "?int",
+      "gr_subscript": "?int",
+      "labels": "label_list",
+      "src": "text_list",
+      "licence": "text_list",
+      "edition": "text_list",
+      "attribution": "text_list",
+      "holds": "text_list"
+    }
+  },
+  "raw_cell": {
+    "key": [
+      "src",
+      "file",
+      "record",
+      "column"
+    ],
+    "columns": {
+      "src": "enum",
+      "file": "text",
+      "record": "int",
+      "column": "text",
+      "header": "token",
+      "token": "token",
+      "cell_type": "?enum",
+      "labels": "label_list",
+      "licence": "text_list",
+      "edition": "text_list",
+      "attribution": "text_list",
+      "holds": "text_list"
+    }
+  },
+  "haul_note": {
+    "key": [
+      "archive",
+      "eventID"
+    ],
+    "columns": {
+      "archive": "enum",
+      "eventID": "token",
+      "v4_record": "int",
+      "v4_station_event_id": "token",
+      "comment": "token",
+      "comment_src": "pointer",
+      "labels": "label_list",
+      "src": "text_list",
+      "licence": "text_list",
+      "edition": "text_list",
+      "attribution": "text_list",
+      "holds": "text_list"
+    }
+  }
+}
