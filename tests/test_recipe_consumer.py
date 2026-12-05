@@ -6,6 +6,7 @@ import duckdb
 import pytest
 
 from cohort import d1_join, recipe, recipe_evidence as policy, release, slice, survival
+from cohort.chilko import write_csv
 from test_recipe import invented, replace_rows
 
 
@@ -118,6 +119,48 @@ def test_refuses_unpaired_inputs(tmp_path, monkeypatch, change):
         obs.write_text(obs.read_text().replace('summary.csv','undeclared.csv'))
     evidence.write_text('\n'.join(lines)+'\n')
     with pytest.raises((ValueError, KeyError)): policy.Export(folder)
+
+
+def test_unpinned_observations_alone_are_not_legacy(tmp_path, monkeypatch):
+    folder = export(tmp_path, monkeypatch)
+    csv = folder/'observations.csv'
+    for member in ('evidence.jsonl', 'recipe.toml'):
+        (folder/member).unlink()
+    table = tmp_path/'paths.csv'
+    write_csv(table, [r for r in d1_join.records(csv) if r['age_basis'] in d1_join.FULL_AGES])
+    monkeypatch.setattr('sys.argv', ['join', str(table), str(csv)])
+    with pytest.raises(FileNotFoundError, match='evidence.jsonl'):
+        d1_join.main()
+    cfg = SimpleNamespace(d1=[folder.name])
+    with pytest.raises(FileNotFoundError, match='evidence.jsonl'):
+        list(release.d1_rows(tmp_path, cfg))
+    monkeypatch.setattr(policy, 'LEGACY_D1', {recipe.digest(csv)})
+    assert d1_join.main() == 0 and list(release.d1_rows(tmp_path, cfg))
+
+    parquet = folder/'observations.parquet'
+    with duckdb.connect() as db:
+        db.execute('COPY (SELECT stock AS population, brood_year, age, age_basis FROM read_csv(?, all_varchar=true)) '
+                   'TO ? (FORMAT PARQUET)', [str(csv), str(parquet)])
+    (folder/'manifest.json').write_text(json.dumps(dict(outputs={parquet.name: recipe.digest(parquet)})))
+    monkeypatch.setattr('sys.argv', ['join', str(table), str(parquet)])
+    with pytest.raises(ValueError, match='D1 join requires'):
+        d1_join.main()
+    monkeypatch.setattr(policy, 'LEGACY_PARQUET', {recipe.digest(parquet)})
+    assert d1_join.main() == 0
+
+
+def test_recordless_slot_identity_includes_age_and_brood(tmp_path, monkeypatch):
+    folder = export(tmp_path, monkeypatch)
+    row, proof = next((r, p) for r, p in policy.Export(folder).pairs if r['status'] == 'source row absent')
+    rows = [row, dict(row, age='1.3'), dict(row, brood_year=str(int(row['brood_year']) + 1))]
+    write_csv(folder/'observations.csv', rows)
+    (folder/'evidence.jsonl').write_text(''.join(json.dumps(dict(proof, age=r['age'], year=int(r['brood_year']))) + '\n'
+                                               for r in rows))
+    out = tmp_path/'slice'
+    slice.build(folder, out, 'invented')
+    with duckdb.connect() as db:
+        assert db.execute('SELECT count(DISTINCT obs_iri) FROM read_parquet(?) WHERE source_record IS NULL',
+                          [str(out/'cohort.parquet')]).fetchone() == (3,)
 
 
 @pytest.mark.parametrize('mutation', ['pending','holds','flags','censored','rights','compare'])
