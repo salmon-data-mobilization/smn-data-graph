@@ -8,7 +8,7 @@ holds = ['local-only','redistribution-unconfirmed']
 assumptions = ['source-native; not an approved semantic mapping']
 near_misses = [
   'treating the stock as a major stock because the documentation says it is forecast with a stock-recruit relationship',
-  'the first summary broods read as complete although most ages precede the recruit series',
+  'the first summary broods read as complete although the early recruit series covers only some age classes',
   'the abbreviated miscellaneous group name printed in the documentation used as the identity instead of the CSV name',
   'the added-brood pending label read as a quality filter instead of provenance',
   'a recruit age with no detailed record or an NA before the recruit series starts read as zero recruits',
