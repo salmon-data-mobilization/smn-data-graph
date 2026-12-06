@@ -1,0 +1,36 @@
+id = "abundance-error"
+kind = "analysis"
+status = "active"
+matrix = "cq:freshwater-rearing-smolts-per-spawner"
+question = "Which abundance estimates have a separately identified standard error, and by what method was it obtained?"
+decision = "Identify candidate likelihood inputs; an interval endpoint, dispersion among fish, or missing uncertainty is not an estimator SE."
+query = '''
+SELECT ?item ?error ?method WHERE {
+  ?item sosa:observedProperty/rdf:type/rdfs:subClassOf* smn:Abundance .
+  ?error dct:subject ?item ; rdf:type/rdfs:subClassOf* obo:STATO_0000562 ; prov:wasGeneratedBy ?method .
+}
+'''
+fixture = '''
+ex:SurveyAbundance rdfs:subClassOf smn:Abundance .
+ex:stockCount a ex:SurveyAbundance .
+ex:estimate sosa:observedProperty ex:stockCount .
+ex:se a obo:STATO_0000562 ; dct:subject ex:estimate ; prov:wasGeneratedBy ex:bootstrap .
+ex:near sosa:observedProperty ex:stockCount .
+ex:sd a ex:BetweenFishDispersion ; dct:subject ex:near ; prov:wasGeneratedBy ex:bootstrap .
+'''
+expected = [["ex:estimate", "ex:se", "ex:bootstrap"]]
+near_miss = "ex:near"
+terms = [
+  "http://purl.obolibrary.org/obo/STATO_0000562",
+  "http://purl.org/dc/terms/subject",
+  "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "http://www.w3.org/2000/01/rdf-schema#subClassOf",
+  "http://www.w3.org/ns/prov#wasGeneratedBy",
+  "http://www.w3.org/ns/sosa/observedProperty",
+  "https://w3id.org/smn/Abundance",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "d7a82b789c23e869b92bce344c3ca4fb8acfdf0f"
+sha256 = "3e5147e7228930bd9c8cedb9da66909963802d31b9b6ae7e663a749012c14fb6"

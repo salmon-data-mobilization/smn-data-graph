@@ -1,0 +1,60 @@
+id = "catch-effort"
+kind = "analysis"
+status = "active"
+matrix = "cq:first-winter-survival"
+question = "For catch per hour of survey effort, which zeros are reported, which are inferred under a ruling, and which cells remain unknown?"
+decision = "Keep all three dispositions visible for a sensitivity analysis. An absent or unknown catch is not a numerical zero, and a raw count is not CPUE."
+query = '''
+SELECT ?item ?taxon ?state ?rate ?ruling WHERE {
+  ?item sosa:observedProperty ?variable ; dct:type ?state ; sosa:hasFeatureOfInterest/dwc:samplingEffort ?effort .
+  ?variable iadopt:hasProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> ; iadopt:hasObjectOfInterest ?taxon ; qudt:hasUnit unit:PER-HR .
+  VALUES ?state { h:ReportedCatch h:InferredZeroCatch h:UnknownCatch }
+  FILTER NOT EXISTS {
+    ?item dct:type ?other . VALUES ?other { h:ReportedCatch h:InferredZeroCatch h:UnknownCatch }
+    FILTER(?other != ?state)
+  }
+  OPTIONAL { ?item sosa:hasSimpleResult ?rate }
+  OPTIONAL { ?item prov:wasGeneratedBy ?act . ?act dct:type h:CoordinatorInference ; prov:qualifiedAssociation/prov:hadPlan ?ruling . }
+  FILTER ((?state = h:ReportedCatch && ?rate = 0 && !BOUND(?ruling)) ||
+          (?state = h:InferredZeroCatch && ?rate = 0 && BOUND(?ruling)) ||
+          (?state = h:UnknownCatch && !BOUND(?rate) && !BOUND(?ruling)))
+}
+'''
+fixture = '''
+ex:haul dwc:samplingEffort "invented timed tow" .
+ex:hourly iadopt:hasProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> ; iadopt:hasObjectOfInterest ex:taxon ; qudt:hasUnit unit:PER-HR .
+ex:raw iadopt:hasProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> ; iadopt:hasObjectOfInterest ex:taxon ; qudt:hasUnit unit:NUM .
+ex:reported sosa:observedProperty ex:hourly ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 .
+ex:inferred sosa:observedProperty ex:hourly ; dct:type h:InferredZeroCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 ; prov:wasGeneratedBy ex:decision .
+ex:decision dct:type h:CoordinatorInference ; prov:qualifiedAssociation [ prov:hadPlan ex:ruling ] .
+ex:unknown sosa:observedProperty ex:hourly ; dct:type h:UnknownCatch ; sosa:hasFeatureOfInterest ex:haul .
+ex:near sosa:observedProperty ex:hourly ; dct:type h:UnknownCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 .
+ex:unruled sosa:observedProperty ex:hourly ; dct:type h:InferredZeroCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 .
+ex:count sosa:observedProperty ex:raw ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 .
+'''
+expected = [["ex:reported", "ex:taxon", "h:ReportedCatch", "0", "UNBOUND"], ["ex:inferred", "ex:taxon", "h:InferredZeroCatch", "0", "ex:ruling"], ["ex:unknown", "ex:taxon", "h:UnknownCatch", "UNBOUND", "UNBOUND"]]
+near_miss = "ex:near"
+terms = [
+  "http://purl.org/dc/terms/type",
+  "http://qudt.org/schema/qudt/hasUnit",
+  "http://qudt.org/vocab/unit/PER-HR",
+  "http://rs.tdwg.org/dwc/terms/samplingEffort",
+  "http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/",
+  "http://www.w3.org/ns/prov#hadPlan",
+  "http://www.w3.org/ns/prov#qualifiedAssociation",
+  "http://www.w3.org/ns/prov#wasGeneratedBy",
+  "http://www.w3.org/ns/sosa/hasFeatureOfInterest",
+  "http://www.w3.org/ns/sosa/hasSimpleResult",
+  "http://www.w3.org/ns/sosa/observedProperty",
+  "https://w3id.org/iadopt/ont/hasObjectOfInterest",
+  "https://w3id.org/iadopt/ont/hasProperty",
+  "https://w3id.org/smn/profile/integration-harness/CoordinatorInference",
+  "https://w3id.org/smn/profile/integration-harness/InferredZeroCatch",
+  "https://w3id.org/smn/profile/integration-harness/ReportedCatch",
+  "https://w3id.org/smn/profile/integration-harness/UnknownCatch",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "d7a82b789c23e869b92bce344c3ca4fb8acfdf0f"
+sha256 = "3e5147e7228930bd9c8cedb9da66909963802d31b9b6ae7e663a749012c14fb6"

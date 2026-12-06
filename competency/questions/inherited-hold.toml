@@ -1,0 +1,27 @@
+id = "inherited-hold"
+kind = "holds"
+status = "active"
+question = "Which derived outputs inherit a CARE hold, and from which assessed upstream item?"
+decision = "Block release of every downstream item with this ancestry even if it has no copied hold label. Non-matches are not publication clearance."
+query = '''
+SELECT DISTINCT ?item ?upstream WHERE {
+  ?item prov:wasDerivedFrom+ ?upstream . ?assessment dct:subject ?upstream ; dct:accessRights "care" .
+}
+'''
+fixture = '''
+ex:assessment dct:subject ex:held ; dct:accessRights "care" .
+ex:fit prov:wasDerivedFrom ex:held . ex:plot prov:wasDerivedFrom ex:fit .
+ex:near dct:references ex:held ; prov:wasDerivedFrom ex:unrelated .
+'''
+expected = [["ex:fit", "ex:held"], ["ex:plot", "ex:held"]]
+near_miss = "ex:near"
+terms = [
+  "http://purl.org/dc/terms/accessRights",
+  "http://purl.org/dc/terms/subject",
+  "http://www.w3.org/ns/prov#wasDerivedFrom",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "d7a82b789c23e869b92bce344c3ca4fb8acfdf0f"
+sha256 = "3e5147e7228930bd9c8cedb9da66909963802d31b9b6ae7e663a749012c14fb6"

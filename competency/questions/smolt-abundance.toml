@@ -1,0 +1,38 @@
+id = "smolt-abundance"
+kind = "analysis"
+status = "active"
+matrix = "cq:freshwater-rearing-bristol-bay-smolts-per-spawner"
+question = "Which abundance estimates explicitly constrain the measured group to smolts, and which system and method do they describe?"
+decision = "Find smolt abundance across programs before comparing year basis, stock and age coverage. An unspecified freshwater age remains unspecified."
+query = '''
+SELECT ?item ?system ?method WHERE {
+  ?item sosa:observedProperty ?var ; sosa:hasFeatureOfInterest ?system ; sosa:usedProcedure ?method ; sosa:hasSimpleResult ?value .
+  ?var iadopt:hasProperty/rdf:type/rdfs:subClassOf* smn:Abundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
+}
+'''
+fixture = '''
+ex:quantity a smn:Abundance .
+ex:smolt iadopt:hasProperty ex:quantity ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
+ex:juvenile iadopt:hasProperty ex:quantity ; iadopt:hasConstraint ex:unspecifiedJuvenile .
+ex:estimate sosa:observedProperty ex:smolt ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
+ex:near sosa:observedProperty ex:juvenile ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
+'''
+expected = [["ex:estimate", "ex:system", "ex:trapEstimate"]]
+near_miss = "ex:near"
+terms = [
+  "http://vocab.nerc.ac.uk/collection/S11/current/S1173/",
+  "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "http://www.w3.org/2000/01/rdf-schema#subClassOf",
+  "http://www.w3.org/ns/sosa/hasFeatureOfInterest",
+  "http://www.w3.org/ns/sosa/hasSimpleResult",
+  "http://www.w3.org/ns/sosa/observedProperty",
+  "http://www.w3.org/ns/sosa/usedProcedure",
+  "https://w3id.org/iadopt/ont/hasConstraint",
+  "https://w3id.org/iadopt/ont/hasProperty",
+  "https://w3id.org/smn/Abundance",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "d7a82b789c23e869b92bce344c3ca4fb8acfdf0f"
+sha256 = "3e5147e7228930bd9c8cedb9da66909963802d31b9b6ae7e663a749012c14fb6"

@@ -1,0 +1,32 @@
+id = "related-releases"
+kind = "provenance"
+status = "active"
+question = "Which declared supplement or part relationships connect releases that must not count as independent source evidence?"
+decision = "Flag both endpoints of each declared relationship. A citation alone is not this relationship; absence of a returned pair does not prove independence."
+query = '''
+SELECT ?item ?role ?target WHERE {
+  ?item dcat:qualifiedRelation ?rel . ?rel rdf:type/rdfs:subClassOf* dcat:Relationship ; dct:relation ?target ; dcat:hadRole/skos:notation ?role .
+  FILTER(STR(?role) IN ("IsSupplementTo", "IsSupplementedBy", "IsPartOf", "HasPart"))
+}
+'''
+fixture = '''
+ex:supplement dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsSupplementTo" ] ] .
+ex:part dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsPartOf" ] ] .
+ex:near dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "Cites" ] ] .
+'''
+expected = [["ex:supplement", '"IsSupplementTo"', "ex:release"], ["ex:part", '"IsPartOf"', "ex:release"]]
+near_miss = "ex:near"
+terms = [
+  "http://purl.org/dc/terms/relation",
+  "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "http://www.w3.org/2000/01/rdf-schema#subClassOf",
+  "http://www.w3.org/2004/02/skos/core#notation",
+  "http://www.w3.org/ns/dcat#Relationship",
+  "http://www.w3.org/ns/dcat#hadRole",
+  "http://www.w3.org/ns/dcat#qualifiedRelation",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "d7a82b789c23e869b92bce344c3ca4fb8acfdf0f"
+sha256 = "3e5147e7228930bd9c8cedb9da66909963802d31b9b6ae7e663a749012c14fb6"

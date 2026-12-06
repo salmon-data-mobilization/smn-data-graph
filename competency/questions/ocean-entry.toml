@@ -1,0 +1,32 @@
+id = "ocean-entry"
+kind = "analysis"
+status = "active"
+matrix = "cq:smolt-size-at-ocean-entry"
+question = "Which cohort coordinates explicitly use the ocean-entry year basis, and what is their provenance?"
+decision = "Join a marine exposure by the cohort coordinate, not brood year, return year or an incidental event date. A reconstructed coordinate need not be an observed entry."
+query = '''
+SELECT ?item ?cohort ?year ?basisSource WHERE {
+  ?item dct:subject ?cohort ; dct:type h:OceanEntryYearBasis ; rdf:value ?year ; prov:wasDerivedFrom ?basisSource .
+  FILTER(datatype(?year) = xsd:gYear)
+}
+'''
+fixture = '''
+ex:entry dct:subject ex:cohort ; dct:type h:OceanEntryYearBasis ; rdf:value "2101"^^xsd:gYear ; prov:wasDerivedFrom ex:calendar .
+ex:near dct:subject ex:cohort ; dct:type smn:BroodYearBasis ; rdf:value "2101"^^xsd:gYear ; prov:wasDerivedFrom ex:calendar .
+ex:sighting dwc:year "2101"^^xsd:gYear ; dct:subject ex:cohort .
+'''
+expected = [["ex:entry", "ex:cohort", '"2101"^^xsd:gYear', "ex:calendar"]]
+near_miss = "ex:near"
+terms = [
+  "http://purl.org/dc/terms/subject",
+  "http://purl.org/dc/terms/type",
+  "http://www.w3.org/1999/02/22-rdf-syntax-ns#value",
+  "http://www.w3.org/2001/XMLSchema#gYear",
+  "http://www.w3.org/ns/prov#wasDerivedFrom",
+  "https://w3id.org/smn/profile/integration-harness/OceanEntryYearBasis",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "d7a82b789c23e869b92bce344c3ca4fb8acfdf0f"
+sha256 = "3e5147e7228930bd9c8cedb9da66909963802d31b9b6ae7e663a749012c14fb6"

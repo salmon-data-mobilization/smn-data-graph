@@ -1,0 +1,22 @@
+name: Competency register
+on:
+  pull_request:
+    paths: ['competency/**', '.github/workflows/competency.yml']
+  push:
+    branches: [main]
+    paths: ['competency/**', '.github/workflows/competency.yml']
+permissions:
+  contents: read
+jobs:
+  questions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r competency/requirements.txt
+      - run: python -m pytest -q competency

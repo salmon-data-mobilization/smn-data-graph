@@ -1,0 +1,11 @@
+# Competency question register
+
+Run `python -m pip install -r competency/requirements.txt` in a separate Python 3.13 environment, then `python -m pytest -q competency`. No source records, private intake files or network access are needed to run the tests.
+
+Edit one TOML file per question in [`competency/questions/`](../competency/questions/). `question.schema.json` defines the fields. Analysis questions cite a matrix `cq:` ID and test **one semantic input** to that question, not the whole analysis. An active question is an executable specification, not an approved mapping or a claim that a release already has these triples.
+
+Each query is a SELECT over the fixture and the exact profile bytes, using the shared prefixes in `competency/prefixes.json`. Project `?item` first. List every IRI used by the query in `terms` (full IRIs). Where class reasoning is needed, use `rdf:type/rdfs:subClassOf*`. Other paths, such as `prov:wasDerivedFrom+`, traverse explicit edges. There is no inference via SKOS mappings, OWL, imports or implicit domain/range. Do not use network queries or named graphs. The positive answer is a bag of ordered columns, each a Turtle term or `UNBOUND`. The nearest excluded subject must exist in the fixture. CI checks the whole bag, not just the first column.
+
+`profile.file` is relative to [salmon-domain-ontology](https://github.com/salmon-data-mobilization/salmon-domain-ontology); commit and SHA-256 pin its content. `competency/snapshots/<commit>/` holds the exact file for offline testing. To update a pin, copy the file from the specified commit, check its digest, update affected questions and run the suite. Terms under the profile namespace must link back to the questions that use them. The stable links identify question files, not evidence of release approval. Pinning a draft does not promote it to the shared core.
+
+Fixture records and numbers are invented. They describe target query shapes; they do not authorize adding values to a public RDF projection. Some shapes already exist (estimate–use evidence, declared DataCite relations). Holds select blocked ancestry; no missing match establishes clearance. For release decisions follow [the approval ADR](adr/0003-graph-shape-and-internal-approval.md).

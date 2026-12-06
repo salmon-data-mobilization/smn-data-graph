@@ -1,0 +1,33 @@
+id = "inference-ruling"
+kind = "provenance"
+status = "active"
+question = "For an inferred value, which ruling directed the activity that produced it?"
+decision = "Expose the reversible inference as a plan of the generating activity, not as an independent observation or a ruling about a different value."
+query = '''
+SELECT ?item ?ruling WHERE {
+  ?item prov:wasGeneratedBy ?activity . ?activity dct:type h:CoordinatorInference ; prov:qualifiedAssociation/prov:hadPlan ?ruling .
+  ?ruling rdf:type/rdfs:subClassOf* prov:Plan .
+}
+'''
+fixture = '''
+ex:ruling a prov:Plan . ex:other a prov:Plan .
+ex:inferred prov:wasGeneratedBy ex:apply . ex:apply dct:type h:CoordinatorInference ; prov:qualifiedAssociation [ prov:hadPlan ex:ruling ] .
+ex:near prov:wasGeneratedBy ex:unlinked ; dct:references ex:other . ex:unlinked dct:type h:CoordinatorInference .
+'''
+expected = [["ex:inferred", "ex:ruling"]]
+near_miss = "ex:near"
+terms = [
+  "http://purl.org/dc/terms/type",
+  "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "http://www.w3.org/2000/01/rdf-schema#subClassOf",
+  "http://www.w3.org/ns/prov#Plan",
+  "http://www.w3.org/ns/prov#hadPlan",
+  "http://www.w3.org/ns/prov#qualifiedAssociation",
+  "http://www.w3.org/ns/prov#wasGeneratedBy",
+  "https://w3id.org/smn/profile/integration-harness/CoordinatorInference",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "d7a82b789c23e869b92bce344c3ca4fb8acfdf0f"
+sha256 = "3e5147e7228930bd9c8cedb9da66909963802d31b9b6ae7e663a749012c14fb6"

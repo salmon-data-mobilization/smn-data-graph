@@ -1,0 +1,22 @@
+{
+  "dcat": "http://www.w3.org/ns/dcat#",
+  "dct": "http://purl.org/dc/terms/",
+  "dwc": "http://rs.tdwg.org/dwc/terms/",
+  "ex": "https://example.invalid/cq/",
+  "gcdfo": "https://w3id.org/gcdfo/salmon#",
+  "h": "https://w3id.org/smn/profile/integration-harness/",
+  "iadopt": "https://w3id.org/iadopt/ont/",
+  "obo": "http://purl.obolibrary.org/obo/",
+  "prov": "http://www.w3.org/ns/prov#",
+  "qb": "http://purl.org/linked-data/cube#",
+  "qudt": "http://qudt.org/schema/qudt/",
+  "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+  "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+  "sd": "https://w3id.org/salmon-demo-corpus/code/evidence-status/",
+  "skos": "http://www.w3.org/2004/02/skos/core#",
+  "smn": "https://w3id.org/smn/",
+  "sosa": "http://www.w3.org/ns/sosa/",
+  "time": "http://www.w3.org/2006/time#",
+  "unit": "http://qudt.org/vocab/unit/",
+  "xsd": "http://www.w3.org/2001/XMLSchema#"
+}
