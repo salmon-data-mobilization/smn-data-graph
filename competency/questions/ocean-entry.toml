@@ -1,0 +1,35 @@
+id = "ocean-entry"
+kind = "analysis"
+status = "active"
+matrix = "cq:smolt-size-at-ocean-entry"
+question = "Which cohort coordinates explicitly use the ocean-entry year basis, and what is their provenance?"
+decision = "Join a marine exposure by the cohort coordinate, not brood year, return year or an incidental event date. A reconstructed coordinate need not be an observed entry."
+query = '''
+SELECT ?item ?cohort ?year ?basisSource WHERE {
+  ?item dct:subject ?cohort ; ?dimension ?year ; prov:wasDerivedFrom ?basisSource .
+  ?dimension qb:concept h:OceanEntryYearBasis .
+  FILTER(datatype(?year) = xsd:gYear)
+}
+'''
+fixture = '''
+ex:entryYear a qb:DimensionProperty ; qb:concept h:OceanEntryYearBasis .
+smn:broodYear a qb:DimensionProperty ; qb:concept smn:BroodYearBasis .
+ex:entry dct:subject ex:cohort ; ex:entryYear "2101"^^xsd:gYear ; prov:wasDerivedFrom ex:calendar .
+ex:near dct:subject ex:cohort ; smn:broodYear "2101"^^xsd:gYear ; prov:wasDerivedFrom ex:calendar .
+ex:sighting dwc:year "2101"^^xsd:gYear ; dct:subject ex:cohort ; prov:wasDerivedFrom ex:calendar .
+ex:noSource dct:subject ex:cohort ; ex:entryYear "2101"^^xsd:gYear .
+'''
+expected = [["ex:entry", "ex:cohort", '"2101"^^xsd:gYear', "ex:calendar"]]
+near_miss = ["ex:near", "ex:sighting", "ex:noSource"]
+terms = [
+  "http://purl.org/dc/terms/subject",
+  "http://purl.org/linked-data/cube#concept",
+  "http://www.w3.org/2001/XMLSchema#gYear",
+  "http://www.w3.org/ns/prov#wasDerivedFrom",
+  "https://w3id.org/smn/profile/integration-harness/OceanEntryYearBasis",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
+sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"

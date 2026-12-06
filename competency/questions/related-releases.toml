@@ -1,0 +1,72 @@
+id = "related-releases"
+kind = "provenance"
+status = "active"
+question = "Which declared supplement, part, version, form, identity, derivation, replacement, continuation or translation relationships connect releases that must not count as independent evidence?"
+decision = "Flag both endpoints of each declared relationship. A citation alone is not this relationship; absence of a returned pair does not prove independence."
+query = '''
+SELECT ?item ?role ?target WHERE {
+  ?item dcat:qualifiedRelation ?rel . ?rel rdf:type/rdfs:subClassOf* dcat:Relationship ; dct:relation ?target ; dcat:hadRole/skos:notation ?role .
+  FILTER(STR(?role) IN ("IsSupplementTo", "IsSupplementedBy", "IsPartOf", "HasPart",
+    "IsNewVersionOf", "IsPreviousVersionOf", "IsVersionOf", "HasVersion", "IsVariantFormOf", "IsOriginalFormOf",
+    "IsIdenticalTo", "IsDerivedFrom", "IsSourceOf", "Obsoletes", "IsObsoletedBy",
+    "Continues", "IsContinuedBy", "HasTranslation", "IsTranslationOf"))
+}
+'''
+fixture = '''
+ex:supplement dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsSupplementTo" ] ] .
+ex:part dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsPartOf" ] ] .
+ex:near dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "Cites" ] ] .
+ex:DeclaredRelation rdfs:subClassOf dcat:Relationship .
+ex:newVersion dcat:qualifiedRelation [ a ex:DeclaredRelation ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsNewVersionOf" ] ] .
+ex:release dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:supplement ; dcat:hadRole [ skos:notation "IsSupplementedBy" ] ], [ a dcat:Relationship ; dct:relation ex:part ; dcat:hadRole [ skos:notation "HasPart" ] ] .
+ex:r0 dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsPreviousVersionOf" ] ] .
+ex:r1 dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsVersionOf" ] ] .
+ex:r2 dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "HasVersion" ] ] .
+ex:r3 dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsVariantFormOf" ] ] .
+ex:r4 dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsOriginalFormOf" ] ] .
+ex:r5 dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsIdenticalTo" ] ] .
+ex:r6 dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsDerivedFrom" ] ] .
+ex:r7 dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsSourceOf" ] ] .
+ex:replacement dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "Obsoletes" ] ] .
+ex:obsolete dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsObsoletedBy" ] ] .
+ex:continuation dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "Continues" ] ] .
+ex:earlierSeries dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsContinuedBy" ] ] .
+ex:original dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "HasTranslation" ] ] .
+ex:translation dcat:qualifiedRelation [ a dcat:Relationship ; dct:relation ex:release ; dcat:hadRole [ skos:notation "IsTranslationOf" ] ] .
+'''
+expected = [
+  ["ex:supplement", '"IsSupplementTo"', "ex:release"],
+  ["ex:part", '"IsPartOf"', "ex:release"],
+  ["ex:newVersion", '"IsNewVersionOf"', "ex:release"],
+  ["ex:release", '"IsSupplementedBy"', "ex:supplement"],
+  ["ex:release", '"HasPart"', "ex:part"],
+  ["ex:r0", '"IsPreviousVersionOf"', "ex:release"],
+  ["ex:r1", '"IsVersionOf"', "ex:release"],
+  ["ex:r2", '"HasVersion"', "ex:release"],
+  ["ex:r3", '"IsVariantFormOf"', "ex:release"],
+  ["ex:r4", '"IsOriginalFormOf"', "ex:release"],
+  ["ex:r5", '"IsIdenticalTo"', "ex:release"],
+  ["ex:r6", '"IsDerivedFrom"', "ex:release"],
+  ["ex:r7", '"IsSourceOf"', "ex:release"],
+  ["ex:replacement", '"Obsoletes"', "ex:release"],
+  ["ex:obsolete", '"IsObsoletedBy"', "ex:release"],
+  ["ex:continuation", '"Continues"', "ex:release"],
+  ["ex:earlierSeries", '"IsContinuedBy"', "ex:release"],
+  ["ex:original", '"HasTranslation"', "ex:release"],
+  ["ex:translation", '"IsTranslationOf"', "ex:release"],
+]
+near_miss = ["ex:near"]
+terms = [
+  "http://purl.org/dc/terms/relation",
+  "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "http://www.w3.org/2000/01/rdf-schema#subClassOf",
+  "http://www.w3.org/2004/02/skos/core#notation",
+  "http://www.w3.org/ns/dcat#Relationship",
+  "http://www.w3.org/ns/dcat#hadRole",
+  "http://www.w3.org/ns/dcat#qualifiedRelation",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
+sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"

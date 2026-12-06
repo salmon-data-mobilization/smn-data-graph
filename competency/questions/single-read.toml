@@ -1,0 +1,31 @@
+id = "single-read"
+kind = "quality"
+status = "active"
+question = "For which estimate–use assessments is the evidence single_read, and from which sources do the estimates derive?"
+decision = "Queue an independent check for the named use. Do not downgrade another use of the same estimate."
+query = '''
+SELECT ?item ?estimate ?use ?source WHERE {
+  ?item dct:subject ?estimate ; dct:type sd:single_read, ?use .
+  FILTER(STRSTARTS(STR(?use), "https://w3id.org/salmon-demo-corpus/code/intended-use/"))
+  ?estimate prov:wasDerivedFrom ?source .
+}
+'''
+fixture = '''
+ex:one dct:subject ex:estimate ; dct:type sd:single_read, <https://w3id.org/salmon-demo-corpus/code/intended-use/toy-a> .
+ex:near dct:subject ex:estimate ; dct:type sd:reproduced, <https://w3id.org/salmon-demo-corpus/code/intended-use/toy-b> .
+ex:estimate prov:wasDerivedFrom ex:source .
+ex:noSource dct:subject ex:untraced ; dct:type sd:single_read, <https://w3id.org/salmon-demo-corpus/code/intended-use/toy-a> .
+'''
+expected = [["ex:one", "ex:estimate", "<https://w3id.org/salmon-demo-corpus/code/intended-use/toy-a>", "ex:source"]]
+near_miss = ["ex:near", "ex:noSource"]
+terms = [
+  "http://purl.org/dc/terms/subject",
+  "http://purl.org/dc/terms/type",
+  "http://www.w3.org/ns/prov#wasDerivedFrom",
+  "https://w3id.org/salmon-demo-corpus/code/evidence-status/single_read",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
+sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"

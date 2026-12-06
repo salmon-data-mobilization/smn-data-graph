@@ -1,0 +1,37 @@
+id = "climate-index"
+kind = "analysis"
+status = "active"
+matrix = "cq:early-marine-environment"
+question = "Which basin-scale climate index observations refer to one named calendar month and a versioned index product?"
+decision = "Select monthly inputs to an exposure window without treating the window mean as another monthly observation. Index identity, product and edition stay in the answer."
+query = '''
+SELECT ?item ?index ?product ?edition ?month ?value WHERE {
+  ?item sosa:observedProperty/iadopt:hasProperty? h:BasinClimateIndexValue ; sosa:hasFeatureOfInterest ?index ; dct:source ?product ; dct:temporal ?month ; sosa:hasSimpleResult ?value .
+  ?product dcat:version ?edition . FILTER(datatype(?month) = xsd:gYearMonth)
+}
+'''
+fixture = '''
+ex:product dcat:version "invented edition" .
+ex:monthly sosa:observedProperty h:BasinClimateIndexValue ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:product ; dct:temporal "2101-03"^^xsd:gYearMonth ; sosa:hasSimpleResult -0.4321 .
+ex:near sosa:observedProperty h:BasinClimateIndexValue ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:product ; dct:temporal ex:season ; sosa:hasSimpleResult -0.4321 .
+ex:variableMonth sosa:observedProperty [ iadopt:hasProperty h:BasinClimateIndexValue ] ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:product ; dct:temporal "2101-04"^^xsd:gYearMonth ; sosa:hasSimpleResult -0.2341 .
+ex:noEdition sosa:observedProperty h:BasinClimateIndexValue ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:unversioned ; dct:temporal "2101-03"^^xsd:gYearMonth ; sosa:hasSimpleResult -0.4321 .
+'''
+expected = [["ex:monthly", "ex:index", "ex:product", '"invented edition"', '"2101-03"^^xsd:gYearMonth', "-0.4321"], ["ex:variableMonth", "ex:index", "ex:product", '"invented edition"', '"2101-04"^^xsd:gYearMonth', "-0.2341"]]
+near_miss = ["ex:near", "ex:noEdition"]
+terms = [
+  "http://purl.org/dc/terms/source",
+  "http://purl.org/dc/terms/temporal",
+  "http://www.w3.org/2001/XMLSchema#gYearMonth",
+  "http://www.w3.org/ns/dcat#version",
+  "http://www.w3.org/ns/sosa/hasFeatureOfInterest",
+  "http://www.w3.org/ns/sosa/hasSimpleResult",
+  "http://www.w3.org/ns/sosa/observedProperty",
+  "https://w3id.org/iadopt/ont/hasProperty",
+  "https://w3id.org/smn/profile/integration-harness/BasinClimateIndexValue",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
+sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"

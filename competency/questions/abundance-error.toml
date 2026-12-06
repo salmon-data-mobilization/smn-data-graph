@@ -1,0 +1,57 @@
+id = "abundance-error"
+kind = "analysis"
+status = "active"
+matrix = "cq:freshwater-rearing-smolts-per-spawner"
+question = "Which abundance estimates have a separately identified standard error, with what value, scale, unit and estimation method?"
+decision = "Identify candidate likelihood inputs; an interval endpoint, dispersion among fish, or missing uncertainty is not an estimator SE."
+query = '''
+SELECT ?item ?error ?method ?value ?scale ?unit WHERE {
+  ?item sosa:observedProperty/iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance .
+  ?error dct:subject ?item ; rdf:type/rdfs:subClassOf* obo:STATO_0000562 ; prov:wasGeneratedBy ?method ; qudt:numericValue ?value ; qudt:scaleType ?scale ; qudt:hasUnit|qudt:unit ?unit .
+  FILTER(isNumeric(?value))
+}
+'''
+fixture = '''
+ex:SurveyAbundance rdfs:subClassOf smn:Abundance .
+ex:stockCount a ex:SurveyAbundance .
+ex:estimate sosa:observedProperty ex:stockCount .
+ex:SurveySE rdfs:subClassOf obo:STATO_0000562 .
+ex:se a ex:SurveySE ; dct:subject ex:estimate ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 3.2 ; qudt:scaleType ex:countScale ; qudt:unit unit:NUM .
+ex:variableEstimate sosa:observedProperty [ iadopt:hasProperty ex:stockCount ] .
+ex:variableSE a ex:SurveySE ; dct:subject ex:variableEstimate ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 2.1 ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
+ex:near sosa:observedProperty ex:stockCount .
+ex:sd a ex:BetweenFishDispersion ; dct:subject ex:near ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 3.2 ; qudt:scaleType ex:countScale ; qudt:unit unit:NUM .
+ex:noMethod sosa:observedProperty ex:stockCount .
+ex:methodless a ex:SurveySE ; dct:subject ex:noMethod ; qudt:numericValue 3.2 ; qudt:scaleType ex:countScale ; qudt:unit unit:NUM .
+ex:noValue sosa:observedProperty ex:stockCount .
+ex:valueless a ex:SurveySE ; dct:subject ex:noValue ; prov:wasGeneratedBy ex:bootstrap ; qudt:scaleType ex:countScale ; qudt:unit unit:NUM .
+ex:noScale sosa:observedProperty ex:stockCount .
+ex:scaleless a ex:SurveySE ; dct:subject ex:noScale ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 3.2 ; qudt:unit unit:NUM .
+ex:length sosa:observedProperty ex:lengthProperty .
+ex:lengthSE a ex:SurveySE ; dct:subject ex:length ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 3.2 ; qudt:scaleType ex:lengthScale ; qudt:unit unit:M .
+ex:noUnit sosa:observedProperty ex:stockCount .
+ex:unitless a ex:SurveySE ; dct:subject ex:noUnit ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 3.2 ; qudt:scaleType ex:countScale .
+ex:textValue sosa:observedProperty ex:stockCount .
+ex:worded a ex:SurveySE ; dct:subject ex:textValue ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue "not estimated" ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
+'''
+expected = [["ex:estimate", "ex:se", "ex:bootstrap", "3.2", "ex:countScale", "unit:NUM"], ["ex:variableEstimate", "ex:variableSE", "ex:bootstrap", "2.1", "ex:countScale", "unit:NUM"]]
+near_miss = ["ex:near", "ex:noMethod", "ex:noValue", "ex:noScale", "ex:length", "ex:noUnit", "ex:textValue"]
+terms = [
+  "http://purl.obolibrary.org/obo/STATO_0000562",
+  "http://purl.org/dc/terms/subject",
+  "http://qudt.org/schema/qudt/hasUnit",
+  "http://qudt.org/schema/qudt/numericValue",
+  "http://qudt.org/schema/qudt/scaleType",
+  "http://qudt.org/schema/qudt/unit",
+  "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "http://www.w3.org/2000/01/rdf-schema#subClassOf",
+  "http://www.w3.org/ns/prov#wasGeneratedBy",
+  "http://www.w3.org/ns/sosa/observedProperty",
+  "https://w3id.org/iadopt/ont/hasProperty",
+  "https://w3id.org/smn/Abundance",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
+sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"

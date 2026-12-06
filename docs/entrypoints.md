@@ -4,6 +4,7 @@ One line per feature: the command to run and the document to read. Add a feature
 
 | Feature | Run | Read |
 |---|---|---|
+| Competency question register (invented fixtures) | `python -m pytest -q competency` | [competency.md](competency.md) |
 | Cohort store (D1 → Parquet, DuckDB, generated RDF) | `python -m cohort.slice build EXPORT NEW_STORE --dataset ID` | [cohort.md](cohort.md) |
 | SDP observations into the cohort store | `python -m cohort.slice sdp PACKAGE NEW_OUTPUT --table T --structure S` | [cohort.md](cohort.md#direct-sdp-input) |
 | PSC population D1 and policy evidence | `python -m cohort.recipe RECIPE.toml INTAKE NEW_OUTPUT` | [recipes.md](recipes.md) |

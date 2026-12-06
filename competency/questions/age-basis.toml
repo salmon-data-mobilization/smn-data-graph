@@ -1,0 +1,36 @@
+id = "age-basis"
+kind = "meaning"
+status = "active"
+question = "Which assignments of European age notation rest on coordinator inference, and on which ruling?"
+decision = "Keep that basis on the age field instead of treating an inferred notation as source-declared."
+query = '''
+SELECT ?item ?field ?ruling WHERE {
+  ?item dct:subject ?field ; rdf:value smn:EuropeanAgeNotation ; prov:wasGeneratedBy ?act .
+  ?act dct:type h:CoordinatorInference ; prov:qualifiedAssociation/prov:hadPlan ?ruling .
+}
+'''
+fixture = '''
+ex:inferred dct:subject ex:age ; rdf:value smn:EuropeanAgeNotation ; prov:wasGeneratedBy ex:apply .
+ex:apply dct:type h:CoordinatorInference ; prov:qualifiedAssociation [ prov:hadPlan ex:ruling ] .
+ex:near dct:subject ex:age ; rdf:value smn:EuropeanAgeNotation ; prov:hadPrimarySource ex:manual .
+ex:alternative dct:subject ex:age ; rdf:value smn:GilbertRichAgeNotation ; prov:wasGeneratedBy ex:apply .
+ex:noPlan dct:subject ex:age ; rdf:value smn:EuropeanAgeNotation ; prov:wasGeneratedBy [ dct:type h:CoordinatorInference ] .
+ex:confirmed dct:subject ex:age ; rdf:value smn:EuropeanAgeNotation ; prov:wasGeneratedBy [ dct:type ex:CustodianConfirmation ; prov:qualifiedAssociation [ prov:hadPlan ex:ruling ] ] .
+'''
+expected = [["ex:inferred", "ex:age", "ex:ruling"]]
+near_miss = ["ex:near", "ex:alternative", "ex:noPlan", "ex:confirmed"]
+terms = [
+  "http://purl.org/dc/terms/subject",
+  "http://purl.org/dc/terms/type",
+  "http://www.w3.org/1999/02/22-rdf-syntax-ns#value",
+  "http://www.w3.org/ns/prov#hadPlan",
+  "http://www.w3.org/ns/prov#qualifiedAssociation",
+  "http://www.w3.org/ns/prov#wasGeneratedBy",
+  "https://w3id.org/smn/EuropeanAgeNotation",
+  "https://w3id.org/smn/profile/integration-harness/CoordinatorInference",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
+sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"

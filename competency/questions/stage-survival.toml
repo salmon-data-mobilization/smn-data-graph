@@ -1,0 +1,38 @@
+id = "stage-survival"
+kind = "analysis"
+status = "active"
+matrix = "cq:smolt-downstream-survival"
+question = "Which estimated survival proportions identify a cohort, both interval ends and the accounting procedure?"
+decision = "Compare only estimates whose populations, intervals and accounting are comparable; an interval-free rate or mortality context does not suffice."
+query = '''
+SELECT ?item ?cohort ?start ?end ?method WHERE {
+  ?item sosa:observedProperty/iadopt:hasProperty? h:IntervalSurvivalProportion ; sosa:hasFeatureOfInterest ?cohort ; sosa:usedProcedure ?method ; sosa:phenomenonTime ?interval ; sosa:hasSimpleResult ?value .
+  ?interval time:hasBeginning ?start ; time:hasEnd ?end .
+}
+'''
+fixture = '''
+ex:full time:hasBeginning ex:release ; time:hasEnd ex:arrival .
+ex:open time:hasBeginning ex:release .
+ex:estimate sosa:observedProperty h:IntervalSurvivalProportion ; sosa:hasFeatureOfInterest ex:cohort ; sosa:usedProcedure ex:tagAccounting ; sosa:phenomenonTime ex:full ; sosa:hasSimpleResult 0.6543 .
+ex:near sosa:observedProperty h:IntervalSurvivalProportion ; sosa:hasFeatureOfInterest ex:cohort ; sosa:usedProcedure ex:tagAccounting ; sosa:phenomenonTime ex:open ; sosa:hasSimpleResult 0.6543 .
+ex:variableEstimate sosa:observedProperty [ iadopt:hasProperty h:IntervalSurvivalProportion ] ; sosa:hasFeatureOfInterest ex:cohort ; sosa:usedProcedure ex:tagAccounting ; sosa:phenomenonTime ex:full ; sosa:hasSimpleResult 0.5123 .
+ex:noStart sosa:observedProperty h:IntervalSurvivalProportion ; sosa:hasFeatureOfInterest ex:cohort ; sosa:usedProcedure ex:tagAccounting ; sosa:phenomenonTime [ time:hasEnd ex:arrival ] ; sosa:hasSimpleResult 0.6543 .
+'''
+expected = [["ex:estimate", "ex:cohort", "ex:release", "ex:arrival", "ex:tagAccounting"], ["ex:variableEstimate", "ex:cohort", "ex:release", "ex:arrival", "ex:tagAccounting"]]
+near_miss = ["ex:near", "ex:noStart"]
+terms = [
+  "http://www.w3.org/2006/time#hasBeginning",
+  "http://www.w3.org/2006/time#hasEnd",
+  "http://www.w3.org/ns/sosa/hasFeatureOfInterest",
+  "http://www.w3.org/ns/sosa/hasSimpleResult",
+  "http://www.w3.org/ns/sosa/observedProperty",
+  "http://www.w3.org/ns/sosa/phenomenonTime",
+  "http://www.w3.org/ns/sosa/usedProcedure",
+  "https://w3id.org/iadopt/ont/hasProperty",
+  "https://w3id.org/smn/profile/integration-harness/IntervalSurvivalProportion",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
+sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"
