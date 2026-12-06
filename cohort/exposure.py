@@ -29,6 +29,8 @@ FIELDS = ('population VARCHAR, brood_year INTEGER, age VARCHAR, stage VARCHAR, w
           'value DOUBLE, unit VARCHAR, source VARCHAR, source_version VARCHAR, coverage_fraction DOUBLE, '
           'n_obs INTEGER, status VARCHAR, reason VARCHAR, note VARCHAR')
 COVER = 'population, brood_year, age, stage, winter_ordinal, variable, coverage_fraction, n_obs, status, reason'
+INDEX_STAGES = {'first_marine_summer', 'ocean_winter', 'return_migration'}
+INDICES = ('pdo', 'npgo')
 
 
 @dataclass(frozen=True)
@@ -63,12 +65,23 @@ def point_sample(events, w):
     return Observation(fmean(c.temperature for c in samples), fraction, len(samples), 'point_sample'), note
 
 
-def measure(w, data):
+def measure(w, data, *, indices_only=False):
     """Yield variable, statistic, region, summary and optional source note."""
-    for variable, statistic, region, result, note in window_statistics(w, data):
+    statistics = index_statistics if indices_only else window_statistics
+    for variable, statistic, region, result, note in statistics(w, data):
         if result.status == 'partial' or (result.status == 'proxy' and result.fraction < .8):
             note = note + '; ' + PARTIAL_NOTE if note else PARTIAL_NOTE
         yield variable, statistic, region, result, note
+
+
+def index_statistics(w, data):
+    if w.stage in INDEX_STAGES:
+        months = [d for d in w.days() if d.day == 1]
+        for variable in INDICES:
+            note = None
+            if variable == 'npgo' and months[-1] > data['npgo_final_month']:
+                note = 'includes preliminary NPGO months (source header)'
+            yield variable, 'mean', 'north_pacific', continuous(data[variable], months, 'mean'), note
 
 
 def window_statistics(w, data):
@@ -108,13 +121,8 @@ def window_statistics(w, data):
         for variable in ('flow', 'water_temperature'):
             yield variable, None, w.region, Observation(None, 0, 0, 'missing', NO_USGS) if days else empty, None
     else:
-        months = [d for d in days if d.day == 1]
         yield 'sst', 'mean', w.region, continuous(data['sst'][w.region], days, 'mean'), None
-        for variable in ('pdo', 'npgo'):
-            note = None
-            if variable == 'npgo' and months[-1] > data['npgo_final_month']:
-                note = 'includes preliminary NPGO months (source header)'
-            yield variable, 'mean', 'north_pacific', continuous(data[variable], months, 'mean'), note
+        yield from index_statistics(w, data)
         if w.stage in ('ocean_winter', 'return_migration'):
             token = data['pink_abundance'].get(w.end.year)
             result = Observation(float(token), 1, 1, 'covered') if token is not None else Observation(None, 0, 0, 'missing', NO_PINK)
@@ -132,6 +140,13 @@ def hydat_unit_check(raw):
           'inspect updated HYDAT metadata for source-printed units')
 
 
+def index_inputs(raw, records):
+    pdo, npgo, update, cutoff = monthly((raw/'pdo.dat').read_text(encoding='utf-8'), (raw/'npgo.txt').read_text(encoding='utf-8'))
+    return dict(pdo=pdo, npgo=npgo, npgo_final_month=cutoff), dict(
+        pdo=('index', 'NCEI ERSST v5 PDO', 'sha256:' + records['pdo.dat']['sha256']),
+        npgo=('index', 'NPGO monthly', update+'; sha256:' + records['npgo.txt']['sha256']))
+
+
 def inputs(raw, records, cohorts, output, usgs_raw=None):
     days = needed(cohorts)
     data, proxies = {}, {}
@@ -140,10 +155,10 @@ def inputs(raw, records, cohorts, output, usgs_raw=None):
         data['proxy'], proxies = usgs.usgs_inputs(usgs_raw, days['kvichak_freshwater'])
     hydat_unit_check(raw)
     hydat = gauge(raw, records, days['chilko_outlet'])
-    pdo, npgo, update, cutoff = monthly((raw/'pdo.dat').read_text(encoding='utf-8'), (raw/'npgo.txt').read_text(encoding='utf-8'))
+    indices, index_sources = index_inputs(raw, records)
     with (raw/'ctd.csv').open(newline='', encoding='utf-8-sig') as fp:
         points = casts(csv.DictReader(fp))
-    data.update(**hydat, pdo=pdo, npgo=npgo, npgo_final_month=cutoff,
+    data.update(**hydat, **indices,
                 casts=points, sst=temperatures(raw, records, days), pink_abundance=pink_cells(raw/'pink.pdf', output/'pink_cells.csv'))
     def pin(name):
         return 'sha256:' + records[name]['sha256']
@@ -153,7 +168,7 @@ def inputs(raw, records, cohorts, output, usgs_raw=None):
     wsc = (None, f'HYDAT {STATION} hydrometric-daily-mean', gauge_version)
     no_gauge = (None, 'USGS daily values', None)
     sources = dict(discharge=wsc, water_level=wsc, flow=no_gauge, water_temperature=no_gauge,
-                   pdo=('index', 'NCEI ERSST v5 PDO', pin('pdo.dat')), npgo=('index', 'NPGO monthly', update+'; '+pin('npgo.txt')),
+                   **index_sources,
                    sst=('°C', SST, 'OISST v2.1; sha256:'+series_hash(records, 'sst')),
                    pink_abundance=('millions of fish', 'TR17-article Table 1 Total/Pink', pin('pink.pdf')),
                    sea_temperature_ctd=('°C', 'IYS Integrated CTD', 'v4; '+pin('ctd.csv')))
@@ -161,10 +176,10 @@ def inputs(raw, records, cohorts, output, usgs_raw=None):
     return data, sources
 
 
-def rows(cohorts, data, sources):
+def rows(cohorts, data, sources, *, indices_only=False):
     for stock, year, age in cohorts:
         for w in windows(stock, year, age):
-            for variable, statistic, region, result, note in measure(w, data):
+            for variable, statistic, region, result, note in measure(w, data, indices_only=indices_only):
                 unit, source, version = sources.get((region, variable), sources[variable])
                 yield (stock, year, age, w.stage, w.ordinal, w.start, w.end, region, variable, statistic,
                        result.value, unit, source, version, result.fraction, result.n, result.status, result.reason, note)

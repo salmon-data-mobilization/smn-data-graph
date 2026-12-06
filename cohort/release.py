@@ -359,9 +359,10 @@ def single_build(root, d2, out, cfg=Inputs(), rc2=False):
 def check(out, other=None):
     manifest = read_json(out / 'manifest.json')
     require({k: v for k, v in tree(out).items() if k != 'manifest.json'} == manifest['outputs'], 'output hash mismatch')
-    if manifest.get('profile') == 'cohort-rc3':
-        from cohort import release_rc3
-        release_rc3.check(out, manifest)
+    if manifest.get('profile') in ('cohort-rc3', 'cohort-rc4'):
+        from cohort import release_rc3, release_index
+        verifier = release_rc3 if manifest['profile'] == release_rc3.PROFILE else release_index
+        verifier.check(out, manifest)
         if other:
             require(tree(out) == tree(other), 'two builds differ')
         return
@@ -406,6 +407,15 @@ def main():
     r.add_argument('intake', type=Path)
     r.add_argument('plan')
     r.add_argument('output', type=Path)
+    i = sub.add_parser('rc4', help='extend only monthly index windows over a declared population and brood range')
+    i.add_argument('prior', type=Path, help='local assessed RC3 release directory')
+    i.add_argument('intake', type=Path)
+    i.add_argument('output', type=Path)
+    i.add_argument('--trusted-manifest-sha256', required=True)
+    i.add_argument('--population', required=True)
+    i.add_argument('--brood-years', nargs=2, type=int, required=True, metavar=('START', 'END'))
+    i.add_argument('--rules', required=True, help='intake-relative RC3-pinned release policy directory')
+    i.add_argument('--d2-manifest', required=True, help='intake-relative RC3-pinned D2 manifest')
     c = sub.add_parser('check')
     c.add_argument('output', type=Path)
     c.add_argument('other', type=Path, nargs='?')
@@ -415,6 +425,10 @@ def main():
     elif args.command == 'rc3':
         from cohort import release_rc3
         release_rc3.build(args.intake, args.plan, args.output)
+    elif args.command == 'rc4':
+        from cohort import release_index
+        release_index.build(args.prior, args.intake, args.output, args.trusted_manifest_sha256, args.population,
+                            args.brood_years, args.rules, args.d2_manifest)
     else:
         check(args.output, args.other)
     print(json.dumps(read_json(args.output / 'manifest.json')['join'], sort_keys=True))
