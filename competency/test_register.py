@@ -8,7 +8,7 @@ import tomllib
 
 from jsonschema import Draft202012Validator
 import pytest
-from rdflib import DCTERMS, Graph, Namespace, RDF, SKOS, URIRef
+from rdflib import DCTERMS, Graph, Literal, Namespace, OWL, RDF, RDFS, SKOS, URIRef
 from rdflib.paths import Path as RDFPath
 from rdflib.plugins.sparql import prepareQuery
 from rdflib.plugins.sparql.parserutils import CompValue
@@ -20,6 +20,7 @@ NS = json.loads((ROOT / 'prefixes.json').read_text(encoding='utf-8'))
 PREFIXES = ''.join(f'PREFIX {k}: <{v}>\n' for k, v in NS.items())
 SCHEMA = json.loads((ROOT / 'question.schema.json').read_text(encoding='utf-8'))
 REGISTER = 'https://github.com/salmon-data-mobilization/smn-data-graph/blob/main/competency/questions/'
+TEXT_SOURCE = URIRef(NS['obo'] + 'IAO_0000119')
 
 
 def read(path):
@@ -69,6 +70,36 @@ def test_profile_terms_have_a_question():
             assert active_files & set(profile.objects(member, DCTERMS.isReferencedBy)), member
 
 
+def test_profile_boundaries():
+    questions = [read(path) for path in FILES]
+    for pin in {tuple(sorted(q['profile'].items())) for q in questions}:
+        pin = dict(pin)
+        profile = Graph().parse(data=profile_bytes(pin), format='turtle')
+        module = URIRef(NS['smn'] + 'modules/' + Path(pin['file']).stem)
+        allowed = set()
+        for q in questions:
+            if q['profile'] != pin or q['status'] != 'active':
+                continue
+            for need in q.get('profile_reasoning', []):
+                triple = tuple(URIRef(need[k]) for k in ('subject', 'predicate', 'object'))
+                assert str(triple[0]) in q['terms'] and triple in profile, need
+                allowed.add(triple)
+        for s, p, o in profile:
+            if s == module:
+                if (p, o) == (RDF.type, OWL.Ontology):
+                    continue
+                assert p in {DCTERMS.title, RDFS.label, RDFS.comment} and isinstance(o, Literal), (s, p, o)
+                continue
+            assert isinstance(s, URIRef) and str(s).startswith(NS['h']), ('foreign profile subject', s)
+            if (s, p, o) not in allowed:
+                for term in (p, o):
+                    if not isinstance(term, URIRef):
+                        continue
+                    if term == SKOS.exactMatch or str(term).startswith((str(OWL), str(RDFS))):
+                        annotation = term == p and p in {RDFS.label, RDFS.comment, RDFS.isDefinedBy, RDFS.seeAlso}
+                        assert annotation, ('undeclared profile reasoning or strong mapping', s, p, o)
+
+
 @pytest.mark.parametrize('path', FILES, ids=lambda p: p.stem)
 def test_question(path):
     q = read(path)
@@ -84,20 +115,30 @@ def test_question(path):
     profile_terms = {URIRef(term) for term in q['terms'] if term.startswith(NS['h'])}
     assert profile_terms == set(profile.subjects(DCTERMS.isReferencedBy, question_ref))
     for term in profile_terms:
+        if (term, RDF.type, SKOS.Collection) in profile and (term, RDF.type, SKOS.Concept) not in profile:
+            assert (term, SKOS.member, None) in profile
+            continue
         assert (term, RDF.type, SKOS.Concept) in profile
-        for field in [SKOS.prefLabel, SKOS.definition, DCTERMS.source,
+        assert (term, DCTERMS.source, None) in profile or (term, TEXT_SOURCE, None) in profile
+        for field in [SKOS.prefLabel, SKOS.definition,
                       Namespace('http://www.w3.org/2003/06/sw-vocab-status/ns#').term_status]:
             assert (term, field, None) in profile
     if q['status'] != 'active':
         return
     fixture = Graph().parse(data=PREFIXES + q['fixture'], format='turtle')
-    near = expected_term(q['near_miss'])
-    assert (near, None, None) in fixture, 'missing near-miss witness'
+    decoys = {expected_term(token) for token in q['near_miss']}
+    for decoy in decoys:
+        assert (decoy, None, None) in fixture, f'missing near-miss witness: {decoy}'
     graph = profile + fixture
     answer = graph.query(query)
     assert answer.type == 'SELECT' and str(answer.vars[0]) == 'item'
     rows = Counter(map(tuple, answer))
-    assert all(row[0] != near for row in rows), 'near-miss admitted'
+    for row in rows:
+        assert not decoys.intersection(row), f'near-miss admitted: {row}'
     expected = Counter(tuple(map(expected_term, row)) for row in q['expected'])
     assert all((row[0], None, None) in fixture for row in expected)
     assert rows == expected
+    if q['id'] == 'catch-effort':
+        state_column = list(map(str, answer.vars)).index('state')
+        states = {row[state_column] for row in rows}
+        assert states == set(profile.objects(URIRef(NS['h'] + 'CatchDispositions'), SKOS.member))

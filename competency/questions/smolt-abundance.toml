@@ -7,18 +7,21 @@ decision = "Find smolt abundance across programs before comparing year basis, st
 query = '''
 SELECT ?item ?system ?method WHERE {
   ?item sosa:observedProperty ?var ; sosa:hasFeatureOfInterest ?system ; sosa:usedProcedure ?method ; sosa:hasSimpleResult ?value .
-  ?var iadopt:hasProperty/rdf:type/rdfs:subClassOf* smn:Abundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
+  ?var iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
 }
 '''
 fixture = '''
-ex:quantity a smn:Abundance .
+ex:SurveyAbundance rdfs:subClassOf smn:Abundance . ex:quantity a ex:SurveyAbundance .
 ex:smolt iadopt:hasProperty ex:quantity ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
 ex:juvenile iadopt:hasProperty ex:quantity ; iadopt:hasConstraint ex:unspecifiedJuvenile .
 ex:estimate sosa:observedProperty ex:smolt ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
 ex:near sosa:observedProperty ex:juvenile ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
+ex:smoltCount a ex:SurveyAbundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
+ex:direct sosa:observedProperty ex:smoltCount ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
+ex:length sosa:observedProperty [ iadopt:hasProperty ex:lengthProperty ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> ] ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:measure ; sosa:hasSimpleResult 42 .
 '''
-expected = [["ex:estimate", "ex:system", "ex:trapEstimate"]]
-near_miss = "ex:near"
+expected = [["ex:estimate", "ex:system", "ex:trapEstimate"], ["ex:direct", "ex:system", "ex:trapEstimate"]]
+near_miss = ["ex:near", "ex:length"]
 terms = [
   "http://vocab.nerc.ac.uk/collection/S11/current/S1173/",
   "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
@@ -34,5 +37,5 @@ terms = [
 
 [profile]
 file = "ontology/modules/10-integration-harness.ttl"
-commit = "d7a82b789c23e869b92bce344c3ca4fb8acfdf0f"
-sha256 = "3e5147e7228930bd9c8cedb9da66909963802d31b9b6ae7e663a749012c14fb6"
+commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
+sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"

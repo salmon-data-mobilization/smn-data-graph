@@ -10,12 +10,12 @@ SELECT ?item ?ruling WHERE {
 }
 '''
 fixture = '''
-ex:ruling a prov:Plan . ex:other a prov:Plan .
+ex:RulingPlan rdfs:subClassOf prov:Plan . ex:ruling a ex:RulingPlan . ex:other a prov:Plan .
 ex:inferred prov:wasGeneratedBy ex:apply . ex:apply dct:type h:CoordinatorInference ; prov:qualifiedAssociation [ prov:hadPlan ex:ruling ] .
 ex:near prov:wasGeneratedBy ex:unlinked ; dct:references ex:other . ex:unlinked dct:type h:CoordinatorInference .
 '''
 expected = [["ex:inferred", "ex:ruling"]]
-near_miss = "ex:near"
+near_miss = ["ex:near"]
 terms = [
   "http://purl.org/dc/terms/type",
   "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
@@ -29,5 +29,5 @@ terms = [
 
 [profile]
 file = "ontology/modules/10-integration-harness.ttl"
-commit = "d7a82b789c23e869b92bce344c3ca4fb8acfdf0f"
-sha256 = "3e5147e7228930bd9c8cedb9da66909963802d31b9b6ae7e663a749012c14fb6"
+commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
+sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"

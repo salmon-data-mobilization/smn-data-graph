@@ -8,20 +8,26 @@ query = '''
 SELECT ?item ?fish ?group ?baseline ?method ?probability WHERE {
   ?item sosa:hasFeatureOfInterest ?fish ; sosa:observedProperty ?variable ; sosa:usedProcedure ?method ; sosa:hasSimpleResult ?probability .
   ?fish rdf:type/rdfs:subClassOf* dwc:Organism .
-  ?variable iadopt:hasProperty h:StockAssignmentProbability ; iadopt:hasContextObject ?group .
+  ?variable iadopt:hasProperty? h:StockAssignmentProbability .
+  BIND(IF(?variable = h:StockAssignmentProbability, ?item, ?variable) AS ?context)
+  ?context iadopt:hasContextObject ?group .
   ?group rdf:type/rdfs:subClassOf* smn:ReportingOrManagementStratum .
   ?method dct:source ?baseline .
 }
 '''
 fixture = '''
-ex:fish a dwc:Organism . ex:group a smn:ReportingOrManagementStratum .
+ex:TaggedFish rdfs:subClassOf dwc:Organism . ex:fish a ex:TaggedFish .
+smn:Stock rdfs:subClassOf smn:ReportingOrManagementStratum . ex:group a smn:Stock .
 ex:model dct:source ex:baseline .
 ex:v iadopt:hasProperty h:StockAssignmentProbability ; iadopt:hasContextObject ex:group .
 ex:assignment sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty ex:v ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult 0.4321 .
 ex:near sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty ex:v ; sosa:usedProcedure ex:model .
+ex:direct sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty h:StockAssignmentProbability ; iadopt:hasContextObject ex:group ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult 0.321 .
+ex:noBaseline sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty ex:v ; sosa:usedProcedure ex:untraced ; sosa:hasSimpleResult 0.4321 .
+ex:mixture sosa:hasFeatureOfInterest ex:pool ; sosa:observedProperty ex:v ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult 0.4321 .
 '''
-expected = [["ex:assignment", "ex:fish", "ex:group", "ex:baseline", "ex:model", "0.4321"]]
-near_miss = "ex:near"
+expected = [["ex:assignment", "ex:fish", "ex:group", "ex:baseline", "ex:model", "0.4321"], ["ex:direct", "ex:fish", "ex:group", "ex:baseline", "ex:model", "0.321"]]
+near_miss = ["ex:near", "ex:noBaseline", "ex:mixture"]
 terms = [
   "http://purl.org/dc/terms/source",
   "http://rs.tdwg.org/dwc/terms/Organism",
@@ -39,5 +45,5 @@ terms = [
 
 [profile]
 file = "ontology/modules/10-integration-harness.ttl"
-commit = "d7a82b789c23e869b92bce344c3ca4fb8acfdf0f"
-sha256 = "3e5147e7228930bd9c8cedb9da66909963802d31b9b6ae7e663a749012c14fb6"
+commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
+sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"

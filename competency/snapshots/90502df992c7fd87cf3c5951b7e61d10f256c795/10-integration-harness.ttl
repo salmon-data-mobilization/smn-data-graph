@@ -2,63 +2,85 @@
 @prefix cq: <https://github.com/salmon-data-mobilization/smn-data-graph/blob/main/competency/questions/> .
 @prefix dct: <http://purl.org/dc/terms/> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix obo: <http://purl.obolibrary.org/obo/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix smn: <https://w3id.org/smn/> .
+@prefix module: <https://w3id.org/smn/modules/10-integration-harness> .
 @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
 @prefix vs: <http://www.w3.org/2003/06/sw-vocab-status/ns#> .
 
-<https://w3id.org/smn/modules/10-integration-harness> a owl:Ontology ;
+module: a owl:Ontology ;
+    rdfs:label "Integration harness profile module"@en ;
+    rdfs:comment "Optional project vocabulary for the graph's competency questions; not part of the shared core."@en ;
     dct:title "Salmon integration harness project profile"@en .
 
 h:HarnessScheme a skos:ConceptScheme ;
+    rdfs:isDefinedBy module: ;
     skos:prefLabel "Integration harness vocabulary"@en ;
     skos:definition "Question-tested meanings used by the salmon integration harness; membership does not indicate shared-core approval."@en .
 
 h:StockAssignmentProbability a skos:Concept ; skos:inScheme h:HarnessScheme ;
+    rdfs:isDefinedBy module: ;
     skos:prefLabel "Stock-assignment probability"@en ;
     skos:definition "Estimated probability that one sampled fish belongs to one named reporting group given a specified genetic reference baseline and assignment procedure."@en ;
-    dct:source <https://doi.org/10.1111/1755-0998.12920> ; dct:isReferencedBy cq:stock-assignment.toml ;
-    skos:editorialNote "Shared-term candidate. The theme concerns composition of a mixture; a mixture proportion is not an individual assignment probability."@en ;
+    dct:source <https://doi.org/10.1139/cjfas-2018-0016> ; dct:isReferencedBy cq:stock-assignment.toml ;
+    skos:editorialNote "May be proposed for the shared layer if a second independently governed profile needs the same meaning. The theme concerns composition of a mixture; a mixture proportion is not an individual assignment probability."@en ;
     skos:relatedMatch <https://w3id.org/gcdfo/salmon#GeneticsStockCompositionTheme> ; vs:term_status "testing" .
 
 h:OceanEntryYearBasis a skos:Concept ; skos:inScheme h:HarnessScheme ;
+    rdfs:isDefinedBy module: ;
     skos:prefLabel "Ocean-entry year basis"@en ;
     skos:definition "Basis of a cohort year coordinate that identifies the calendar year its smolts entered the sea. The coordinate may be reconstructed; it need not be the year of an observed event."@en ;
     dct:source <https://waves-vagues.dfo-mpo.gc.ca/Library/40819103.pdf> ; dct:isReferencedBy cq:ocean-entry.toml ;
-    skos:editorialNote "Shared-term candidate. Brood and return are alternative bases, not aliases. The basis concept is not a dimension property."@en ;
+    skos:editorialNote "May be proposed for the shared layer if a second independently governed profile needs the same meaning. Brood and return are alternative bases, not aliases. The basis concept is not a dimension property."@en ;
+    skos:broadMatch smn:YearBasis ;
     skos:relatedMatch <https://w3id.org/smn/BroodYearBasis>, <https://w3id.org/smn/ReturnYearBasis> ; vs:term_status "testing" .
 
 h:IntervalSurvivalProportion a skos:Concept ; skos:inScheme h:HarnessScheme ;
+    rdfs:isDefinedBy module: ;
     skos:prefLabel "Survival proportion over a declared interval"@en ;
     skos:definition "Fraction of a defined group alive at the beginning of an interval that survives to its end, under a stated accounting method. A recruitment ratio with different numerator and denominator populations is not sufficient."@en ;
-    dct:source <https://doi.org/10.1016/S0079-6611(01)00034-9> ; dct:isReferencedBy cq:stage-survival.toml ;
-    skos:editorialNote "Shared-term candidate. The context includes mortality; the NVS rate category does not specify an interval proportion or its denominator."@en ;
+    dct:source <https://doi.org/10.1139/f95-129> ; dct:isReferencedBy cq:stage-survival.toml ;
+    skos:editorialNote "May be proposed for the shared layer if a second independently governed profile needs the same meaning. The study compares salmon survival across life-stage intervals. OBI describes survival rate as measurement data; this profile needs an observed property and requires a matched group and a stated accounting method."@en ;
+    skos:closeMatch obo:OBI_0000789 ;
     skos:relatedMatch <https://w3id.org/smn/SurvivalOrMortalityContext>, <http://vocab.nerc.ac.uk/collection/P21/current/MS10380/> ; vs:term_status "testing" .
 
 h:BasinClimateIndexValue a skos:Concept ; skos:inScheme h:HarnessScheme ;
+    rdfs:isDefinedBy module: ;
     skos:prefLabel "Basin-scale climate index value"@en ;
     skos:definition "Value of a named index of basin-scale climate variability for a declared period, as defined by a specified index product and edition."@en ;
     dct:source <https://www.ncei.noaa.gov/access/monitoring/pdo/>, <https://doi.org/10.1029/2007GL032838> ; dct:isReferencedBy cq:climate-index.toml ;
-    skos:editorialNote "Shared-term candidate. The PDO names one phenomenon, not a generic index value, product version or period statistic."@en ;
+    skos:editorialNote "May be proposed for the shared layer if a second independently governed profile needs the same meaning. The PDO names one phenomenon, not a generic index value, product version or period statistic."@en ;
     skos:relatedMatch <http://vocab.nerc.ac.uk/collection/P14/current/GVAR0595/> ; vs:term_status "testing" .
 
 h:CoordinatorInference a skos:Concept ; skos:inScheme h:HarnessScheme ;
+    rdfs:isDefinedBy module: ;
     skos:prefLabel "Coordinator inference"@en ;
     skos:definition "Basis of an interpretation applied under a recorded, reversible coordinator ruling, rather than declared by the source or confirmed by a custodian."@en ;
-    dct:source "Integration harness charter, §5, Reason before asking (2026-12-05)" ;
+    obo:IAO_0000119 "Integration harness charter, §5, Reason before asking (2026-12-05)" ;
     dct:isReferencedBy cq:inference-ruling.toml, cq:age-basis.toml, cq:catch-effort.toml ; vs:term_status "testing" .
 
+h:CatchDispositions a skos:Collection ;
+    rdfs:isDefinedBy module: ; skos:prefLabel "Catch dispositions"@en ;
+    skos:member h:ReportedCatch, h:InferredZeroCatch, h:UnknownCatch ;
+    dct:isReferencedBy cq:catch-effort.toml .
+
 h:ReportedCatch a skos:Concept ; skos:inScheme h:HarnessScheme ;
+    rdfs:isDefinedBy module: ;
     skos:prefLabel "Reported catch"@en ;
     skos:definition "Catch disposition for a survey effort and taxon cell whose catch was explicitly supplied by the source; includes an explicitly reported zero."@en ;
     dct:source <https://github.com/salmon-data-mobilization/smn-data-graph/blob/1c2e097228945b27c9a1873077307ad3d29f3e9c/cohort/dwc_rules.py> ;
     dct:isReferencedBy cq:catch-effort.toml ; vs:term_status "testing" .
 
 h:InferredZeroCatch a skos:Concept ; skos:inScheme h:HarnessScheme ;
+    rdfs:isDefinedBy module: ;
     skos:prefLabel "Inferred zero catch"@en ;
     skos:definition "Catch disposition for a survey effort and taxon cell assigned zero by an applicable recorded inference, without a source-reported count. Absence alone does not establish this state."@en ;
-    dct:source "Integration harness ruling R73, catch-cell zero inference (round 11)" ;
+    obo:IAO_0000119 "Integration harness ruling R73, catch-cell zero inference (round 11)" ;
     dct:isReferencedBy cq:catch-effort.toml ; vs:term_status "testing" .
 
 h:UnknownCatch a skos:Concept ; skos:inScheme h:HarnessScheme ;
+    rdfs:isDefinedBy module: ;
     skos:prefLabel "Unknown catch"@en ;
     skos:definition "Catch disposition for a survey effort and taxon cell with neither a reported count nor a supported inferred count. It has no numeric catch or standardized catch value."@en ;
     dct:source <https://github.com/salmon-data-mobilization/smn-data-graph/blob/1c2e097228945b27c9a1873077307ad3d29f3e9c/cohort/dwc_rules.py> ;

@@ -14,9 +14,10 @@ fixture = '''
 ex:one dct:subject ex:estimate ; dct:type sd:single_read, <https://w3id.org/salmon-demo-corpus/code/intended-use/toy-a> .
 ex:near dct:subject ex:estimate ; dct:type sd:reproduced, <https://w3id.org/salmon-demo-corpus/code/intended-use/toy-b> .
 ex:estimate prov:wasDerivedFrom ex:source .
+ex:noSource dct:subject ex:untraced ; dct:type sd:single_read, <https://w3id.org/salmon-demo-corpus/code/intended-use/toy-a> .
 '''
 expected = [["ex:one", "ex:estimate", "<https://w3id.org/salmon-demo-corpus/code/intended-use/toy-a>", "ex:source"]]
-near_miss = "ex:near"
+near_miss = ["ex:near", "ex:noSource"]
 terms = [
   "http://purl.org/dc/terms/subject",
   "http://purl.org/dc/terms/type",
@@ -26,5 +27,5 @@ terms = [
 
 [profile]
 file = "ontology/modules/10-integration-harness.ttl"
-commit = "d7a82b789c23e869b92bce344c3ca4fb8acfdf0f"
-sha256 = "3e5147e7228930bd9c8cedb9da66909963802d31b9b6ae7e663a749012c14fb6"
+commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
+sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"
