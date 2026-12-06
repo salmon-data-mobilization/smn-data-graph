@@ -25,9 +25,11 @@ ex:near sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty ex:v ; sosa:us
 ex:direct sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty h:StockAssignmentProbability ; iadopt:hasContextObject ex:group ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult 0.321 .
 ex:noBaseline sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty ex:v ; sosa:usedProcedure ex:untraced ; sosa:hasSimpleResult 0.4321 .
 ex:mixture sosa:hasFeatureOfInterest ex:pool ; sosa:observedProperty ex:v ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult 0.4321 .
+h:StockAssignmentProbability iadopt:hasContextObject ex:group .
+ex:bare sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty h:StockAssignmentProbability ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult 0.2 .
 '''
 expected = [["ex:assignment", "ex:fish", "ex:group", "ex:baseline", "ex:model", "0.4321"], ["ex:direct", "ex:fish", "ex:group", "ex:baseline", "ex:model", "0.321"]]
-near_miss = ["ex:near", "ex:noBaseline", "ex:mixture"]
+near_miss = ["ex:near", "ex:noBaseline", "ex:mixture", "ex:bare"]
 terms = [
   "http://purl.org/dc/terms/source",
   "http://rs.tdwg.org/dwc/terms/Organism",

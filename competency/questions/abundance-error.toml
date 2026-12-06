@@ -7,7 +7,7 @@ decision = "Identify candidate likelihood inputs; an interval endpoint, dispersi
 query = '''
 SELECT ?item ?error ?method ?value ?scale ?unit WHERE {
   ?item sosa:observedProperty/iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance .
-  ?error dct:subject ?item ; rdf:type/rdfs:subClassOf* obo:STATO_0000562 ; prov:wasGeneratedBy ?method ; qudt:numericValue ?value ; qudt:scaleType ?scale ; qudt:unit ?unit .
+  ?error dct:subject ?item ; rdf:type/rdfs:subClassOf* obo:STATO_0000562 ; prov:wasGeneratedBy ?method ; qudt:numericValue ?value ; qudt:scaleType ?scale ; qudt:hasUnit|qudt:unit ?unit .
   FILTER(isNumeric(?value))
 }
 '''
@@ -18,7 +18,7 @@ ex:estimate sosa:observedProperty ex:stockCount .
 ex:SurveySE rdfs:subClassOf obo:STATO_0000562 .
 ex:se a ex:SurveySE ; dct:subject ex:estimate ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 3.2 ; qudt:scaleType ex:countScale ; qudt:unit unit:NUM .
 ex:variableEstimate sosa:observedProperty [ iadopt:hasProperty ex:stockCount ] .
-ex:variableSE a ex:SurveySE ; dct:subject ex:variableEstimate ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 2.1 ; qudt:scaleType ex:countScale ; qudt:unit unit:NUM .
+ex:variableSE a ex:SurveySE ; dct:subject ex:variableEstimate ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 2.1 ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
 ex:near sosa:observedProperty ex:stockCount .
 ex:sd a ex:BetweenFishDispersion ; dct:subject ex:near ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 3.2 ; qudt:scaleType ex:countScale ; qudt:unit unit:NUM .
 ex:noMethod sosa:observedProperty ex:stockCount .
@@ -29,12 +29,17 @@ ex:noScale sosa:observedProperty ex:stockCount .
 ex:scaleless a ex:SurveySE ; dct:subject ex:noScale ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 3.2 ; qudt:unit unit:NUM .
 ex:length sosa:observedProperty ex:lengthProperty .
 ex:lengthSE a ex:SurveySE ; dct:subject ex:length ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 3.2 ; qudt:scaleType ex:lengthScale ; qudt:unit unit:M .
+ex:noUnit sosa:observedProperty ex:stockCount .
+ex:unitless a ex:SurveySE ; dct:subject ex:noUnit ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 3.2 ; qudt:scaleType ex:countScale .
+ex:textValue sosa:observedProperty ex:stockCount .
+ex:worded a ex:SurveySE ; dct:subject ex:textValue ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue "not estimated" ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
 '''
 expected = [["ex:estimate", "ex:se", "ex:bootstrap", "3.2", "ex:countScale", "unit:NUM"], ["ex:variableEstimate", "ex:variableSE", "ex:bootstrap", "2.1", "ex:countScale", "unit:NUM"]]
-near_miss = ["ex:near", "ex:noMethod", "ex:noValue", "ex:noScale", "ex:length"]
+near_miss = ["ex:near", "ex:noMethod", "ex:noValue", "ex:noScale", "ex:length", "ex:noUnit", "ex:textValue"]
 terms = [
   "http://purl.obolibrary.org/obo/STATO_0000562",
   "http://purl.org/dc/terms/subject",
+  "http://qudt.org/schema/qudt/hasUnit",
   "http://qudt.org/schema/qudt/numericValue",
   "http://qudt.org/schema/qudt/scaleType",
   "http://qudt.org/schema/qudt/unit",

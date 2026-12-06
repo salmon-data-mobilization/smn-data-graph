@@ -9,7 +9,7 @@ SELECT ?item ?taxon ?state ?rate ?ruling WHERE {
   ?item sosa:observedProperty ?variable ; dct:type ?state ; sosa:hasFeatureOfInterest/dwc:samplingEffort ?effort .
   ?variable iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> .
   BIND(IF(?variable = <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/>, ?item, ?variable) AS ?context)
-  ?context iadopt:hasObjectOfInterest ?taxon ; qudt:hasUnit ?unit .
+  ?context iadopt:hasObjectOfInterest ?taxon ; qudt:hasUnit|qudt:unit ?unit .
   VALUES ?unit { unit:PER-HR unit:NUM-PER-HR }
   h:CatchDispositions skos:member ?state .
   FILTER NOT EXISTS {
@@ -34,18 +34,21 @@ ex:unknown sosa:observedProperty ex:hourly ; dct:type h:UnknownCatch ; sosa:hasF
 ex:near sosa:observedProperty ex:hourly ; dct:type h:UnknownCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 .
 ex:unruled sosa:observedProperty ex:hourly ; dct:type h:InferredZeroCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 .
 ex:count sosa:observedProperty ex:raw ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 .
-ex:direct sosa:observedProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> ; iadopt:hasObjectOfInterest ex:secondTaxon ; qudt:hasUnit unit:NUM-PER-HR ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 .
+ex:direct sosa:observedProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> ; iadopt:hasObjectOfInterest ex:secondTaxon ; qudt:unit unit:NUM-PER-HR ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 .
 ex:both sosa:observedProperty ex:hourly ; dct:type h:ReportedCatch, h:UnknownCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 .
 ex:ruledReport sosa:observedProperty ex:hourly ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 ; prov:wasGeneratedBy ex:decision .
 ex:nonzeroReport sosa:observedProperty ex:hourly ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 2 .
 ex:nonzeroInference sosa:observedProperty ex:hourly ; dct:type h:InferredZeroCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 2 ; prov:wasGeneratedBy ex:decision .
 ex:ruledUnknown sosa:observedProperty ex:hourly ; dct:type h:UnknownCatch ; sosa:hasFeatureOfInterest ex:haul ; prov:wasGeneratedBy ex:decision .
+<http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> iadopt:hasObjectOfInterest ex:strayTaxon ; qudt:hasUnit unit:PER-HR .
+ex:bare sosa:observedProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 .
 '''
 expected = [["ex:reported", "ex:taxon", "h:ReportedCatch", "0", "UNBOUND"], ["ex:inferred", "ex:taxon", "h:InferredZeroCatch", "0", "ex:ruling"], ["ex:unknown", "ex:taxon", "h:UnknownCatch", "UNBOUND", "UNBOUND"], ["ex:direct", "ex:secondTaxon", "h:ReportedCatch", "0", "UNBOUND"]]
-near_miss = ["ex:near", "ex:unruled", "ex:count", "ex:both", "ex:ruledReport", "ex:nonzeroReport", "ex:nonzeroInference", "ex:ruledUnknown"]
+near_miss = ["ex:near", "ex:unruled", "ex:count", "ex:both", "ex:ruledReport", "ex:nonzeroReport", "ex:nonzeroInference", "ex:ruledUnknown", "ex:bare"]
 terms = [
   "http://purl.org/dc/terms/type",
   "http://qudt.org/schema/qudt/hasUnit",
+  "http://qudt.org/schema/qudt/unit",
   "http://qudt.org/vocab/unit/NUM-PER-HR",
   "http://qudt.org/vocab/unit/PER-HR",
   "http://rs.tdwg.org/dwc/terms/samplingEffort",

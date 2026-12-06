@@ -91,6 +91,10 @@ def test_profile_boundaries():
                 assert p in {DCTERMS.title, RDFS.label, RDFS.comment} and isinstance(o, Literal), (s, p, o)
                 continue
             assert isinstance(s, URIRef) and str(s).startswith(NS['h']), ('foreign profile subject', s)
+            if p == RDF.type:
+                assert o in {SKOS.Concept, SKOS.ConceptScheme, SKOS.Collection} or (s, p, o) in allowed, ('non-SKOS profile term', s, o)
+            if p in {SKOS.inScheme, SKOS.topConceptOf, SKOS.hasTopConcept, SKOS.broader, SKOS.narrower, SKOS.related, SKOS.member}:
+                assert isinstance(o, URIRef) and str(o).startswith(NS['h']), ('SKOS structure reaching outside the profile', s, p, o)
             if (s, p, o) not in allowed:
                 for term in (p, o):
                     if not isinstance(term, URIRef):
@@ -98,6 +102,15 @@ def test_profile_boundaries():
                     if term == SKOS.exactMatch or str(term).startswith((str(OWL), str(RDFS))):
                         annotation = term == p and p in {RDFS.label, RDFS.comment, RDFS.isDefinedBy, RDFS.seeAlso}
                         assert annotation, ('undeclared profile reasoning or strong mapping', s, p, o)
+
+        for s in set(profile.subjects()) - {module}:
+            assert (s, RDF.type, None) in profile, ('untyped profile subject', s)
+            languages = set()
+            for label in profile.objects(s, SKOS.prefLabel):
+                assert isinstance(label, Literal), ('non-literal preferred label', s, label)
+                language = (label.language or '').lower()
+                assert language not in languages, ('more than one preferred label in a language', s, language)
+                languages.add(language)
 
 
 @pytest.mark.parametrize('path', FILES, ids=lambda p: p.stem)

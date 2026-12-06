@@ -5,7 +5,8 @@ question = "Which derived outputs inherit a CARE hold, and from which assessed u
 decision = "Block release of every downstream item with this ancestry even if it has no copied hold label. Non-matches are not publication clearance."
 query = '''
 SELECT DISTINCT ?item ?upstream WHERE {
-  ?item (prov:wasDerivedFrom|prov:wasGeneratedBy/prov:used)+ ?upstream . ?assessment dct:subject ?upstream ; dct:accessRights "care" .
+  ?item (prov:wasDerivedFrom|prov:hadPrimarySource|prov:wasGeneratedBy/prov:wasInformedBy*/prov:used)+ ?upstream .
+  ?assessment dct:subject ?upstream ; dct:accessRights "care" .
 }
 '''
 fixture = '''
@@ -15,15 +16,21 @@ ex:near dct:references ex:held ; prov:wasDerivedFrom ex:unrelated .
 ex:generated prov:wasGeneratedBy [ prov:used ex:held ] .
 ex:otherAssessment dct:subject ex:restricted ; dct:accessRights "other restriction" .
 ex:otherOutput prov:wasDerivedFrom ex:restricted .
+ex:figure prov:wasDerivedFrom ex:generated .
+ex:refit prov:wasGeneratedBy [ prov:used ex:fit ] .
+ex:informedOutput prov:wasGeneratedBy [ prov:wasInformedBy [ prov:used ex:held ] ] .
+ex:sourcedOutput prov:hadPrimarySource ex:held .
 '''
-expected = [["ex:fit", "ex:held"], ["ex:plot", "ex:held"], ["ex:generated", "ex:held"]]
+expected = [["ex:fit", "ex:held"], ["ex:plot", "ex:held"], ["ex:generated", "ex:held"], ["ex:figure", "ex:held"], ["ex:refit", "ex:held"], ["ex:informedOutput", "ex:held"], ["ex:sourcedOutput", "ex:held"]]
 near_miss = ["ex:near", "ex:otherOutput"]
 terms = [
   "http://purl.org/dc/terms/accessRights",
   "http://purl.org/dc/terms/subject",
+  "http://www.w3.org/ns/prov#hadPrimarySource",
   "http://www.w3.org/ns/prov#used",
   "http://www.w3.org/ns/prov#wasDerivedFrom",
   "http://www.w3.org/ns/prov#wasGeneratedBy",
+  "http://www.w3.org/ns/prov#wasInformedBy",
 ]
 
 [profile]
