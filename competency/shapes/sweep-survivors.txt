@@ -1,6 +1,4 @@
 abundance-error :Abundance sh:minCount
-abundance-error :Error sh:property :Estimate
-abundance-error :Estimate sh:minCount
 age-basis :Activity sh:minCount
 age-basis :Field sh:minCount
 age-basis :Record sh:property :Activity
@@ -9,8 +7,6 @@ age-basis :Record sh:target
 catch-effort :Effort sh:minCount
 catch-effort :Feature sh:minCount
 catch-effort :InferredRuling/sh:qualifiedValueShape/sh:property(dct:type)
-catch-effort :InferredRuling/sh:qualifiedValueShape/sh:property(prov:qualifiedAssociation/prov:hadPlan)
-catch-effort :InferredRuling/sh:qualifiedValueShape/sh:property(prov:qualifiedAssociation/prov:hadPlan) sh:minCount
 catch-effort :InferredValue sh:minCount
 catch-effort :Record sh:property :Effort
 catch-effort :Record sh:property :Feature
@@ -30,14 +26,7 @@ inherited-hold :Activity sh:property :Informed
 inherited-hold :Activity sh:property :Used
 inherited-hold :Activity sh:targetSubjectsOf prov:used
 inherited-hold :Activity sh:targetSubjectsOf prov:wasInformedBy
-inherited-hold :Assessed sh:minCount
-inherited-hold :Assessment sh:property :Assessed
-inherited-hold :Assessment sh:target
-inherited-hold :Record sh:property :Derivation
 inherited-hold :Record sh:property :Generated
-inherited-hold :Record sh:property :Primary
-inherited-hold :Record sh:targetSubjectsOf prov:hadPrimarySource
-inherited-hold :Record sh:targetSubjectsOf prov:wasDerivedFrom
 inherited-hold :Record sh:targetSubjectsOf prov:wasGeneratedBy
 ocean-entry :Cohort sh:minCount
 ocean-entry :Record sh:property :Cohort

@@ -1,4 +1,5 @@
 id = "related-releases"
+answer_subject = "item"
 kind = "provenance"
 status = "active"
 question = "Which declared supplement, part, version, form, identity, derivation, replacement, continuation or translation relationships connect releases that must not count as independent evidence?"

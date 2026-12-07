@@ -14,7 +14,11 @@ PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
 PREFIX dct: <http://purl.org/dc/terms/>
 PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? h:BasinClimateIndexValue . FILTER NOT EXISTS { ?this dct:temporal ?t . FILTER(!isLiteral(?t)) } }
+SELECT DISTINCT ?this WHERE {
+  ?this sosa:observedProperty/iadopt:hasProperty? h:BasinClimateIndexValue .
+  FILTER(NOT EXISTS { ?this dct:temporal ?t . FILTER(!isLiteral(?t)) } ||
+        EXISTS { ?this dct:temporal ?period . FILTER(isLiteral(?period)) })
+}
 """ ] .
 
 :Record sh:property :Variable .

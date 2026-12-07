@@ -7,9 +7,15 @@ ex:tagged dct:subject ex:two ; dct:accessRights "care"@en . ex:outTwo prov:wasDe
 ex:padded dct:subject ex:three ; dct:accessRights " care " .
 ex:asIRI dct:subject ex:four ; dct:accessRights ex:care .
 ex:otherLabel dct:subject ex:five ; dct:accessRights "other restriction"@en .
+ex:textPrimary prov:hadPrimarySource "a note" .
+ex:unassignedHold dct:accessRights "care" .
+ex:textDerivation prov:wasDerivedFrom "an upstream item" .
 '''
 conforming = ['ex:otherLabel']
 [inherited-hold.malformed]
+'ex:textPrimary' = [['Primary', 'prov:hadPrimarySource']]
+'ex:unassignedHold' = [['Assessed', 'dct:subject']]
+'ex:textDerivation' = [['Derivation', 'prov:wasDerivedFrom']]
 'ex:upper' = [['HoldLabel', 'dct:accessRights']]
 'ex:tagged' = [['HoldLabel', 'dct:accessRights']]
 'ex:padded' = [['HoldLabel', 'dct:accessRights']]
@@ -18,6 +24,7 @@ conforming = ['ex:otherLabel']
 [abundance-error]
 fixture = '''
 ex:errors sosa:observedProperty [ iadopt:hasProperty ex:stockCount ] .
+ex:orphanSE a ex:SurveySE ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 2 ; qudt:hasUnit unit:NUM .
 ex:negativeSE a ex:SurveySE ; dct:subject ex:errors ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue -3.2 ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
 ex:nanSE a ex:SurveySE ; dct:subject ex:errors ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue "NaN"^^xsd:double ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
 ex:doubleSE a ex:SurveySE ; dct:subject ex:errors ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 3.2, 9.9 ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
@@ -30,6 +37,7 @@ ex:mixedSE a ex:SurveySE ; dct:subject ex:mixedAbundance ; prov:wasGeneratedBy e
 conforming = ['ex:missingEstimate']
 numeric_type_failures = ['ex:worded']
 [abundance-error.malformed]
+'ex:orphanSE' = [['Estimate', 'dct:subject']]
 'ex:negativeSE' = [['Value', 'qudt:numericValue']]
 'ex:nanSE' = [['Value', 'qudt:numericValue']]
 'ex:doubleSE' = [['Value', 'qudt:numericValue']]
@@ -38,16 +46,21 @@ numeric_type_failures = ['ex:worded']
 
 [catch-effort]
 fixture = '''
+ex:mixedUnitVariable iadopt:hasProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> ; iadopt:hasObjectOfInterest ex:taxon ; qudt:hasUnit unit:PER-HR, unit:NUM .
+ex:mixedUnitZero sosa:observedProperty ex:mixedUnitVariable ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 .
 ex:mixed sosa:observedProperty ex:hourly, ex:raw ; dct:type h:UnknownCatch ; sosa:hasFeatureOfInterest ex:haul .
 ex:planlessReport sosa:observedProperty ex:hourly ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 ; prov:wasGeneratedBy ex:planless .
 ex:planlessUnknown sosa:observedProperty ex:hourly ; dct:type h:UnknownCatch ; sosa:hasFeatureOfInterest ex:haul ; prov:wasGeneratedBy ex:planless .
 ex:planless dct:type h:CoordinatorInference .
+ex:planlessZero sosa:observedProperty ex:hourly ; dct:type h:InferredZeroCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 ; prov:wasGeneratedBy ex:planless .
 ex:negativeRate sosa:observedProperty ex:hourly ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult -1 .
 ex:textRate sosa:observedProperty ex:hourly ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult "0" .
 ex:textZero sosa:observedProperty ex:hourly ; dct:type h:InferredZeroCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult "0" ; prov:wasGeneratedBy ex:decision .
 '''
 numeric_type_failures = ['ex:textRate', 'ex:textZero']
 [catch-effort.malformed]
+'ex:planlessZero' = [['InferredRuling', 'prov:wasGeneratedBy']]
+'ex:mixedUnitZero' = [['Unit', '( sosa:observedProperty qudt:hasUnit )']]
 'ex:mixed' = [['Unit', '( sosa:observedProperty qudt:hasUnit )']]
 'ex:planlessReport' = [['ReportedRuling', 'prov:wasGeneratedBy']]
 'ex:planlessUnknown' = [['UnknownRuling', 'prov:wasGeneratedBy']]
@@ -58,6 +71,9 @@ numeric_type_failures = ['ex:textRate', 'ex:textZero']
 [climate-index]
 fixture = '''
 ex:monthlyVariable iadopt:hasProperty h:BasinClimateIndexValue .
+# Only a period declared exclusively as a resource is out of kind. A literal season such as "2101-Q1" fails Month.
+ex:invalidMonthAndSeason sosa:observedProperty ex:monthlyVariable ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:product ; dct:temporal "2101-13"^^xsd:gYearMonth, ex:season ; sosa:hasSimpleResult "high" .
+ex:monthAndSeason sosa:observedProperty ex:monthlyVariable ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:product ; dct:temporal "2101-03"^^xsd:gYearMonth, ex:season ; sosa:hasSimpleResult "high" .
 ex:textMonth sosa:observedProperty ex:monthlyVariable ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:product ; dct:temporal "2101-03" ; sosa:hasSimpleResult -0.4321 .
 ex:noMonth sosa:observedProperty ex:monthlyVariable ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:product ; sosa:hasSimpleResult -0.4321 .
 ex:twoMonths sosa:observedProperty ex:monthlyVariable ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:product ; dct:temporal "2101-03"^^xsd:gYearMonth, "2101-04"^^xsd:gYearMonth ; sosa:hasSimpleResult -0.4321 .
@@ -65,6 +81,8 @@ ex:month13 sosa:observedProperty ex:monthlyVariable ; sosa:hasFeatureOfInterest 
 ex:textIndex sosa:observedProperty ex:monthlyVariable ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:product ; dct:temporal "2101-03"^^xsd:gYearMonth ; sosa:hasSimpleResult "high" .
 '''
 [climate-index.malformed]
+'ex:invalidMonthAndSeason' = [['Month', 'dct:temporal'], ['Value', 'sosa:hasSimpleResult']]
+'ex:monthAndSeason' = [['Month', 'dct:temporal'], ['Value', 'sosa:hasSimpleResult']]
 'ex:textMonth' = [['Month', 'dct:temporal']]
 'ex:noMonth' = [['Month', 'dct:temporal']]
 'ex:twoMonths' = [['Month', 'dct:temporal']]
@@ -78,6 +96,14 @@ ex:untypedPlan dct:type h:CoordinatorInference ; prov:qualifiedAssociation [ pro
 '''
 [inference-ruling.malformed]
 'ex:untypedPlan' = [['Ruling', '( prov:qualifiedAssociation prov:hadPlan )']]
+
+[single-read]
+fixture = '''
+ex:textSourceAssessment dct:subject ex:estimateWithTextSource ; dct:type sd:single_read, <https://w3id.org/salmon-demo-corpus/code/intended-use/toy-a> .
+ex:estimateWithTextSource prov:wasDerivedFrom "an uncited source" .
+'''
+[single-read.malformed]
+'ex:textSourceAssessment' = [['Source', '( dct:subject prov:wasDerivedFrom )']]
 
 [related-releases]
 fixture = '''

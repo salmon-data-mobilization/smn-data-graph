@@ -148,38 +148,65 @@ def test_shape_cases(path):
     check_shapes(read(path), Graph().parse(ROOT/'shapes'/f'{path.stem}.ttl'))
 
 
-def coverage(data, shapes):
+def target_nodes(data, shapes):
     """Use the validator's target resolver, including targets with no violations."""
     targets = {}
     for shape in ShapesGraph(shapes).shapes:
         if (shape.node, RDF.type, SH.NodeShape) in shapes:
             shape.set_advanced(True)
             targets[shape.node] = shape.focus_nodes(data)
+    return targets
+
+
+def unshaped_nodes(data, targets):
     candidates = {s for p in (SOSA.observedProperty, DCAT.qualifiedRelation, DCTERMS.accessRights, PROV.wasGeneratedBy)
                   for s in data.subjects(p)}
     ages = {URIRef(NS['smn'] + code) for code in ('EuropeanAgeNotation', 'GilbertRichAgeNotation')}
     candidates.update(s for s, value in data.subject_objects(RDF.value) if value in ages or
                       (isinstance(value, URIRef) and str(value).startswith('https://w3id.org/salmon-demo-corpus/code/age-basis/')))
-    return targets, candidates.difference(*targets.values())
+    return candidates.difference(*targets.values())
 
 
-def all_shapes():
-    shapes = Graph()
-    for path in FILES:
-        shapes.parse(ROOT/'shapes'/f'{path.stem}.ttl')
-    return shapes
+def coverage(data, shapes):
+    targets = target_nodes(data, shapes)
+    return targets, unshaped_nodes(data, targets)
 
 
-def coverage_lines(data, shapes):
+def question_shapes():
+    return [(read(p), Graph().parse(ROOT/'shapes'/f'{p.stem}.ttl')) for p in FILES]
+
+
+def answered_unchecked(data, q, targets):
+    rows = data.query(PREFIXES + q['query'])
+    column = list(map(str, rows.vars)).index(q['answer_subject'])
+    subjects = {row[column] for row in rows}
+    assert None not in subjects, (q['id'], 'unbound answer subject')
+    return subjects.difference(*targets.values())
+
+
+@pytest.mark.parametrize('path', FILES, ids=lambda p: p.stem)
+def test_answer_subjects_are_targeted(path):
+    data = fixture_data(read(path))
+    for q, shapes in question_shapes():
+        unchecked = answered_unchecked(data, q, target_nodes(data, shapes))
+        assert not unchecked, (q['id'], 'answered, unchecked', sorted(n.n3() for n in unchecked))
+
+
+def coverage_lines(data, questions):
     # Canonicalize only graphs with anonymous nodes so their reported IDs do
     # not depend on a Turtle parser's random labels.
     if any(isinstance(s, BNode) or isinstance(o, BNode) for s, _, o in data):
         data = to_canonical_graph(data)
-    targets, unshaped = coverage(data, shapes)
+    targets = {}
+    for q, shapes in questions:
+        own_targets = target_nodes(data, shapes)
+        for node in sorted(n.n3() for n in answered_unchecked(data, q, own_targets)):
+            yield f'{q["id"]} answered, unchecked {node}'
+        targets.update(own_targets)
     for name, nodes in sorted(targets.items()):
         names = ' '.join(sorted(n.n3() for n in nodes))
         yield f'{name} focus={len(nodes)} ' + (names or 'not checked')
-    for node in sorted(n.n3() for n in unshaped):
+    for node in sorted(n.n3() for n in unshaped_nodes(data, targets)):
         yield f'unshaped {node}'
 
 
@@ -189,9 +216,10 @@ def test_coverage():
         ex:age rdf:value smn:EuropeanAgeNotation . ex:ageCode rdf:value <https://w3id.org/salmon-demo-corpus/code/age-basis/toy> .
         ex:unrelated rdf:value "text" . ex:rel dcat:qualifiedRelation [] .
         ex:rights dct:accessRights "other" . ex:gen prov:wasGeneratedBy ex:act .''', format='turtle')
-    lines = list(coverage_lines(data, all_shapes()))
+    questions = question_shapes()
+    lines = list(coverage_lines(data, questions))
     assert 'urn:smn:shape:climate-index:Record focus=0 not checked' in lines
-    targets, _ = coverage(data, all_shapes())
+    targets = target_nodes(data, Graph().parse(ROOT/'shapes/smolt-abundance.ttl'))
     smolt = Namespace('urn:smn:shape:smolt-abundance:')
     assert expected_term('ex:declared') in targets[smolt.Record] - targets[smolt.ResultRecord]
     assert expected_term('ex:textCount') in targets[smolt.ResultRecord]
@@ -200,21 +228,30 @@ def test_coverage():
     for key in ('rel', 'rights', 'gen'):
         assert any(expected_term('ex:'+key).n3() in line for line in lines if ' focus=' in line)
         assert 'unshaped ' + expected_term('ex:'+key).n3() not in lines
-    assert lines == list(coverage_lines(Graph().parse(data=data.serialize(format='turtle'), format='turtle'), all_shapes()))
+    assert lines == list(coverage_lines(Graph().parse(data=data.serialize(format='turtle'), format='turtle'), questions))
+
+
+def test_other_questions_cannot_cover_an_answer():
+    data = fixture_data(read(ROOT/'questions/inference-ruling.toml'))
+    activity = expected_term('ex:apply')
+    data.add((activity, PROV.used, expected_term('ex:source')))
+    questions = [(q, Graph() if q['id'] == 'inference-ruling' else shapes) for q, shapes in question_shapes()]
+    lines = list(coverage_lines(data, questions))
+    assert any('inherited-hold:Activity focus=' in line and activity.n3() in line for line in lines)
+    assert f'inference-ruling answered, unchecked {activity.n3()}' in lines
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Report fixture checks, or target coverage on a local Turtle data graph (include its pinned profile).')
     parser.add_argument('--coverage', metavar='TURTLE')
     args = parser.parse_args()
-    shapes = all_shapes()
+    questions = question_shapes()
     if args.coverage:
-        for line in coverage_lines(Graph().parse(args.coverage, format='turtle'), shapes):
+        for line in coverage_lines(Graph().parse(args.coverage, format='turtle'), questions):
             print(line)
     else:
-        for path in FILES:
-            q = read(path)
-            for line in check_shapes(q, Graph().parse(ROOT/'shapes'/f'{path.stem}.ttl')):
+        for q, shapes in questions:
+            for line in check_shapes(q, shapes):
                 print(('::notice::' if ' deferred: ' in line else '') + line)
-            for line in coverage_lines(fixture_data(q), shapes):
-                print(f'coverage {path.stem} {line}')
+            for line in coverage_lines(fixture_data(q), questions):
+                print(f'coverage {q["id"]} {line}')

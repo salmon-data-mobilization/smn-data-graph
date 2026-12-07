@@ -1,4 +1,5 @@
 id = "catch-effort"
+answer_subject = "item"
 kind = "analysis"
 status = "active"
 matrix = "cq:first-winter-survival"

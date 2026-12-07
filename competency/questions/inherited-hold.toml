@@ -1,4 +1,5 @@
 id = "inherited-hold"
+answer_subject = "item"
 kind = "holds"
 status = "active"
 question = "Which derived outputs inherit a CARE hold, and from which assessed upstream item?"

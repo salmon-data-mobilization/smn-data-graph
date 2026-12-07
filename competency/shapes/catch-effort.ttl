@@ -18,7 +18,11 @@ PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX qudt: <http://qudt.org/schema/qudt/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
 PREFIX unit: <http://qudt.org/vocab/unit/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } }
+SELECT DISTINCT ?this WHERE {
+  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> .
+  FILTER(NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ||
+         EXISTS { ?v (qudt:hasUnit|qudt:unit) ?hourly . FILTER(?hourly IN (unit:PER-HR,unit:NUM-PER-HR)) })
+}
 """ ] .
 
 :Record sh:property :Variable .
@@ -40,7 +44,11 @@ PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX qudt: <http://qudt.org/schema/qudt/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
 PREFIX unit: <http://qudt.org/vocab/unit/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this sosa:observedProperty/iadopt:hasProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . }
+SELECT DISTINCT ?this WHERE {
+  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> .
+  FILTER(NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ||
+         EXISTS { ?v (qudt:hasUnit|qudt:unit) ?hourly . FILTER(?hourly IN (unit:PER-HR,unit:NUM-PER-HR)) })
+  ?this sosa:observedProperty/iadopt:hasProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . }
 """ ] .
 
 :VariableForm sh:property :Taxon .
@@ -58,7 +66,11 @@ PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX qudt: <http://qudt.org/schema/qudt/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
 PREFIX unit: <http://qudt.org/vocab/unit/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this dct:type h:ReportedCatch . }
+SELECT DISTINCT ?this WHERE {
+  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> .
+  FILTER(NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ||
+         EXISTS { ?v (qudt:hasUnit|qudt:unit) ?hourly . FILTER(?hourly IN (unit:PER-HR,unit:NUM-PER-HR)) })
+  ?this dct:type h:ReportedCatch . }
 """ ] .
 
 :ReportedRecord sh:property :ReportedValue .
@@ -76,7 +88,11 @@ PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX qudt: <http://qudt.org/schema/qudt/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
 PREFIX unit: <http://qudt.org/vocab/unit/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this dct:type h:InferredZeroCatch . }
+SELECT DISTINCT ?this WHERE {
+  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> .
+  FILTER(NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ||
+         EXISTS { ?v (qudt:hasUnit|qudt:unit) ?hourly . FILTER(?hourly IN (unit:PER-HR,unit:NUM-PER-HR)) })
+  ?this dct:type h:InferredZeroCatch . }
 """ ] .
 
 :InferredRecord sh:property :InferredValue .
@@ -94,7 +110,11 @@ PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX qudt: <http://qudt.org/schema/qudt/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
 PREFIX unit: <http://qudt.org/vocab/unit/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this dct:type h:UnknownCatch . }
+SELECT DISTINCT ?this WHERE {
+  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> .
+  FILTER(NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ||
+         EXISTS { ?v (qudt:hasUnit|qudt:unit) ?hourly . FILTER(?hourly IN (unit:PER-HR,unit:NUM-PER-HR)) })
+  ?this dct:type h:UnknownCatch . }
 """ ] .
 
 :UnknownRecord sh:property :UnknownValue .
@@ -110,7 +130,11 @@ PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX qudt: <http://qudt.org/schema/qudt/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
 PREFIX unit: <http://qudt.org/vocab/unit/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this sosa:observedProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . }
+SELECT DISTINCT ?this WHERE {
+  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> .
+  FILTER(NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ||
+         EXISTS { ?v (qudt:hasUnit|qudt:unit) ?hourly . FILTER(?hourly IN (unit:PER-HR,unit:NUM-PER-HR)) })
+  ?this sosa:observedProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . }
 """ ] .
 
 :DirectForm sh:property :DirectUnit .

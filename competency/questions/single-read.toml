@@ -1,4 +1,5 @@
 id = "single-read"
+answer_subject = "item"
 kind = "quality"
 status = "active"
 question = "For which estimate–use assessments is the evidence single_read, and from which sources do the estimates derive?"

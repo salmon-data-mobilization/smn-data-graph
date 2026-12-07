@@ -1,4 +1,5 @@
 id = "age-basis"
+answer_subject = "item"
 kind = "meaning"
 status = "active"
 question = "Which assignments of European age notation rest on coordinator inference, and on which ruling?"
