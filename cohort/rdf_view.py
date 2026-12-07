@@ -17,14 +17,10 @@ from salmongraph import iri
 from salmongraph.graph import L, N
 from salmongraph.io.det import sha256_file
 
+from cohort.release_rules import flag_tokens, parse_holds
 
-SMOLT = 'http://vocab.nerc.ac.uk/collection/S11/current/S1173/'
 TIME = 'http://www.w3.org/2006/time#'
 AGE_BASES = {'European F.O': 'smn:EuropeanAgeNotation', 'Gilbert-Rich': 'smn:GilbertRichAgeNotation'}
-# Count estimands defined by the cohort recipes, release.pse_rows and bristol_bay.observations.
-ABUNDANCES = {'total spawners', 'effective female spawners', 'outmigrants', 'fry estimate',
-              'returning recruits', 'estimated spawner abundance', 'observed spawner count',
-              'inshore run by age', 'sockeye escapement'}
 node = lru_cache(maxsize=8192)(N)
 
 
@@ -45,6 +41,19 @@ def numeric(value):
     return L(value)
 
 
+def year(value):
+    if type(value) is not int:
+        raise ValueError('expected an integer release year')
+    return L(('-' if value < 0 else '') + f'{abs(value):04d}', 'xsd:gYear')
+
+
+def add_unit(variable, unit, add):
+    if unit:
+        code = iri.code('release-unit', unit)
+        add(variable, 'qudt:hasUnit', code)
+        add(code, 'rdfs:label', L(unit))
+
+
 def observation(r, item, add):
     source, prop, stage = r.get('source'), r.get('estimand'), r.get('stage')
     if prop:
@@ -53,18 +62,13 @@ def observation(r, item, add):
         add(item, 'sosa:observedProperty', variable)
         add(variable, 'iop:hasProperty', quantity)
         add(quantity, 'rdfs:label', L(prop))
-        if prop in ABUNDANCES and r.get('unit') in ('fish', 'thousands of fish'):
-            add(quantity, 'rdf:type', 'smn:Abundance')
         if stage:
-            add(variable, 'iop:hasConstraint', SMOLT if stage == 'smolt' else iri.code('life-stage', stage))
-        if unit := r.get('unit'):
-            add(variable, 'qudt:hasUnit', iri.code('release-unit', unit))
-    if stage:
-        add(item, 'dwc:lifeStage', L(stage))
+            add(variable, 'iop:hasConstraint', iri.code('stage', stage))
+        add_unit(variable, r.get('unit'), add)
     if pop := r.get('population'):
         add(item, 'sosa:hasFeatureOfInterest', iri.ident('system', 'cohort', pop))
     if r.get('event_year') is not None:
-        add(item, 'dcterms:temporal', L(r['event_year'], 'xsd:gYear'))
+        add(item, 'dcterms:temporal', year(r['event_year']))
     if basis := r.get('event_year_basis'):
         add(item, 'dcterms:type', iri.code('event-year-basis', basis))
     if r.get('age') or r.get('age_basis'):
@@ -87,8 +91,7 @@ def exposure(r, item, add):
         add(variable, 'iop:hasProperty', iri.code('window-variable', name))
         if stat:
             add(variable, 'dcterms:type', iri.code('window-statistic', stat))
-        if unit := r.get('unit'):
-            add(variable, 'qudt:hasUnit', iri.code('release-unit', unit))
+        add_unit(variable, r.get('unit'), add)
     if region := r.get('region'):
         add(item, 'sosa:hasFeatureOfInterest', iri.ident('region', 'cohort', region))
     if pop := r.get('population'):
@@ -115,14 +118,18 @@ def lineage(r, item, add):
         product = local('source', r.get('authority'), source, r.get('source_version'))
         add(item, 'dcterms:source', product)
         add(product, 'dcterms:identifier', L(source))
+        if authority := r.get('authority'):
+            agent = iri.code('source-authority', authority)
+            add(product, 'prov:wasAttributedTo', agent)
+            add(agent, 'rdfs:label', L(authority))
         if edition := r.get('source_version'):
             add(product, 'dcat:version', L(edition))
         add(item, 'prov:wasDerivedFrom', product)
         records = set()
         if r.get('source_record') is not None:
             records.add(r['source_record'])
-        if proof := r.get('recipe_evidence'):
-            records.update(json.loads(proof)['records'])
+        if (proof := r.get('recipe_evidence')) is not None:
+            records.update(proof['records'])
         for record in records:
             cell = local('source-location', product, record, r.get('source_column'))
             add(item, 'prov:hadPrimarySource', cell)
@@ -150,9 +157,26 @@ def assess(r, item, manifest, add):
         add(use_id, 'rdfs:label', L(use))
     if status := r.get('evidence_status'):
         add(claim, 'dcterms:type', iri.code('evidence-status', status))
-    if policies := r.get('holds'):
-        for hold in policies.split(';'):
-            add(claim, 'dcterms:accessRights', L(hold))
+    for column, scheme in [('censor_reason', 'censor-reason'), ('source_status', 'source-status'), ('status', 'exposure-status')]:
+        if value := r.get(column):
+            add(claim, 'dcterms:type', iri.code(scheme, value))
+    for column, scheme in [('contested_by', 'contested-by'), ('assumptions', 'assumption'), ('source_flags', 'source-flag')]:
+        if value := r.get(column):
+            for token in (flag_tokens(value) if column == 'source_flags' else value.split(';')):
+                code = iri.code(scheme, token)
+                add(claim, 'dcterms:relation', code)
+                if column == 'assumptions' and (statement := manifest.get('assumptions', {}).get(token)):
+                    add(code, 'dcterms:description', L(statement))
+    if (proof := r.get('recipe_evidence')) is not None:
+        pending = proof['pending']
+        if not isinstance(pending, list) or not all(isinstance(t, str) and t.strip() for t in pending):
+            raise ValueError('expected a list of pending assertions')
+        for token in pending:
+            add(claim, 'dcterms:relation', iri.code('pending', token))
+    if r['holds'] is None:
+        raise ValueError('null holds')
+    for hold in parse_holds(r['holds']):
+        add(claim, 'dcterms:accessRights', L(hold))
     if rights := r.get('rights'):
         rule = local('rights', rights, manifest.get('rights', {}).get(rights))
         add(claim, 'dcterms:rights', rule)
@@ -166,6 +190,13 @@ def project(folder: Path, output: Path):
     if folder.resolve() in output.resolve().parents or output.exists():
         raise ValueError('choose a new output file outside the release')
     manifest = json.loads((folder / 'manifest.json').read_bytes())
+    outputs = {p.relative_to(folder).as_posix(): sha256_file(p) for p in folder.rglob('*')
+               if p.is_file() and p != folder / 'manifest.json'}
+    if outputs != manifest['outputs']:
+        raise ValueError('release output pin mismatch')
+    known = {'observations.parquet', 'exposures.parquet', 'native_only.parquet'}
+    if any('/' not in name and name.lower().endswith('.parquet') and name not in known for name in outputs):
+        raise ValueError('unknown top-level Parquet table')
     version = manifest.get('profile') or sha256_file(folder / 'manifest.json')
     graph = N(iri.named_graph('cohort', version, 'cube'))
     suffix = f' {graph} .\n'.encode()
@@ -190,13 +221,15 @@ def project(folder: Path, output: Path):
             tables.append(('native_only', None))
         for table, emit in tables:
             path = folder / (table + '.parquet')
-            if sha256_file(path) != manifest['outputs'][path.name]:
-                raise ValueError(f'pin mismatch: {table}')
             result = db.execute('FROM read_parquet(?)', [str(path)])
             cols = [c[0] for c in result.description]
+            if 'holds' not in cols:
+                raise ValueError(f'missing holds column in {table}')
             seen = set()
             for values in chain.from_iterable(iter(lambda: result.fetchmany(1024), [])):
                 r = dict(zip(cols, values, strict=True))
+                if (proof := r.get('recipe_evidence')) is not None:
+                    r['recipe_evidence'] = json.loads(proof)
                 rid = r['row_id']
                 if not rid or rid in seen:
                     raise ValueError(f'missing or duplicate row_id in {table}')
@@ -207,7 +240,7 @@ def project(folder: Path, output: Path):
                 if emit is not None:
                     add(item, 'rdf:type', 'sosa:Observation')
                     if r.get('brood_year') is not None:
-                        add(item, 'smn:broodYear', L(r['brood_year'], 'xsd:gYear'))
+                        add(item, 'smn:broodYear', year(r['brood_year']))
                     if r.get('value') is not None:
                         add(item, 'sosa:hasSimpleResult', numeric(r['value']))
                     emit(r, item, add)
