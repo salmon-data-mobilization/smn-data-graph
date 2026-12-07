@@ -20,8 +20,13 @@ ex:figure prov:wasDerivedFrom ex:generated .
 ex:refit prov:wasGeneratedBy [ prov:used ex:fit ] .
 ex:informedOutput prov:wasGeneratedBy [ prov:wasInformedBy [ prov:used ex:held ] ] .
 ex:sourcedOutput prov:hadPrimarySource ex:held .
+ex:excerpt prov:hadPrimarySource ex:fit .
+ex:digest prov:wasDerivedFrom ex:sourcedOutput .
+ex:rerun prov:wasGeneratedBy [ prov:wasInformedBy [ prov:used ex:fit ] ] .
+ex:summary prov:wasDerivedFrom ex:informedOutput .
+ex:relay prov:wasGeneratedBy [ prov:wasInformedBy [ prov:wasInformedBy [ prov:used ex:held ] ] ] .
 '''
-expected = [["ex:fit", "ex:held"], ["ex:plot", "ex:held"], ["ex:generated", "ex:held"], ["ex:figure", "ex:held"], ["ex:refit", "ex:held"], ["ex:informedOutput", "ex:held"], ["ex:sourcedOutput", "ex:held"]]
+expected = [["ex:fit", "ex:held"], ["ex:plot", "ex:held"], ["ex:generated", "ex:held"], ["ex:figure", "ex:held"], ["ex:refit", "ex:held"], ["ex:informedOutput", "ex:held"], ["ex:sourcedOutput", "ex:held"], ["ex:excerpt", "ex:held"], ["ex:digest", "ex:held"], ["ex:rerun", "ex:held"], ["ex:summary", "ex:held"], ["ex:relay", "ex:held"]]
 near_miss = ["ex:near", "ex:otherOutput"]
 terms = [
   "http://purl.org/dc/terms/accessRights",
