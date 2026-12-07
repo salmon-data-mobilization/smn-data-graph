@@ -19,6 +19,7 @@ One line per feature: the command to run and the document to read. Add a feature
 | Sockeye age calendar | `from cohort.calendar import Age` | [calendar.py](../cohort/calendar.py) |
 | D2 stage-window exposures (including the Kvichak tributary proxy) | `python -m cohort.exposure build RAW_DIR NEW_OUTPUT --usgs-raw USGS_RAW_DIR` | [exposure.md](exposure.md) (fetch, offline build, independent re-fetch) |
 | Local cohort release and evidence-guarded D1 join | `python -m cohort.release build INTAKE NEW_OUTPUT`; `python -m cohort.d1_join TABLE RECIPE_EXPORT` | [release.md](release.md) |
+| Query a pinned local cohort release as RDF | `python -m cohort.rdf_view RELEASE NEW_VIEW.nq` | [release-rdf-view.md](release-rdf-view.md) |
 | Local scored-recipe release (RC3) | `python -m cohort.release rc3 VIEW PLAN NEW_OUTPUT`; `python -m cohort.release check OUTPUT [REPEAT]` | [release.md](release.md#scored-recipe-release-rc3) |
 | Extend basin-index windows over admitted full ages (RC4, offline) | `python -m cohort.release rc4 --help` | [exposure.md](exposure.md#extending-monthly-index-windows) |
 | Source intake replay (36 datasets) | `python specs/source-intake/replay.py --batch N --intake-dir DIR --store DB --build-date YYYY-MM-DD` (executor commit `b11d3bc`) | [source-intake/README.md](../specs/source-intake/README.md) |
