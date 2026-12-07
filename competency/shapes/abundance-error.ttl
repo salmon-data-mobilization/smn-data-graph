@@ -1,0 +1,69 @@
+@prefix : <urn:smn:shape:abundance-error:> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix iadopt: <https://w3id.org/iadopt/ont/> .
+@prefix obo: <http://purl.obolibrary.org/obo/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix smn: <https://w3id.org/smn/> .
+@prefix sosa: <http://www.w3.org/ns/sosa/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:Record a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX dct: <http://purl.org/dc/terms/>
+PREFIX iadopt: <https://w3id.org/iadopt/ont/>
+PREFIX obo: <http://purl.obolibrary.org/obo/>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX smn: <https://w3id.org/smn/>
+PREFIX sosa: <http://www.w3.org/ns/sosa/>
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance . ?error dct:subject ?this ; a/rdfs:subClassOf* obo:STATO_0000562 . }
+""" ] .
+
+:Record sh:property :Variable .
+:Variable a sh:PropertyShape ; sh:path ( sosa:observedProperty iadopt:hasProperty ) ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:VariableForm a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX dct: <http://purl.org/dc/terms/>
+PREFIX iadopt: <https://w3id.org/iadopt/ont/>
+PREFIX obo: <http://purl.obolibrary.org/obo/>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX smn: <https://w3id.org/smn/>
+PREFIX sosa: <http://www.w3.org/ns/sosa/>
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance . ?error dct:subject ?this ; a/rdfs:subClassOf* obo:STATO_0000562 . ?this sosa:observedProperty/iadopt:hasProperty ?property . }
+""" ] .
+
+:VariableForm sh:property :Abundance .
+:Abundance a sh:PropertyShape ; sh:path ( sosa:observedProperty iadopt:hasProperty ) ; sh:minCount 1 ; sh:class smn:Abundance .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:Error a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX dct: <http://purl.org/dc/terms/>
+PREFIX iadopt: <https://w3id.org/iadopt/ont/>
+PREFIX obo: <http://purl.obolibrary.org/obo/>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX smn: <https://w3id.org/smn/>
+PREFIX sosa: <http://www.w3.org/ns/sosa/>
+SELECT DISTINCT ?this WHERE { ?this a/rdfs:subClassOf* obo:STATO_0000562 ; dct:subject ?item . ?item sosa:observedProperty/iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance . }
+""" ] .
+
+:Error sh:property :Estimate .
+:Estimate a sh:PropertyShape ; sh:path dct:subject ; sh:minCount 1 ; sh:nodeKind sh:IRI .
+
+:Error sh:property :Method .
+:Method a sh:PropertyShape ; sh:path prov:wasGeneratedBy ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .
+
+:Error sh:property :Value .
+:Value a sh:PropertyShape ; sh:path qudt:numericValue ; sh:minCount 1 ; sh:or ( [ sh:datatype xsd:integer ] [ sh:datatype xsd:decimal ] [ sh:datatype xsd:float ] [ sh:datatype xsd:double ] [ sh:datatype xsd:long ] [ sh:datatype xsd:int ] [ sh:datatype xsd:short ] [ sh:datatype xsd:byte ] [ sh:datatype xsd:nonNegativeInteger ] [ sh:datatype xsd:positiveInteger ] [ sh:datatype xsd:nonPositiveInteger ] [ sh:datatype xsd:negativeInteger ] [ sh:datatype xsd:unsignedLong ] [ sh:datatype xsd:unsignedInt ] [ sh:datatype xsd:unsignedShort ] [ sh:datatype xsd:unsignedByte ] ) .
+
+:Error sh:property :Unit .
+:Unit a sh:PropertyShape ; sh:path qudt:hasUnit ; sh:minCount 1 ; sh:nodeKind sh:IRI .

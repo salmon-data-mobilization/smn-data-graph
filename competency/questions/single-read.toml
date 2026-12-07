@@ -29,3 +29,11 @@ terms = [
 file = "ontology/modules/10-integration-harness.ttl"
 commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
 sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"
+
+[shape_cases.positive]
+"ex:one" = {class = "canonical"}
+
+
+[shape_cases.near_miss]
+"ex:near" = {class = "out-of-kind"}
+"ex:noSource" = {class = "malformed", violations = [{shape = "Source", path = "( dct:subject prov:wasDerivedFrom )"}]}

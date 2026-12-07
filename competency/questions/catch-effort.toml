@@ -73,3 +73,21 @@ terms = [
 file = "ontology/modules/10-integration-harness.ttl"
 commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
 sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"
+
+[shape_cases.positive]
+"ex:direct" = {class = "legacy", violations = [{shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}, {shape = "DirectUnit", path = "qudt:hasUnit"}]}
+"ex:inferred" = {class = "canonical"}
+"ex:reported" = {class = "canonical"}
+"ex:unknown" = {class = "canonical"}
+
+
+[shape_cases.near_miss]
+"ex:bare" = {class = "malformed", violations = [{shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}, {shape = "DirectUnit", path = "qudt:hasUnit"}, {shape = "DirectTaxon", path = "iadopt:hasObjectOfInterest"}]}
+"ex:both" = {class = "malformed", violations = [{shape = "State", path = "dct:type"}, {shape = "UnknownValue", path = "sosa:hasSimpleResult"}]}
+"ex:count" = {class = "out-of-kind"}
+"ex:near" = {class = "malformed", violations = [{shape = "UnknownValue", path = "sosa:hasSimpleResult"}]}
+"ex:nonzeroInference" = {class = "malformed", violations = [{shape = "InferredValue", path = "sosa:hasSimpleResult"}]}
+"ex:nonzeroReport" = {class = "out-of-kind"}
+"ex:ruledReport" = {class = "malformed", violations = [{shape = "ReportedRuling", path = "prov:wasGeneratedBy"}]}
+"ex:ruledUnknown" = {class = "malformed", violations = [{shape = "UnknownRuling", path = "prov:wasGeneratedBy"}]}
+"ex:unruled" = {class = "malformed", violations = [{shape = "InferredRuling", path = "prov:wasGeneratedBy"}]}

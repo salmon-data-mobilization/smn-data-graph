@@ -1,0 +1,38 @@
+@prefix : <urn:smn:shape:age-basis:> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix h: <https://w3id.org/smn/profile/integration-harness/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix smn: <https://w3id.org/smn/> .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:Record a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX dct: <http://purl.org/dc/terms/>
+PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX smn: <https://w3id.org/smn/>
+SELECT DISTINCT ?this WHERE { ?this rdf:value smn:EuropeanAgeNotation ; prov:wasGeneratedBy/dct:type h:CoordinatorInference . }
+""" ] .
+
+:Record sh:property :Field .
+:Field a sh:PropertyShape ; sh:path dct:subject ; sh:minCount 1 ; sh:nodeKind sh:IRI .
+
+:Record sh:property :Activity .
+:Activity a sh:PropertyShape ; sh:path prov:wasGeneratedBy ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:Inference a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX dct: <http://purl.org/dc/terms/>
+PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX smn: <https://w3id.org/smn/>
+SELECT DISTINCT ?this WHERE { ?item rdf:value smn:EuropeanAgeNotation ; prov:wasGeneratedBy ?this . ?this dct:type h:CoordinatorInference . }
+""" ] .
+
+:Inference sh:property :Ruling .
+:Ruling a sh:PropertyShape ; sh:path ( prov:qualifiedAssociation prov:hadPlan ) ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .

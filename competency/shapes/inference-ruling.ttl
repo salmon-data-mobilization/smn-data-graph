@@ -1,0 +1,17 @@
+@prefix : <urn:smn:shape:inference-ruling:> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix h: <https://w3id.org/smn/profile/integration-harness/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:Activity a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX dct: <http://purl.org/dc/terms/>
+PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+SELECT DISTINCT ?this WHERE { ?item prov:wasGeneratedBy ?this . ?this dct:type h:CoordinatorInference . }
+""" ] .
+
+:Activity sh:property :Ruling .
+:Ruling a sh:PropertyShape ; sh:path ( prov:qualifiedAssociation prov:hadPlan ) ; sh:minCount 1 ; sh:class prov:Plan .

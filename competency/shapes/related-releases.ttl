@@ -1,0 +1,21 @@
+@prefix : <urn:smn:shape:related-releases:> .
+@prefix dcat: <http://www.w3.org/ns/dcat#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+
+:Record a sh:NodeShape ; sh:targetSubjectsOf dcat:qualifiedRelation .
+
+:Record sh:property :Relationship .
+:Relationship a sh:PropertyShape ; sh:path dcat:qualifiedRelation ; sh:minCount 1 ; sh:class dcat:Relationship .
+
+:Relation a sh:NodeShape ; sh:targetObjectsOf dcat:qualifiedRelation .
+
+:Relation sh:property :Target .
+:Target a sh:PropertyShape ; sh:path dct:relation ; sh:minCount 1 ; sh:nodeKind sh:IRI .
+
+:Relation sh:property :Role .
+:Role a sh:PropertyShape ; sh:path dcat:hadRole ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .
+
+:Relation sh:property :Notation .
+:Notation a sh:PropertyShape ; sh:path ( dcat:hadRole skos:notation ) ; sh:minCount 1 ; sh:nodeKind sh:Literal .

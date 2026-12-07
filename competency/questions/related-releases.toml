@@ -70,3 +70,27 @@ terms = [
 file = "ontology/modules/10-integration-harness.ttl"
 commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
 sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"
+
+[shape_cases.positive]
+"ex:continuation" = {class = "canonical"}
+"ex:earlierSeries" = {class = "canonical"}
+"ex:newVersion" = {class = "canonical"}
+"ex:obsolete" = {class = "canonical"}
+"ex:original" = {class = "canonical"}
+"ex:part" = {class = "canonical"}
+"ex:r0" = {class = "canonical"}
+"ex:r1" = {class = "canonical"}
+"ex:r2" = {class = "canonical"}
+"ex:r3" = {class = "canonical"}
+"ex:r4" = {class = "canonical"}
+"ex:r5" = {class = "canonical"}
+"ex:r6" = {class = "canonical"}
+"ex:r7" = {class = "canonical"}
+"ex:release" = {class = "canonical"}
+"ex:replacement" = {class = "canonical"}
+"ex:supplement" = {class = "canonical"}
+"ex:translation" = {class = "canonical"}
+
+
+[shape_cases.near_miss]
+"ex:near" = {class = "out-of-kind"}

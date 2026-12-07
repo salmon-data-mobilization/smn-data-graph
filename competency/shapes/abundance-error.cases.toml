@@ -1,0 +1,13 @@
+[shape_cases.positive]
+"ex:estimate" = {class = "legacy", violations = [{shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}, {shape = "Unit", path = "qudt:hasUnit"}]}
+"ex:variableEstimate" = {class = "canonical"}
+
+
+[shape_cases.near_miss]
+"ex:length" = {class = "out-of-kind"}
+"ex:near" = {class = "out-of-kind"}
+"ex:noMethod" = {class = "malformed", violations = [{shape = "Method", path = "prov:wasGeneratedBy"}, {shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}, {shape = "Unit", path = "qudt:hasUnit"}]}
+"ex:noScale" = {class = "deferred", violations = [{shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}, {shape = "Unit", path = "qudt:hasUnit"}], deferred_path = "transformation-scale"}
+"ex:noUnit" = {class = "malformed", violations = [{shape = "Unit", path = "qudt:hasUnit"}, {shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}]}
+"ex:noValue" = {class = "malformed", violations = [{shape = "Value", path = "qudt:numericValue"}, {shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}, {shape = "Unit", path = "qudt:hasUnit"}]}
+"ex:textValue" = {class = "malformed", violations = [{shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}, {shape = "Value", path = "qudt:numericValue"}]}

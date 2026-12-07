@@ -1,0 +1,33 @@
+@prefix : <urn:smn:shape:ocean-entry:> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix h: <https://w3id.org/smn/profile/integration-harness/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix qb: <http://purl.org/linked-data/cube#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:Record a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
+PREFIX qb: <http://purl.org/linked-data/cube#>
+SELECT DISTINCT ?this WHERE { ?this ?dimension ?year . ?dimension qb:concept h:OceanEntryYearBasis . }
+""" ] .
+
+:Record sh:property :Cohort .
+:Cohort a sh:PropertyShape ; sh:path dct:subject ; sh:minCount 1 ; sh:nodeKind sh:IRI .
+
+:Record sh:property :Source .
+:Source a sh:PropertyShape ; sh:path prov:wasDerivedFrom ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .
+
+# A data-defined dimension predicate cannot be a fixed Core sh:path.
+:Year a sh:NodeShape ; sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
+PREFIX qb: <http://purl.org/linked-data/cube#>
+SELECT DISTINCT ?this WHERE { ?this ?dimension ?year . ?dimension qb:concept h:OceanEntryYearBasis . }
+""" ] ; sh:sparql [ sh:select """
+PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
+PREFIX qb: <http://purl.org/linked-data/cube#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT $this ?path ?value WHERE { $this ?path ?value . ?path qb:concept h:OceanEntryYearBasis . FILTER(!isLiteral(?value) || datatype(?value) != xsd:gYear) }
+""" ] .
