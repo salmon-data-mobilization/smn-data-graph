@@ -17,7 +17,7 @@ PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
 PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? h:StockAssignmentProbability . FILTER NOT EXISTS { ?this sosa:hasFeatureOfInterest ?f . FILTER NOT EXISTS { ?f a/rdfs:subClassOf* dwc:Organism } } }
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? h:StockAssignmentProbability . }
 """ ] .
 
 :Record sh:property :Variable .
@@ -43,7 +43,7 @@ PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
 PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? h:StockAssignmentProbability . FILTER NOT EXISTS { ?this sosa:hasFeatureOfInterest ?f . FILTER NOT EXISTS { ?f a/rdfs:subClassOf* dwc:Organism } } ?this sosa:observedProperty/iadopt:hasProperty h:StockAssignmentProbability . }
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty h:StockAssignmentProbability . }
 """ ] .
 
 :VariableForm sh:property :Group .

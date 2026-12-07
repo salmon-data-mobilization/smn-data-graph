@@ -53,7 +53,11 @@ PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX smn: <https://w3id.org/smn/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
-SELECT DISTINCT ?this WHERE { ?this a/rdfs:subClassOf* obo:STATO_0000562 ; dct:subject ?item . ?item sosa:observedProperty/iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance . }
+SELECT DISTINCT ?this WHERE {
+  ?this a/rdfs:subClassOf* obo:STATO_0000562 .
+  { FILTER NOT EXISTS { ?this dct:subject ?item } }
+  UNION { ?this dct:subject ?item . ?item sosa:observedProperty/iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance }
+}
 """ ] .
 
 :Error sh:property :Estimate .

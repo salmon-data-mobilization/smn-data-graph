@@ -3,6 +3,9 @@
 @prefix prov: <http://www.w3.org/ns/prov#> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 
+# Validate each actual lineage step, including intermediate activities. Reachability
+# and the literal CARE decision belong to the query: a valid unrestricted derivation
+# need not have a path to a held item, nor must every generator have a known input.
 :Record a sh:NodeShape ; sh:targetSubjectsOf prov:wasDerivedFrom, prov:hadPrimarySource, prov:wasGeneratedBy .
 
 :Record sh:property :Derivation .

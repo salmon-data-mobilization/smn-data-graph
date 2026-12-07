@@ -6,6 +6,7 @@
 @prefix prov: <http://www.w3.org/ns/prov#> .
 @prefix qudt: <http://qudt.org/schema/qudt/> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
 @prefix sosa: <http://www.w3.org/ns/sosa/> .
 @prefix unit: <http://qudt.org/vocab/unit/> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
@@ -30,7 +31,7 @@ SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? <h
 :Effort a sh:PropertyShape ; sh:path ( sosa:hasFeatureOfInterest dwc:samplingEffort ) ; sh:minCount 1 ; sh:nodeKind sh:Literal .
 
 :Record sh:property :State .
-:State a sh:PropertyShape ; sh:path dct:type ; sh:qualifiedValueShape [ sh:in ( h:ReportedCatch h:InferredZeroCatch h:UnknownCatch ) ] ; sh:qualifiedMinCount 1 ; sh:qualifiedMaxCount 1 .
+:State a sh:PropertyShape ; sh:path dct:type ; sh:qualifiedValueShape [ sh:property [ sh:path [ sh:inversePath skos:member ] ; sh:hasValue h:CatchDispositions ] ] ; sh:qualifiedMinCount 1 ; sh:qualifiedMaxCount 1 .
 
 # Core targets cannot select records by the value of a kind discriminator.
 :VariableForm a sh:NodeShape ;

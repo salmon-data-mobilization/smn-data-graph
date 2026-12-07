@@ -142,6 +142,11 @@ def test_question(path):
     decoys = {expected_term(token) for token in q['near_miss']}
     for decoy in decoys:
         assert (decoy, None, None) in fixture, f'missing near-miss witness: {decoy}'
+    check_answers(q, profile, fixture, query, decoys)
+
+
+def check_answers(q, profile, fixture, query, decoys):
+    """Check the result multiset independently of the query term inventory."""
     graph = profile + fixture
     answer = graph.query(query)
     assert answer.type == 'SELECT' and str(answer.vars[0]) == 'item'

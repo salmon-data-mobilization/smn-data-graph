@@ -102,6 +102,21 @@ def check_shapes(q, shapes):
     return sorted(lines)
 
 
+def check_added_walk(query):
+    """An activity kind is a SKOS value, not a class hierarchy to reason over."""
+    q = read(ROOT/'questions/inference-ruling.toml')
+    g = Graph().parse(data=PREFIXES + q['fixture'] + '''
+        ex:decoy prov:wasGeneratedBy ex:otherActivity .
+        ex:otherActivity dct:type ex:OtherKind ; prov:qualifiedAssociation [ prov:hadPlan ex:ruling ] .
+        ex:OtherKind rdfs:subClassOf h:CoordinatorInference .
+    ''', format='turtle')
+    assert expected_term('ex:decoy') not in {r[0] for r in g.query(PREFIXES + query)}
+
+
+def test_no_activity_kind_walk():
+    check_added_walk(read(ROOT/'questions/inference-ruling.toml')['query'])
+
+
 @pytest.mark.parametrize('path', FILES, ids=lambda p: p.stem)
 def test_shape_cases(path):
     check_shapes(read(path), Graph().parse(ROOT/'shapes'/f'{path.stem}.ttl'))
