@@ -20,7 +20,6 @@ from salmongraph.io.det import sha256_file
 from cohort.release_rules import flag_tokens, parse_holds
 
 TIME = 'http://www.w3.org/2006/time#'
-AGE_BASES = {'European F.O': 'smn:EuropeanAgeNotation', 'Gilbert-Rich': 'smn:GilbertRichAgeNotation'}
 node = lru_cache(maxsize=8192)(N)
 
 
@@ -79,7 +78,7 @@ def observation(r, item, add):
         if basis := r.get('age_basis'):
             assignment = local('age-assignment', item)
             add(assignment, 'dcterms:subject', field)
-            add(assignment, 'rdf:value', AGE_BASES.get(basis) or iri.code('age-basis', basis))
+            add(assignment, 'rdf:value', iri.code('age-basis', basis))
 
 
 def exposure(r, item, add):
@@ -163,10 +162,16 @@ def assess(r, item, manifest, add):
     for column, scheme in [('contested_by', 'contested-by'), ('assumptions', 'assumption'), ('source_flags', 'source-flag')]:
         if value := r.get(column):
             for token in (flag_tokens(value) if column == 'source_flags' else value.split(';')):
+                if column != 'source_flags' and token != token.strip():
+                    raise ValueError(f'padded {column} token')
+                if column == 'assumptions' and token != 'none' and token not in manifest['assumptions']:
+                    raise ValueError('assumption not in manifest')
                 code = iri.code(scheme, token)
                 add(claim, 'dcterms:relation', code)
                 if column == 'assumptions' and (statement := manifest.get('assumptions', {}).get(token)):
                     add(code, 'dcterms:description', L(statement))
+        elif column in ('contested_by', 'assumptions'):
+            raise ValueError(f'empty or null {column}')
     if (proof := r.get('recipe_evidence')) is not None:
         pending = proof['pending']
         if not isinstance(pending, list) or not all(isinstance(t, str) and t.strip() for t in pending):
@@ -223,8 +228,9 @@ def project(folder: Path, output: Path):
             path = folder / (table + '.parquet')
             result = db.execute('FROM read_parquet(?)', [str(path)])
             cols = [c[0] for c in result.description]
-            if 'holds' not in cols:
-                raise ValueError(f'missing holds column in {table}')
+            for required in ('holds', 'contested_by', 'assumptions'):
+                if required not in cols:
+                    raise ValueError(f'missing {required} column in {table}')
             seen = set()
             for values in chain.from_iterable(iter(lambda: result.fetchmany(1024), [])):
                 r = dict(zip(cols, values, strict=True))
