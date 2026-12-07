@@ -1,10 +1,11 @@
 id = "inference-ruling"
+answer_subject = "activity"
 kind = "provenance"
 status = "active"
 question = "For an inferred value, which ruling directed the activity that produced it?"
 decision = "Expose the reversible inference as a plan of the generating activity, not as an independent observation or a ruling about a different value."
 query = '''
-SELECT ?item ?ruling WHERE {
+SELECT ?item ?ruling ?activity WHERE {
   ?item prov:wasGeneratedBy ?activity . ?activity dct:type h:CoordinatorInference ; prov:qualifiedAssociation/prov:hadPlan ?ruling .
   ?ruling rdf:type/rdfs:subClassOf* prov:Plan .
 }
@@ -14,7 +15,7 @@ ex:RulingPlan rdfs:subClassOf prov:Plan . ex:ruling a ex:RulingPlan . ex:other a
 ex:inferred prov:wasGeneratedBy ex:apply . ex:apply dct:type h:CoordinatorInference ; prov:qualifiedAssociation [ prov:hadPlan ex:ruling ] .
 ex:near prov:wasGeneratedBy ex:unlinked ; dct:references ex:other . ex:unlinked dct:type h:CoordinatorInference .
 '''
-expected = [["ex:inferred", "ex:ruling"]]
+expected = [["ex:inferred", "ex:ruling", "ex:apply"]]
 near_miss = ["ex:near"]
 terms = [
   "http://purl.org/dc/terms/type",
@@ -31,3 +32,10 @@ terms = [
 file = "ontology/modules/10-integration-harness.ttl"
 commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
 sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"
+
+[shape_cases.positive]
+"ex:inferred" = {class = "canonical"}
+
+
+[shape_cases.near_miss]
+"ex:near" = {class = "malformed", violations = [{shape = "Ruling", path = "( prov:qualifiedAssociation prov:hadPlan )"}]}

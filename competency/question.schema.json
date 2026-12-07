@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Salmon integration competency question",
   "type": "object", "additionalProperties": false,
-  "required": ["id", "kind", "status", "question", "decision", "query", "fixture", "expected", "near_miss", "terms", "profile"],
+  "required": ["id", "kind", "status", "question", "decision", "query", "answer_subject", "fixture", "expected", "near_miss", "terms", "profile"],
   "properties": {
     "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
     "kind": {"enum": ["quality", "provenance", "meaning", "holds", "analysis"]},
@@ -11,9 +11,11 @@
     "question": {"type": "string", "minLength": 1},
     "decision": {"type": "string", "minLength": 1},
     "query": {"type": "string", "minLength": 1},
+    "answer_subject": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "Projected variable whose bound value must be a focus node of this question's shapes."},
     "fixture": {"type": "string", "minLength": 1},
     "expected": {"type": "array", "minItems": 1, "items": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}},
     "near_miss": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^ex:[a-zA-Z][a-zA-Z0-9_-]*$"}},
+    "shape_cases": {"$ref": "#/$defs/shapeCases"},
     "profile_reasoning": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {
       "type": "object", "additionalProperties": false, "required": ["subject", "predicate", "object", "why"], "properties": {
         "subject": {"type": "string", "pattern": "^https://w3id\\.org/smn/profile/integration-harness/.+"},
@@ -28,5 +30,18 @@
       "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
     }}
   },
-  "if": {"properties": {"kind": {"const": "analysis"}}}, "then": {"required": ["matrix"]}
+  "$defs": {
+    "shapeCases": {"type": "object", "additionalProperties": false, "required": ["positive", "near_miss"], "properties": {
+      "positive": {"$ref": "#/$defs/items"}, "near_miss": {"$ref": "#/$defs/items"}
+    }},
+    "items": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["class"], "properties": {
+      "class": {"enum": ["canonical", "legacy", "malformed", "out-of-kind", "deferred"]},
+      "violations": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "object", "additionalProperties": false, "required": ["shape", "path"], "properties": {"shape": {"type": "string", "minLength": 1}, "path": {"type": "string", "minLength": 1}}}},
+      "deferred_path": {"const": "transformation-scale"}
+    }}}
+  },
+  "allOf": [
+    {"if": {"properties": {"kind": {"const": "analysis"}}}, "then": {"required": ["matrix"]}},
+    {"if": {"properties": {"id": {"not": {"const": "abundance-error"}}}}, "then": {"required": ["shape_cases"]}}
+  ]
 }

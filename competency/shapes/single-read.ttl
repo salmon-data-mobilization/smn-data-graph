@@ -1,0 +1,22 @@
+@prefix : <urn:smn:shape:single-read:> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix sd: <https://w3id.org/salmon-demo-corpus/code/evidence-status/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:Record a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX dct: <http://purl.org/dc/terms/>
+PREFIX sd: <https://w3id.org/salmon-demo-corpus/code/evidence-status/>
+SELECT DISTINCT ?this WHERE { ?this dct:type sd:single_read . }
+""" ] .
+
+:Record sh:property :Estimate .
+:Estimate a sh:PropertyShape ; sh:path dct:subject ; sh:minCount 1 ; sh:nodeKind sh:IRI .
+
+:Record sh:property :Source .
+:Source a sh:PropertyShape ; sh:path ( dct:subject prov:wasDerivedFrom ) ; sh:minCount 1 ; sh:nodeKind sh:IRI .
+
+:Record sh:property :Use .
+:Use a sh:PropertyShape ; sh:path dct:type ; sh:qualifiedValueShape [ sh:nodeKind sh:IRI ; sh:pattern "^https://w3id\\.org/salmon-demo-corpus/code/intended-use/" ] ; sh:qualifiedMinCount 1 .

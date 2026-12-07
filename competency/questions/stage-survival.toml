@@ -1,4 +1,5 @@
 id = "stage-survival"
+answer_subject = "item"
 kind = "analysis"
 status = "active"
 matrix = "cq:smolt-downstream-survival"
@@ -36,3 +37,12 @@ terms = [
 file = "ontology/modules/10-integration-harness.ttl"
 commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
 sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"
+
+[shape_cases.positive]
+"ex:estimate" = {class = "legacy", violations = [{shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}]}
+"ex:variableEstimate" = {class = "canonical"}
+
+
+[shape_cases.near_miss]
+"ex:near" = {class = "malformed", violations = [{shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}, {shape = "End", path = "( sosa:phenomenonTime time:hasEnd )"}]}
+"ex:noStart" = {class = "malformed", violations = [{shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}, {shape = "Start", path = "( sosa:phenomenonTime time:hasBeginning )"}]}

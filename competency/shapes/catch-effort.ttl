@@ -1,0 +1,144 @@
+@prefix : <urn:smn:shape:catch-effort:> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix dwc: <http://rs.tdwg.org/dwc/terms/> .
+@prefix h: <https://w3id.org/smn/profile/integration-harness/> .
+@prefix iadopt: <https://w3id.org/iadopt/ont/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix qudt: <http://qudt.org/schema/qudt/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix sosa: <http://www.w3.org/ns/sosa/> .
+@prefix unit: <http://qudt.org/vocab/unit/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:Record a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX iadopt: <https://w3id.org/iadopt/ont/>
+PREFIX qudt: <http://qudt.org/schema/qudt/>
+PREFIX sosa: <http://www.w3.org/ns/sosa/>
+PREFIX unit: <http://qudt.org/vocab/unit/>
+SELECT DISTINCT ?this WHERE {
+  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> .
+  FILTER(NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ||
+         EXISTS { ?v (qudt:hasUnit|qudt:unit) ?hourly . FILTER(?hourly IN (unit:PER-HR,unit:NUM-PER-HR)) })
+}
+""" ] .
+
+:Record sh:property :Variable .
+:Variable a sh:PropertyShape ; sh:path ( sosa:observedProperty iadopt:hasProperty ) ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .
+
+:Record sh:property :Feature .
+:Feature a sh:PropertyShape ; sh:path sosa:hasFeatureOfInterest ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .
+
+:Record sh:property :Effort .
+:Effort a sh:PropertyShape ; sh:path ( sosa:hasFeatureOfInterest dwc:samplingEffort ) ; sh:minCount 1 ; sh:nodeKind sh:Literal .
+
+:Record sh:property :State .
+:State a sh:PropertyShape ; sh:path dct:type ; sh:qualifiedValueShape [ sh:property [ sh:path [ sh:inversePath skos:member ] ; sh:hasValue h:CatchDispositions ] ] ; sh:qualifiedMinCount 1 ; sh:qualifiedMaxCount 1 .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:VariableForm a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX iadopt: <https://w3id.org/iadopt/ont/>
+PREFIX qudt: <http://qudt.org/schema/qudt/>
+PREFIX sosa: <http://www.w3.org/ns/sosa/>
+PREFIX unit: <http://qudt.org/vocab/unit/>
+SELECT DISTINCT ?this WHERE {
+  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> .
+  FILTER(NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ||
+         EXISTS { ?v (qudt:hasUnit|qudt:unit) ?hourly . FILTER(?hourly IN (unit:PER-HR,unit:NUM-PER-HR)) })
+  ?this sosa:observedProperty/iadopt:hasProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . }
+""" ] .
+
+:VariableForm sh:property :Taxon .
+:Taxon a sh:PropertyShape ; sh:path ( sosa:observedProperty iadopt:hasObjectOfInterest ) ; sh:minCount 1 ; sh:nodeKind sh:IRI .
+
+:VariableForm sh:property :Unit .
+:Unit a sh:PropertyShape ; sh:path ( sosa:observedProperty qudt:hasUnit ) ; sh:minCount 1 ; sh:in ( unit:PER-HR unit:NUM-PER-HR ) .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:ReportedRecord a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX dct: <http://purl.org/dc/terms/>
+PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
+PREFIX iadopt: <https://w3id.org/iadopt/ont/>
+PREFIX qudt: <http://qudt.org/schema/qudt/>
+PREFIX sosa: <http://www.w3.org/ns/sosa/>
+PREFIX unit: <http://qudt.org/vocab/unit/>
+SELECT DISTINCT ?this WHERE {
+  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> .
+  FILTER(NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ||
+         EXISTS { ?v (qudt:hasUnit|qudt:unit) ?hourly . FILTER(?hourly IN (unit:PER-HR,unit:NUM-PER-HR)) })
+  ?this dct:type h:ReportedCatch . }
+""" ] .
+
+:ReportedRecord sh:property :ReportedValue .
+:ReportedValue a sh:PropertyShape ; sh:path sosa:hasSimpleResult ; sh:minCount 1 ; sh:or ( [ sh:datatype xsd:integer ] [ sh:datatype xsd:decimal ] [ sh:datatype xsd:float ] [ sh:datatype xsd:double ] [ sh:datatype xsd:long ] [ sh:datatype xsd:int ] [ sh:datatype xsd:short ] [ sh:datatype xsd:byte ] [ sh:datatype xsd:nonNegativeInteger ] [ sh:datatype xsd:positiveInteger ] [ sh:datatype xsd:nonPositiveInteger ] [ sh:datatype xsd:negativeInteger ] [ sh:datatype xsd:unsignedLong ] [ sh:datatype xsd:unsignedInt ] [ sh:datatype xsd:unsignedShort ] [ sh:datatype xsd:unsignedByte ] ) ; sh:minInclusive 0 .
+
+:ReportedRecord sh:property :ReportedRuling .
+:ReportedRuling a sh:PropertyShape ; sh:path prov:wasGeneratedBy ; sh:qualifiedValueShape [ sh:property [ sh:path dct:type ; sh:hasValue h:CoordinatorInference ] ] ; sh:qualifiedMaxCount 0 .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:InferredRecord a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX dct: <http://purl.org/dc/terms/>
+PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
+PREFIX iadopt: <https://w3id.org/iadopt/ont/>
+PREFIX qudt: <http://qudt.org/schema/qudt/>
+PREFIX sosa: <http://www.w3.org/ns/sosa/>
+PREFIX unit: <http://qudt.org/vocab/unit/>
+SELECT DISTINCT ?this WHERE {
+  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> .
+  FILTER(NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ||
+         EXISTS { ?v (qudt:hasUnit|qudt:unit) ?hourly . FILTER(?hourly IN (unit:PER-HR,unit:NUM-PER-HR)) })
+  ?this dct:type h:InferredZeroCatch . }
+""" ] .
+
+:InferredRecord sh:property :InferredValue .
+:InferredValue a sh:PropertyShape ; sh:path sosa:hasSimpleResult ; sh:minCount 1 ; sh:or ( [ sh:datatype xsd:integer ] [ sh:datatype xsd:decimal ] [ sh:datatype xsd:float ] [ sh:datatype xsd:double ] [ sh:datatype xsd:long ] [ sh:datatype xsd:int ] [ sh:datatype xsd:short ] [ sh:datatype xsd:byte ] [ sh:datatype xsd:nonNegativeInteger ] [ sh:datatype xsd:positiveInteger ] [ sh:datatype xsd:nonPositiveInteger ] [ sh:datatype xsd:negativeInteger ] [ sh:datatype xsd:unsignedLong ] [ sh:datatype xsd:unsignedInt ] [ sh:datatype xsd:unsignedShort ] [ sh:datatype xsd:unsignedByte ] ) ; sh:minInclusive 0 ; sh:maxInclusive 0 .
+
+:InferredRecord sh:property :InferredRuling .
+:InferredRuling a sh:PropertyShape ; sh:path prov:wasGeneratedBy ; sh:qualifiedValueShape [ sh:property [ sh:path dct:type ; sh:hasValue h:CoordinatorInference ], [ sh:path ( prov:qualifiedAssociation prov:hadPlan ) ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI ] ] ; sh:qualifiedMinCount 1 .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:UnknownRecord a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX dct: <http://purl.org/dc/terms/>
+PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
+PREFIX iadopt: <https://w3id.org/iadopt/ont/>
+PREFIX qudt: <http://qudt.org/schema/qudt/>
+PREFIX sosa: <http://www.w3.org/ns/sosa/>
+PREFIX unit: <http://qudt.org/vocab/unit/>
+SELECT DISTINCT ?this WHERE {
+  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> .
+  FILTER(NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ||
+         EXISTS { ?v (qudt:hasUnit|qudt:unit) ?hourly . FILTER(?hourly IN (unit:PER-HR,unit:NUM-PER-HR)) })
+  ?this dct:type h:UnknownCatch . }
+""" ] .
+
+:UnknownRecord sh:property :UnknownValue .
+:UnknownValue a sh:PropertyShape ; sh:path sosa:hasSimpleResult ; sh:maxCount 0 .
+
+:UnknownRecord sh:property :UnknownRuling .
+:UnknownRuling a sh:PropertyShape ; sh:path prov:wasGeneratedBy ; sh:qualifiedValueShape [ sh:property [ sh:path dct:type ; sh:hasValue h:CoordinatorInference ] ] ; sh:qualifiedMaxCount 0 .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:DirectForm a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX iadopt: <https://w3id.org/iadopt/ont/>
+PREFIX qudt: <http://qudt.org/schema/qudt/>
+PREFIX sosa: <http://www.w3.org/ns/sosa/>
+PREFIX unit: <http://qudt.org/vocab/unit/>
+SELECT DISTINCT ?this WHERE {
+  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> .
+  FILTER(NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ||
+         EXISTS { ?v (qudt:hasUnit|qudt:unit) ?hourly . FILTER(?hourly IN (unit:PER-HR,unit:NUM-PER-HR)) })
+  ?this sosa:observedProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . }
+""" ] .
+
+:DirectForm sh:property :DirectUnit .
+:DirectUnit a sh:PropertyShape ; sh:path qudt:hasUnit ; sh:minCount 1 ; sh:in ( unit:PER-HR unit:NUM-PER-HR ) .
+
+:DirectForm sh:property :DirectTaxon .
+:DirectTaxon a sh:PropertyShape ; sh:path iadopt:hasObjectOfInterest ; sh:minCount 1 ; sh:nodeKind sh:IRI .

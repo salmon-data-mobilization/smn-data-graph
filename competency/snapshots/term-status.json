@@ -1,0 +1,469 @@
+[
+  {
+    "at": "2026-12-07T12:24:27Z",
+    "checked": [
+      "http://purl.org/dc/terms/accessRights",
+      "http://purl.org/dc/terms/relation",
+      "http://purl.org/dc/terms/source",
+      "http://purl.org/dc/terms/subject",
+      "http://purl.org/dc/terms/temporal",
+      "http://purl.org/dc/terms/type"
+    ],
+    "deprecated": [],
+    "sha256": "13df401072dd7015bf9d75162f3e41c8138075304b7b9cc1aa1e9c16db976797",
+    "source": "dc",
+    "url": "https://www.dublincore.org/specifications/dublin-core/dcmi-terms/dublin_core_terms.ttl"
+  },
+  {
+    "at": "2026-12-07T12:24:27Z",
+    "checked": [
+      "http://www.w3.org/ns/dcat#Relationship",
+      "http://www.w3.org/ns/dcat#hadRole",
+      "http://www.w3.org/ns/dcat#qualifiedRelation",
+      "http://www.w3.org/ns/dcat#version"
+    ],
+    "deprecated": [],
+    "sha256": "d1624d3bbf364f6fc1d43b9a188bbb9e67639b1a7d46a5cb7ea3f5d47d02b62f",
+    "source": "dcat",
+    "url": "https://www.w3.org/ns/dcat3.ttl"
+  },
+  {
+    "at": "2026-12-07T12:27:59Z",
+    "checked": [
+      "http://rs.tdwg.org/dwc/terms/Organism",
+      "http://rs.tdwg.org/dwc/terms/samplingEffort"
+    ],
+    "deprecated": [
+      "http://rs.tdwg.org/dwc/terms/AcceptedTaxon",
+      "http://rs.tdwg.org/dwc/terms/AcceptedTaxonID",
+      "http://rs.tdwg.org/dwc/terms/AccessConstraints",
+      "http://rs.tdwg.org/dwc/terms/CatalogNumberNumeric",
+      "http://rs.tdwg.org/dwc/terms/Dataset",
+      "http://rs.tdwg.org/dwc/terms/DwCType",
+      "http://rs.tdwg.org/dwc/terms/EarliestDateCollected",
+      "http://rs.tdwg.org/dwc/terms/EndTimeOfDay",
+      "http://rs.tdwg.org/dwc/terms/EventAttribute",
+      "http://rs.tdwg.org/dwc/terms/EventAttributeAccuracy",
+      "http://rs.tdwg.org/dwc/terms/EventAttributeDeterminedBy",
+      "http://rs.tdwg.org/dwc/terms/EventAttributeDeterminedDate",
+      "http://rs.tdwg.org/dwc/terms/EventAttributeID",
+      "http://rs.tdwg.org/dwc/terms/EventAttributeRemarks",
+      "http://rs.tdwg.org/dwc/terms/EventAttributeType",
+      "http://rs.tdwg.org/dwc/terms/EventAttributeUnit",
+      "http://rs.tdwg.org/dwc/terms/EventAttributeValue",
+      "http://rs.tdwg.org/dwc/terms/EventMeasurement",
+      "http://rs.tdwg.org/dwc/terms/Generalizations",
+      "http://rs.tdwg.org/dwc/terms/HigherTaxon",
+      "http://rs.tdwg.org/dwc/terms/HigherTaxonID",
+      "http://rs.tdwg.org/dwc/terms/LatestDateCollected",
+      "http://rs.tdwg.org/dwc/terms/OccurrenceMeasurement",
+      "http://rs.tdwg.org/dwc/terms/PreviousIdentifications",
+      "http://rs.tdwg.org/dwc/terms/RelatedBasisOfRecord",
+      "http://rs.tdwg.org/dwc/terms/Sample",
+      "http://rs.tdwg.org/dwc/terms/SampleAttribute",
+      "http://rs.tdwg.org/dwc/terms/SampleAttributeAccuracy",
+      "http://rs.tdwg.org/dwc/terms/SampleAttributeDeterminedBy",
+      "http://rs.tdwg.org/dwc/terms/SampleAttributeDeterminedDate",
+      "http://rs.tdwg.org/dwc/terms/SampleAttributeRemarks",
+      "http://rs.tdwg.org/dwc/terms/SampleAttributeUnit",
+      "http://rs.tdwg.org/dwc/terms/SampleAttributeValue",
+      "http://rs.tdwg.org/dwc/terms/SampleRemarks",
+      "http://rs.tdwg.org/dwc/terms/SamplingAttributeID",
+      "http://rs.tdwg.org/dwc/terms/SamplingAttributeType",
+      "http://rs.tdwg.org/dwc/terms/SamplingEvent",
+      "http://rs.tdwg.org/dwc/terms/SamplingEventAttributes",
+      "http://rs.tdwg.org/dwc/terms/SamplingEventID",
+      "http://rs.tdwg.org/dwc/terms/SamplingEventRemarks",
+      "http://rs.tdwg.org/dwc/terms/SamplingLocation",
+      "http://rs.tdwg.org/dwc/terms/SamplingLocationID",
+      "http://rs.tdwg.org/dwc/terms/SamplingLocationRemarks",
+      "http://rs.tdwg.org/dwc/terms/StartTimeOfDay",
+      "http://rs.tdwg.org/dwc/terms/TaxonID",
+      "http://rs.tdwg.org/dwc/terms/acceptedScientificName",
+      "http://rs.tdwg.org/dwc/terms/acceptedScientificNameID",
+      "http://rs.tdwg.org/dwc/terms/acceptedTaxonID",
+      "http://rs.tdwg.org/dwc/terms/acceptedTaxonName",
+      "http://rs.tdwg.org/dwc/terms/acceptedTaxonNameID",
+      "http://rs.tdwg.org/dwc/terms/accordingTo",
+      "http://rs.tdwg.org/dwc/terms/accuracy",
+      "http://rs.tdwg.org/dwc/terms/basionym",
+      "http://rs.tdwg.org/dwc/terms/basionymID",
+      "http://rs.tdwg.org/dwc/terms/binomial",
+      "http://rs.tdwg.org/dwc/terms/eventAttributes",
+      "http://rs.tdwg.org/dwc/terms/eventMeasurementAccuracy",
+      "http://rs.tdwg.org/dwc/terms/eventMeasurementDeterminedBy",
+      "http://rs.tdwg.org/dwc/terms/eventMeasurementDeterminedDate",
+      "http://rs.tdwg.org/dwc/terms/eventMeasurementID",
+      "http://rs.tdwg.org/dwc/terms/eventMeasurementRemarks",
+      "http://rs.tdwg.org/dwc/terms/eventMeasurementType",
+      "http://rs.tdwg.org/dwc/terms/eventMeasurementUnit",
+      "http://rs.tdwg.org/dwc/terms/eventMeasurementValue",
+      "http://rs.tdwg.org/dwc/terms/higherTaxonName",
+      "http://rs.tdwg.org/dwc/terms/higherTaxonNameID",
+      "http://rs.tdwg.org/dwc/terms/higherTaxonconceptID",
+      "http://rs.tdwg.org/dwc/terms/identificationAttributes",
+      "http://rs.tdwg.org/dwc/terms/individualID",
+      "http://rs.tdwg.org/dwc/terms/locationAttributes",
+      "http://rs.tdwg.org/dwc/terms/namePublicationID",
+      "http://rs.tdwg.org/dwc/terms/occurrenceAttributes",
+      "http://rs.tdwg.org/dwc/terms/occurrenceDetails",
+      "http://rs.tdwg.org/dwc/terms/occurrenceMeasurementAccuracy",
+      "http://rs.tdwg.org/dwc/terms/occurrenceMeasurementDeterminedBy",
+      "http://rs.tdwg.org/dwc/terms/occurrenceMeasurementDeterminedDate",
+      "http://rs.tdwg.org/dwc/terms/occurrenceMeasurementID",
+      "http://rs.tdwg.org/dwc/terms/occurrenceMeasurementRemarks",
+      "http://rs.tdwg.org/dwc/terms/occurrenceMeasurementType",
+      "http://rs.tdwg.org/dwc/terms/occurrenceMeasurementUnit",
+      "http://rs.tdwg.org/dwc/terms/occurrenceMeasurementValue",
+      "http://rs.tdwg.org/dwc/terms/relatedResourceType",
+      "http://rs.tdwg.org/dwc/terms/scientificNameRank",
+      "http://rs.tdwg.org/dwc/terms/taxonAccordingTo",
+      "http://rs.tdwg.org/dwc/terms/taxonAttributes",
+      "http://rs.tdwg.org/dwc/terms/taxonNameID",
+      "http://rs.tdwg.org/dwc/terms/verbatimScientificNameRank"
+    ],
+    "sha256": "9f208f2edbf1e3e3524728a7288b04f0913bd0ce0ab194eb8b3fc3b9e67739b0",
+    "source": "dwc-list",
+    "url": "https://raw.githubusercontent.com/tdwg/rs.tdwg.org/master/terms/terms.csv"
+  },
+  {
+    "at": "2026-12-07T12:27:58Z",
+    "checked": [
+      "https://w3id.org/iadopt/ont/hasConstraint",
+      "https://w3id.org/iadopt/ont/hasContextObject",
+      "https://w3id.org/iadopt/ont/hasObjectOfInterest",
+      "https://w3id.org/iadopt/ont/hasProperty"
+    ],
+    "deprecated": [],
+    "sha256": "f62851f04525f8519a653c6c06ec118a5ae28c96563f44572217ed5317c64c30",
+    "source": "iadopt-1.1",
+    "url": "https://raw.githubusercontent.com/i-adopt/ontology/master/ontology/i-adopt_1_1_0.ttl"
+  },
+  {
+    "at": "2026-12-07T12:24:28Z",
+    "checked": [
+      "http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/"
+    ],
+    "deprecated": [],
+    "sha256": "b5ace0c241a038796308a6b1280082314c58a5387f4446884d94809a4b0cf91a",
+    "source": "nerc-count",
+    "url": "https://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/?_mediatype=text/turtle"
+  },
+  {
+    "at": "2026-12-07T12:24:28Z",
+    "checked": [
+      "http://vocab.nerc.ac.uk/collection/S11/current/S1173/"
+    ],
+    "deprecated": [],
+    "sha256": "f16d69d7eb3d550cb8b51f2dedacc1f32e594d0f0572d43adb8da14489b0bde1",
+    "source": "nerc-smolt",
+    "url": "https://vocab.nerc.ac.uk/collection/S11/current/S1173/?_mediatype=text/turtle"
+  },
+  {
+    "at": "2026-12-07T12:19:07Z",
+    "checked": [
+      "https://w3id.org/smn/profile/integration-harness/BasinClimateIndexValue",
+      "https://w3id.org/smn/profile/integration-harness/CatchDispositions",
+      "https://w3id.org/smn/profile/integration-harness/CoordinatorInference",
+      "https://w3id.org/smn/profile/integration-harness/InferredZeroCatch",
+      "https://w3id.org/smn/profile/integration-harness/IntervalSurvivalProportion",
+      "https://w3id.org/smn/profile/integration-harness/OceanEntryYearBasis",
+      "https://w3id.org/smn/profile/integration-harness/ReportedCatch",
+      "https://w3id.org/smn/profile/integration-harness/StockAssignmentProbability",
+      "https://w3id.org/smn/profile/integration-harness/UnknownCatch"
+    ],
+    "deprecated": [],
+    "local": "snapshots/90502df992c7fd87cf3c5951b7e61d10f256c795/10-integration-harness.ttl",
+    "sha256": "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165",
+    "source": "profile",
+    "url": "https://raw.githubusercontent.com/salmon-data-mobilization/salmon-domain-ontology/90502df992c7fd87cf3c5951b7e61d10f256c795/ontology/modules/10-integration-harness.ttl"
+  },
+  {
+    "at": "2026-12-07T12:24:27Z",
+    "checked": [
+      "http://www.w3.org/ns/prov#Plan",
+      "http://www.w3.org/ns/prov#hadPlan",
+      "http://www.w3.org/ns/prov#hadPrimarySource",
+      "http://www.w3.org/ns/prov#qualifiedAssociation",
+      "http://www.w3.org/ns/prov#used",
+      "http://www.w3.org/ns/prov#wasDerivedFrom",
+      "http://www.w3.org/ns/prov#wasGeneratedBy",
+      "http://www.w3.org/ns/prov#wasInformedBy"
+    ],
+    "deprecated": [],
+    "sha256": "7d203989f67b38bca572253942acc5a1bf24ce3ccfece16f072dcb4be2b79a96",
+    "source": "prov",
+    "url": "https://www.w3.org/ns/prov-o.ttl"
+  },
+  {
+    "at": "2026-12-07T12:24:27Z",
+    "checked": [
+      "http://purl.org/linked-data/cube#concept"
+    ],
+    "deprecated": [],
+    "sha256": "f2d67d3811762fa7796008d225c9b1f891e8a9af8fdeeb3736188fe1bcdb7235",
+    "source": "qb",
+    "url": "https://raw.githubusercontent.com/UKGovLD/publishing-statistical-data/master/specs/src/main/vocab/cube.ttl"
+  },
+  {
+    "at": "2026-12-07T12:23:22Z",
+    "checked": [
+      "http://qudt.org/schema/qudt/hasUnit",
+      "http://qudt.org/schema/qudt/numericValue",
+      "http://qudt.org/schema/qudt/scaleType",
+      "http://qudt.org/schema/qudt/unit"
+    ],
+    "deprecated": [
+      "http://qudt.org/schema/qudt/UCUMci",
+      "http://qudt.org/schema/qudt/UCUMci-term",
+      "http://qudt.org/schema/qudt/allowedUnitOfSystem",
+      "http://qudt.org/schema/qudt/code",
+      "http://qudt.org/schema/qudt/coherentUnitOfSystem",
+      "http://qudt.org/schema/qudt/derivedQuantityKindOfSystem",
+      "http://qudt.org/schema/qudt/generalization",
+      "http://qudt.org/schema/qudt/hasNonCoherentUnit",
+      "http://qudt.org/schema/qudt/isBaseQuantityKindOfSystem",
+      "http://qudt.org/schema/qudt/isQuantityKindOf",
+      "http://qudt.org/schema/qudt/specialization",
+      "http://qudt.org/schema/qudt/ucumCaseInsensitiveCode",
+      "http://qudt.org/schema/qudt/ucumCaseSensitiveCode",
+      "http://qudt.org/schema/qudt/unit"
+    ],
+    "sha256": "fcf6d0e3944163523e392ae92dcea5d81120c46160696dae941c10bed0b9baed",
+    "source": "qudt-legacy",
+    "url": "https://raw.githubusercontent.com/qudt/qudt-public-repo/v2.1.46/src/main/rdf/schema/SCHEMA_QUDT.ttl"
+  },
+  {
+    "at": "2026-12-07T12:20:55Z",
+    "checked": [
+      "http://qudt.org/schema/qudt/hasUnit",
+      "http://qudt.org/schema/qudt/numericValue",
+      "http://qudt.org/schema/qudt/scaleType"
+    ],
+    "deprecated": [],
+    "sha256": "cdea638573c5315ef80fa0eb5cd3d0a49b0bde19f5212db0e92acd9c2113adcb",
+    "source": "qudt-schema",
+    "url": "https://raw.githubusercontent.com/qudt/qudt-public-repo/v3.5.4/src/main/rdf/schema/SCHEMA_QUDT.ttl"
+  },
+  {
+    "at": "2026-12-07T12:24:27Z",
+    "checked": [
+      "http://qudt.org/vocab/unit/NUM-PER-HR",
+      "http://qudt.org/vocab/unit/PER-HR"
+    ],
+    "deprecated": [
+      "http://qudt.org/vocab/unit/2PiRAD",
+      "http://qudt.org/vocab/unit/CAL_15_DEG_C",
+      "http://qudt.org/vocab/unit/CD_IN",
+      "http://qudt.org/vocab/unit/CH",
+      "http://qudt.org/vocab/unit/CHF-PER-KiloGM",
+      "http://qudt.org/vocab/unit/CM_H2O",
+      "http://qudt.org/vocab/unit/Ci",
+      "http://qudt.org/vocab/unit/Da",
+      "http://qudt.org/vocab/unit/Debye",
+      "http://qudt.org/vocab/unit/Denier",
+      "http://qudt.org/vocab/unit/ExaV-A",
+      "http://qudt.org/vocab/unit/FT-LB_F",
+      "http://qudt.org/vocab/unit/FUR_Long",
+      "http://qudt.org/vocab/unit/GT",
+      "http://qudt.org/vocab/unit/Gamma",
+      "http://qudt.org/vocab/unit/GigaV-A",
+      "http://qudt.org/vocab/unit/GigaV-A_Reactive",
+      "http://qudt.org/vocab/unit/Gs",
+      "http://qudt.org/vocab/unit/HeartBeat",
+      "http://qudt.org/vocab/unit/IN-PER-2PiRAD",
+      "http://qudt.org/vocab/unit/J-PER-M2-SEC0pt5-K",
+      "http://qudt.org/vocab/unit/KiloCi",
+      "http://qudt.org/vocab/unit/KiloV-A",
+      "http://qudt.org/vocab/unit/KiloV-A-HR",
+      "http://qudt.org/vocab/unit/KiloV-A-PER-K",
+      "http://qudt.org/vocab/unit/KiloV-A_Reactive",
+      "http://qudt.org/vocab/unit/KiloV-A_Reactive-HR",
+      "http://qudt.org/vocab/unit/KiloV-A_Reactive-PER-K",
+      "http://qudt.org/vocab/unit/LB-PER-GAL",
+      "http://qudt.org/vocab/unit/LB_F-FT",
+      "http://qudt.org/vocab/unit/MIL",
+      "http://qudt.org/vocab/unit/MegaDOLLAR_US-PER-FLIGHT",
+      "http://qudt.org/vocab/unit/MegaV-A",
+      "http://qudt.org/vocab/unit/MegaV-A-HR",
+      "http://qudt.org/vocab/unit/MegaV-A_Reactive",
+      "http://qudt.org/vocab/unit/MegaV-A_Reactive-HR",
+      "http://qudt.org/vocab/unit/MicroCi",
+      "http://qudt.org/vocab/unit/MicroGAL-PER-M",
+      "http://qudt.org/vocab/unit/MicroV-A",
+      "http://qudt.org/vocab/unit/MicroV-A-PER-K",
+      "http://qudt.org/vocab/unit/MicroV-A_Reactive",
+      "http://qudt.org/vocab/unit/MicroV-A_Reactive-PER-K",
+      "http://qudt.org/vocab/unit/MilliCi",
+      "http://qudt.org/vocab/unit/MilliGAL",
+      "http://qudt.org/vocab/unit/MilliGAL-PER-MO",
+      "http://qudt.org/vocab/unit/MilliV-A",
+      "http://qudt.org/vocab/unit/MilliV-A-PER-K",
+      "http://qudt.org/vocab/unit/MilliV-A_Reactive",
+      "http://qudt.org/vocab/unit/MilliV-A_Reactive-PER-K",
+      "http://qudt.org/vocab/unit/MillionUSD-PER-YR",
+      "http://qudt.org/vocab/unit/NT",
+      "http://qudt.org/vocab/unit/NanoV-A",
+      "http://qudt.org/vocab/unit/NanoV-A_Reactive",
+      "http://qudt.org/vocab/unit/OHM_CIRC-MIL-PER-FT",
+      "http://qudt.org/vocab/unit/PER-KiloV-A-HR",
+      "http://qudt.org/vocab/unit/PER-MILLE-PSI",
+      "http://qudt.org/vocab/unit/PER-SEC-M2",
+      "http://qudt.org/vocab/unit/PER-V-A-SEC",
+      "http://qudt.org/vocab/unit/PERCENT-PER-100KiloCount",
+      "http://qudt.org/vocab/unit/PERCENT-PER-10KiloCount",
+      "http://qudt.org/vocab/unit/PERCENT-PER-DecaKiloCOUNT",
+      "http://qudt.org/vocab/unit/PERCENT-PER-HectoCOUNT",
+      "http://qudt.org/vocab/unit/PERCENT-PER-HectoKiloCOUNT",
+      "http://qudt.org/vocab/unit/PERCENT-PER-KiloCOUNT",
+      "http://qudt.org/vocab/unit/PERMEABILITY_EM_REL",
+      "http://qudt.org/vocab/unit/PERMITTIVITY_REL",
+      "http://qudt.org/vocab/unit/PERM_0DEG_C",
+      "http://qudt.org/vocab/unit/PERM_23DEG_C",
+      "http://qudt.org/vocab/unit/PERM_Metric_0DEG_C",
+      "http://qudt.org/vocab/unit/PERM_Metric_23DEG_C",
+      "http://qudt.org/vocab/unit/PIXEL",
+      "http://qudt.org/vocab/unit/PPTR_VOL",
+      "http://qudt.org/vocab/unit/Pennyweight",
+      "http://qudt.org/vocab/unit/PetaV-A",
+      "http://qudt.org/vocab/unit/PicoV-A",
+      "http://qudt.org/vocab/unit/PicoV-A_Reactive",
+      "http://qudt.org/vocab/unit/RT",
+      "http://qudt.org/vocab/unit/Standard",
+      "http://qudt.org/vocab/unit/TeraV-A",
+      "http://qudt.org/vocab/unit/TeraV-A_Reactive",
+      "http://qudt.org/vocab/unit/V-A",
+      "http://qudt.org/vocab/unit/V-A-HR",
+      "http://qudt.org/vocab/unit/V-A-PER-K",
+      "http://qudt.org/vocab/unit/V-A_Reactive",
+      "http://qudt.org/vocab/unit/V-A_Reactive-HR",
+      "http://qudt.org/vocab/unit/V-A_Reactive-PER-K",
+      "http://qudt.org/vocab/unit/failures-in-time"
+    ],
+    "sha256": "0fd10340a9ff300137f5619a99c648f84ac915a412243a5d40873999f3ddb7b4",
+    "source": "qudt-unit",
+    "url": "https://raw.githubusercontent.com/qudt/qudt-public-repo/v3.5.4/src/main/rdf/vocab/unit/VOCAB_QUDT-UNITS-ALL.ttl"
+  },
+  {
+    "at": "2026-12-07T12:24:27Z",
+    "checked": [
+      "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+      "http://www.w3.org/1999/02/22-rdf-syntax-ns#value"
+    ],
+    "deprecated": [],
+    "sha256": "93d52b1a5824c7dd6504ca79c16205c0b740a0ba68b7a14952780f52561186a2",
+    "source": "rdf",
+    "url": "https://www.w3.org/1999/02/22-rdf-syntax-ns.ttl"
+  },
+  {
+    "at": "2026-12-07T12:24:27Z",
+    "checked": [
+      "http://www.w3.org/2000/01/rdf-schema#subClassOf"
+    ],
+    "deprecated": [],
+    "sha256": "ecee3a011b7c13ea2a7e40b0a208bfe6be53d69fdd53ee035e09e9f9e5108ad6",
+    "source": "rdfs",
+    "url": "https://www.w3.org/2000/01/rdf-schema.ttl"
+  },
+  {
+    "at": "2026-12-07T12:24:27Z",
+    "checked": [
+      "http://www.w3.org/2004/02/skos/core#member",
+      "http://www.w3.org/2004/02/skos/core#notation"
+    ],
+    "deprecated": [],
+    "sha256": "e79633b8d0564816cee8a99f5c9acf9a0e6fc7257c7209acd684ecad53a89dd6",
+    "source": "skos",
+    "url": "https://www.w3.org/2009/08/skos-reference/skos.rdf"
+  },
+  {
+    "at": "2026-12-07T12:24:27Z",
+    "checked": [
+      "https://w3id.org/smn/Abundance",
+      "https://w3id.org/smn/EuropeanAgeNotation",
+      "https://w3id.org/smn/ReportingOrManagementStratum"
+    ],
+    "deprecated": [],
+    "sha256": "97cc53221a163c39db5c3ab9fee415507b36b20b9c3785f09fce2f5e49a5f1fd",
+    "source": "smn",
+    "url": "https://raw.githubusercontent.com/salmon-data-mobilization/salmon-domain-ontology/90502df992c7fd87cf3c5951b7e61d10f256c795/docs/smn.owl"
+  },
+  {
+    "at": "2026-12-07T12:24:27Z",
+    "checked": [
+      "http://www.w3.org/ns/sosa/hasFeatureOfInterest",
+      "http://www.w3.org/ns/sosa/hasSimpleResult",
+      "http://www.w3.org/ns/sosa/observedProperty",
+      "http://www.w3.org/ns/sosa/phenomenonTime",
+      "http://www.w3.org/ns/sosa/usedProcedure"
+    ],
+    "deprecated": [],
+    "sha256": "c70b0d1c843c0047e4c98e0a89392e46a05752ff6365bda7f7f55303905a0392",
+    "source": "sosa",
+    "url": "https://www.w3.org/ns/sosa/sosa.ttl"
+  },
+  {
+    "at": "2026-12-07T12:24:28Z",
+    "checked": [
+      "http://purl.obolibrary.org/obo/STATO_0000562"
+    ],
+    "deprecated": [],
+    "sha256": "7e8f945ee30c6b24139f0064d57c2edbcfc988f3f74811cad6b5c84819ce1494",
+    "source": "stato",
+    "url": "https://raw.githubusercontent.com/ISA-tools/stato/dev/releases/latest_release/stato.owl"
+  },
+  {
+    "at": "2026-12-07T12:19:07Z",
+    "checked": [
+      "https://w3id.org/salmon-demo-corpus/code/evidence-status/no_value",
+      "https://w3id.org/salmon-demo-corpus/code/evidence-status/single_read"
+    ],
+    "deprecated": [],
+    "sha256": "d36a5d9adc8e07a6127f277598019c380ef26dfeb99bef584505b47d01c44039",
+    "source": "status",
+    "url": "https://raw.githubusercontent.com/salmon-data-mobilization/smn-data-graph/9edb2b8326a1cbdeccf3630cd7d96ad2af38f5cc/cohort/release_rules.py"
+  },
+  {
+    "at": "2026-12-07T12:24:27Z",
+    "checked": [
+      "http://www.w3.org/2006/time#hasBeginning",
+      "http://www.w3.org/2006/time#hasEnd"
+    ],
+    "deprecated": [
+      "http://www.w3.org/2006/time#January",
+      "http://www.w3.org/2006/time#Year",
+      "http://www.w3.org/2006/time#inXSDDateTime",
+      "http://www.w3.org/2006/time#xsdDateTime"
+    ],
+    "sha256": "251bd6970b0d7a5efa97ff681afe81a297df85deab3d860fa4f8eeba72d8f16c",
+    "source": "time",
+    "url": "https://www.w3.org/2006/time.ttl"
+  },
+  {
+    "at": "2026-12-07T12:24:27Z",
+    "checked": [
+      "http://www.w3.org/2001/XMLSchema#byte",
+      "http://www.w3.org/2001/XMLSchema#decimal",
+      "http://www.w3.org/2001/XMLSchema#double",
+      "http://www.w3.org/2001/XMLSchema#float",
+      "http://www.w3.org/2001/XMLSchema#gYear",
+      "http://www.w3.org/2001/XMLSchema#gYearMonth",
+      "http://www.w3.org/2001/XMLSchema#int",
+      "http://www.w3.org/2001/XMLSchema#integer",
+      "http://www.w3.org/2001/XMLSchema#long",
+      "http://www.w3.org/2001/XMLSchema#negativeInteger",
+      "http://www.w3.org/2001/XMLSchema#nonNegativeInteger",
+      "http://www.w3.org/2001/XMLSchema#nonPositiveInteger",
+      "http://www.w3.org/2001/XMLSchema#positiveInteger",
+      "http://www.w3.org/2001/XMLSchema#short",
+      "http://www.w3.org/2001/XMLSchema#unsignedByte",
+      "http://www.w3.org/2001/XMLSchema#unsignedInt",
+      "http://www.w3.org/2001/XMLSchema#unsignedLong",
+      "http://www.w3.org/2001/XMLSchema#unsignedShort"
+    ],
+    "deprecated": [],
+    "sha256": "e767a159c179bd6e4dc2bac2a63a62f50cbd027ec19d6b5cc9eb1c2f33e0cb2e",
+    "source": "xsd",
+    "url": "https://www.w3.org/2001/XMLSchema.xsd"
+  }
+]

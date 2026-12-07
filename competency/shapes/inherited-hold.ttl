@@ -1,0 +1,41 @@
+@prefix : <urn:smn:shape:inherited-hold:> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+# Validate each actual lineage step, including intermediate activities. Reachability
+# and the literal CARE decision belong to the query: a valid unrestricted derivation
+# need not have a path to a held item, nor must every generator have a known input.
+:Record a sh:NodeShape ; sh:targetSubjectsOf prov:wasDerivedFrom, prov:hadPrimarySource, prov:wasGeneratedBy .
+
+:Record sh:property :Derivation .
+:Derivation a sh:PropertyShape ; sh:path prov:wasDerivedFrom ; sh:nodeKind sh:BlankNodeOrIRI .
+
+:Record sh:property :Primary .
+:Primary a sh:PropertyShape ; sh:path prov:hadPrimarySource ; sh:nodeKind sh:BlankNodeOrIRI .
+
+:Record sh:property :Generated .
+:Generated a sh:PropertyShape ; sh:path prov:wasGeneratedBy ; sh:nodeKind sh:BlankNodeOrIRI .
+
+:Activity a sh:NodeShape ; sh:targetSubjectsOf prov:used, prov:wasInformedBy .
+
+:Activity sh:property :Used .
+:Used a sh:PropertyShape ; sh:path prov:used ; sh:nodeKind sh:BlankNodeOrIRI .
+
+:Activity sh:property :Informed .
+:Informed a sh:PropertyShape ; sh:path prov:wasInformedBy ; sh:nodeKind sh:BlankNodeOrIRI .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:Assessment a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX dct: <http://purl.org/dc/terms/>
+SELECT DISTINCT ?this WHERE { ?this dct:accessRights "care" . }
+""" ] .
+
+:Assessment sh:property :Assessed .
+:Assessed a sh:PropertyShape ; sh:path dct:subject ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .
+
+:Rights a sh:NodeShape ; sh:targetSubjectsOf dct:accessRights .
+:Rights sh:property :HoldLabel .
+:HoldLabel a sh:PropertyShape ; sh:path dct:accessRights ; sh:nodeKind sh:Literal ;
+    sh:or ( [ sh:in ( "care" ) ] [ sh:not [ sh:pattern "^\\s*care\\s*$" ; sh:flags "i" ] ] ) .

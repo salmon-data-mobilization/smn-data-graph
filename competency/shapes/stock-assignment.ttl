@@ -1,0 +1,50 @@
+@prefix : <urn:smn:shape:stock-assignment:> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix dwc: <http://rs.tdwg.org/dwc/terms/> .
+@prefix h: <https://w3id.org/smn/profile/integration-harness/> .
+@prefix iadopt: <https://w3id.org/iadopt/ont/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix smn: <https://w3id.org/smn/> .
+@prefix sosa: <http://www.w3.org/ns/sosa/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:Record a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX dwc: <http://rs.tdwg.org/dwc/terms/>
+PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
+PREFIX iadopt: <https://w3id.org/iadopt/ont/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX sosa: <http://www.w3.org/ns/sosa/>
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? h:StockAssignmentProbability . }
+""" ] .
+
+:Record sh:property :Variable .
+:Variable a sh:PropertyShape ; sh:path ( sosa:observedProperty iadopt:hasProperty ) ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .
+
+:Record sh:property :Fish .
+:Fish a sh:PropertyShape ; sh:path sosa:hasFeatureOfInterest ; sh:minCount 1 ; sh:class dwc:Organism .
+
+:Record sh:property :Method .
+:Method a sh:PropertyShape ; sh:path sosa:usedProcedure ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .
+
+:Record sh:property :Baseline .
+:Baseline a sh:PropertyShape ; sh:path ( sosa:usedProcedure dct:source ) ; sh:minCount 1 ; sh:nodeKind sh:IRI .
+
+:Record sh:property :Probability .
+:Probability a sh:PropertyShape ; sh:path sosa:hasSimpleResult ; sh:minCount 1 ; sh:or ( [ sh:datatype xsd:integer ] [ sh:datatype xsd:decimal ] [ sh:datatype xsd:float ] [ sh:datatype xsd:double ] [ sh:datatype xsd:long ] [ sh:datatype xsd:int ] [ sh:datatype xsd:short ] [ sh:datatype xsd:byte ] [ sh:datatype xsd:nonNegativeInteger ] [ sh:datatype xsd:positiveInteger ] [ sh:datatype xsd:nonPositiveInteger ] [ sh:datatype xsd:negativeInteger ] [ sh:datatype xsd:unsignedLong ] [ sh:datatype xsd:unsignedInt ] [ sh:datatype xsd:unsignedShort ] [ sh:datatype xsd:unsignedByte ] ) ; sh:minInclusive 0 ; sh:maxInclusive 1 .
+
+# Core targets cannot select records by the value of a kind discriminator.
+:VariableForm a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX dwc: <http://rs.tdwg.org/dwc/terms/>
+PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
+PREFIX iadopt: <https://w3id.org/iadopt/ont/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX sosa: <http://www.w3.org/ns/sosa/>
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty h:StockAssignmentProbability . }
+""" ] .
+
+:VariableForm sh:property :Group .
+:Group a sh:PropertyShape ; sh:path ( sosa:observedProperty iadopt:hasContextObject ) ; sh:minCount 1 ; sh:class smn:ReportingOrManagementStratum .

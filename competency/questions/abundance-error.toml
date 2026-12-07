@@ -1,4 +1,5 @@
 id = "abundance-error"
+answer_subject = "item"
 kind = "analysis"
 status = "active"
 matrix = "cq:freshwater-rearing-smolts-per-spawner"
