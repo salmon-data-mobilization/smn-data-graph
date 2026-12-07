@@ -34,3 +34,8 @@ SELECT DISTINCT ?this WHERE { ?this dct:accessRights "care" . }
 
 :Assessment sh:property :Assessed .
 :Assessed a sh:PropertyShape ; sh:path dct:subject ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .
+
+:Rights a sh:NodeShape ; sh:targetSubjectsOf dct:accessRights .
+:Rights sh:property :HoldLabel .
+:HoldLabel a sh:PropertyShape ; sh:path dct:accessRights ; sh:nodeKind sh:Literal ;
+    sh:or ( [ sh:in ( "care" ) ] [ sh:not [ sh:pattern "^\\s*care\\s*$" ; sh:flags "i" ] ] ) .

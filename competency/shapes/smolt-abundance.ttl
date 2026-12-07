@@ -27,11 +27,23 @@ SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProp
 :Record sh:property :Method .
 :Method a sh:PropertyShape ; sh:path sosa:usedProcedure ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .
 
-:Record sh:property :Value .
-:Value a sh:PropertyShape ; sh:path sosa:hasSimpleResult ; sh:minCount 1 ; sh:or ( [ sh:datatype xsd:integer ] [ sh:datatype xsd:decimal ] [ sh:datatype xsd:float ] [ sh:datatype xsd:double ] [ sh:datatype xsd:long ] [ sh:datatype xsd:int ] [ sh:datatype xsd:short ] [ sh:datatype xsd:byte ] [ sh:datatype xsd:nonNegativeInteger ] [ sh:datatype xsd:positiveInteger ] [ sh:datatype xsd:nonPositiveInteger ] [ sh:datatype xsd:negativeInteger ] [ sh:datatype xsd:unsignedLong ] [ sh:datatype xsd:unsignedInt ] [ sh:datatype xsd:unsignedShort ] [ sh:datatype xsd:unsignedByte ] ) .
-
-:Record sh:property :LifeStage .
-:LifeStage a sh:PropertyShape ; sh:path ( sosa:observedProperty iadopt:hasConstraint ) ; sh:minCount 1 ; sh:hasValue <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
+# Only the absence of a result can be declared. Keep all other field checks on
+# :Record; a present value, even on an assessed missing row, must be numeric.
+:ResultRecord a sh:NodeShape ; sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX dct: <http://purl.org/dc/terms/>
+PREFIX iadopt: <https://w3id.org/iadopt/ont/>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX sd: <https://w3id.org/salmon-demo-corpus/code/evidence-status/>
+PREFIX smn: <https://w3id.org/smn/>
+PREFIX sosa: <http://www.w3.org/ns/sosa/>
+SELECT DISTINCT ?this WHERE {
+  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
+  FILTER(EXISTS { ?this sosa:hasSimpleResult ?value } || NOT EXISTS { ?a dct:subject ?this ; dct:type sd:no_value })
+}
+""" ] .
+:ResultRecord sh:property :Value .
+:Value a sh:PropertyShape ; sh:path sosa:hasSimpleResult ; sh:minCount 1 ; sh:or ( [ sh:datatype xsd:integer ] [ sh:datatype xsd:decimal ] [ sh:datatype xsd:float ] [ sh:datatype xsd:double ] [ sh:datatype xsd:long ] [ sh:datatype xsd:int ] [ sh:datatype xsd:short ] [ sh:datatype xsd:byte ] [ sh:datatype xsd:nonNegativeInteger ] [ sh:datatype xsd:positiveInteger ] [ sh:datatype xsd:nonPositiveInteger ] [ sh:datatype xsd:negativeInteger ] [ sh:datatype xsd:unsignedLong ] [ sh:datatype xsd:unsignedInt ] [ sh:datatype xsd:unsignedShort ] [ sh:datatype xsd:unsignedByte ] ) ; sh:minInclusive 0 .
 
 # Core targets cannot select records by the value of a kind discriminator.
 :VariableForm a sh:NodeShape ;

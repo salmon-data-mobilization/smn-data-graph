@@ -415,6 +415,7 @@
   {
     "at": "2026-12-07T12:19:07Z",
     "checked": [
+      "https://w3id.org/salmon-demo-corpus/code/evidence-status/no_value",
       "https://w3id.org/salmon-demo-corpus/code/evidence-status/single_read"
     ],
     "deprecated": [],
@@ -441,8 +442,24 @@
   {
     "at": "2026-12-07T12:24:27Z",
     "checked": [
+      "http://www.w3.org/2001/XMLSchema#byte",
+      "http://www.w3.org/2001/XMLSchema#decimal",
+      "http://www.w3.org/2001/XMLSchema#double",
+      "http://www.w3.org/2001/XMLSchema#float",
       "http://www.w3.org/2001/XMLSchema#gYear",
-      "http://www.w3.org/2001/XMLSchema#gYearMonth"
+      "http://www.w3.org/2001/XMLSchema#gYearMonth",
+      "http://www.w3.org/2001/XMLSchema#int",
+      "http://www.w3.org/2001/XMLSchema#integer",
+      "http://www.w3.org/2001/XMLSchema#long",
+      "http://www.w3.org/2001/XMLSchema#negativeInteger",
+      "http://www.w3.org/2001/XMLSchema#nonNegativeInteger",
+      "http://www.w3.org/2001/XMLSchema#nonPositiveInteger",
+      "http://www.w3.org/2001/XMLSchema#positiveInteger",
+      "http://www.w3.org/2001/XMLSchema#short",
+      "http://www.w3.org/2001/XMLSchema#unsignedByte",
+      "http://www.w3.org/2001/XMLSchema#unsignedInt",
+      "http://www.w3.org/2001/XMLSchema#unsignedLong",
+      "http://www.w3.org/2001/XMLSchema#unsignedShort"
     ],
     "deprecated": [],
     "sha256": "e767a159c179bd6e4dc2bac2a63a62f50cbd027ec19d6b5cc9eb1c2f33e0cb2e",

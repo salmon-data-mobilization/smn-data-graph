@@ -42,5 +42,5 @@ sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"
 
 
 [shape_cases.near_miss]
-"ex:near" = {class = "malformed", violations = [{shape = "Month", path = "dct:temporal"}, {shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}]}
+"ex:near" = {class = "out-of-kind"}
 "ex:noEdition" = {class = "malformed", violations = [{shape = "Edition", path = "( dct:source dcat:version )"}, {shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}]}

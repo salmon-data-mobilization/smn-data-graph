@@ -1,0 +1,146 @@
+# Shape-only witnesses: a malformed record can still be a query answer. Each
+# expectation is on the actual focus node and names its shape and result path.
+[inherited-hold]
+fixture = '''
+ex:upper dct:subject ex:one ; dct:accessRights "CARE" . ex:outOne prov:wasDerivedFrom ex:one .
+ex:tagged dct:subject ex:two ; dct:accessRights "care"@en . ex:outTwo prov:wasDerivedFrom ex:two .
+ex:padded dct:subject ex:three ; dct:accessRights " care " .
+ex:asIRI dct:subject ex:four ; dct:accessRights ex:care .
+ex:otherLabel dct:subject ex:five ; dct:accessRights "other restriction"@en .
+'''
+conforming = ['ex:otherLabel']
+[inherited-hold.malformed]
+'ex:upper' = [['HoldLabel', 'dct:accessRights']]
+'ex:tagged' = [['HoldLabel', 'dct:accessRights']]
+'ex:padded' = [['HoldLabel', 'dct:accessRights']]
+'ex:asIRI' = [['HoldLabel', 'dct:accessRights']]
+
+[abundance-error]
+fixture = '''
+ex:errors sosa:observedProperty [ iadopt:hasProperty ex:stockCount ] .
+ex:negativeSE a ex:SurveySE ; dct:subject ex:errors ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue -3.2 ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
+ex:nanSE a ex:SurveySE ; dct:subject ex:errors ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue "NaN"^^xsd:double ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
+ex:doubleSE a ex:SurveySE ; dct:subject ex:errors ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 3.2, 9.9 ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
+ex:missingEstimate sosa:observedProperty [ iadopt:hasProperty ex:stockCount ] .
+ex:assessment dct:subject ex:missingEstimate ; dct:type sd:no_value .
+ex:incompleteSE a ex:SurveySE ; dct:subject ex:missingEstimate ; prov:wasGeneratedBy ex:bootstrap ; qudt:hasUnit unit:NUM .
+ex:mixedAbundance sosa:observedProperty [ iadopt:hasProperty ex:stockCount, ex:untyped ] .
+ex:mixedSE a ex:SurveySE ; dct:subject ex:mixedAbundance ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 2 ; qudt:hasUnit unit:NUM .
+'''
+conforming = ['ex:missingEstimate']
+numeric_type_failures = ['ex:worded']
+[abundance-error.malformed]
+'ex:negativeSE' = [['Value', 'qudt:numericValue']]
+'ex:nanSE' = [['Value', 'qudt:numericValue']]
+'ex:doubleSE' = [['Value', 'qudt:numericValue']]
+'ex:incompleteSE' = [['Value', 'qudt:numericValue']]
+'ex:mixedAbundance' = [['Abundance', '( sosa:observedProperty iadopt:hasProperty )']]
+
+[catch-effort]
+fixture = '''
+ex:mixed sosa:observedProperty ex:hourly, ex:raw ; dct:type h:UnknownCatch ; sosa:hasFeatureOfInterest ex:haul .
+ex:planlessReport sosa:observedProperty ex:hourly ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult 0 ; prov:wasGeneratedBy ex:planless .
+ex:planlessUnknown sosa:observedProperty ex:hourly ; dct:type h:UnknownCatch ; sosa:hasFeatureOfInterest ex:haul ; prov:wasGeneratedBy ex:planless .
+ex:planless dct:type h:CoordinatorInference .
+ex:negativeRate sosa:observedProperty ex:hourly ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult -1 .
+ex:textRate sosa:observedProperty ex:hourly ; dct:type h:ReportedCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult "0" .
+ex:textZero sosa:observedProperty ex:hourly ; dct:type h:InferredZeroCatch ; sosa:hasFeatureOfInterest ex:haul ; sosa:hasSimpleResult "0" ; prov:wasGeneratedBy ex:decision .
+'''
+numeric_type_failures = ['ex:textRate', 'ex:textZero']
+[catch-effort.malformed]
+'ex:mixed' = [['Unit', '( sosa:observedProperty qudt:hasUnit )']]
+'ex:planlessReport' = [['ReportedRuling', 'prov:wasGeneratedBy']]
+'ex:planlessUnknown' = [['UnknownRuling', 'prov:wasGeneratedBy']]
+'ex:negativeRate' = [['ReportedValue', 'sosa:hasSimpleResult']]
+'ex:textRate' = [['ReportedValue', 'sosa:hasSimpleResult']]
+'ex:textZero' = [['InferredValue', 'sosa:hasSimpleResult']]
+
+[climate-index]
+fixture = '''
+ex:monthlyVariable iadopt:hasProperty h:BasinClimateIndexValue .
+ex:textMonth sosa:observedProperty ex:monthlyVariable ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:product ; dct:temporal "2101-03" ; sosa:hasSimpleResult -0.4321 .
+ex:noMonth sosa:observedProperty ex:monthlyVariable ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:product ; sosa:hasSimpleResult -0.4321 .
+ex:twoMonths sosa:observedProperty ex:monthlyVariable ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:product ; dct:temporal "2101-03"^^xsd:gYearMonth, "2101-04"^^xsd:gYearMonth ; sosa:hasSimpleResult -0.4321 .
+ex:month13 sosa:observedProperty ex:monthlyVariable ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:product ; dct:temporal "2101-13"^^xsd:gYearMonth ; sosa:hasSimpleResult -0.4321 .
+ex:textIndex sosa:observedProperty ex:monthlyVariable ; sosa:hasFeatureOfInterest ex:index ; dct:source ex:product ; dct:temporal "2101-03"^^xsd:gYearMonth ; sosa:hasSimpleResult "high" .
+'''
+[climate-index.malformed]
+'ex:textMonth' = [['Month', 'dct:temporal']]
+'ex:noMonth' = [['Month', 'dct:temporal']]
+'ex:twoMonths' = [['Month', 'dct:temporal']]
+'ex:month13' = [['Month', 'dct:temporal']]
+'ex:textIndex' = [['Value', 'sosa:hasSimpleResult']]
+
+[inference-ruling]
+fixture = '''
+ex:applied prov:wasGeneratedBy ex:untypedPlan .
+ex:untypedPlan dct:type h:CoordinatorInference ; prov:qualifiedAssociation [ prov:hadPlan ex:untyped ] .
+'''
+[inference-ruling.malformed]
+'ex:untypedPlan' = [['Ruling', '( prov:qualifiedAssociation prov:hadPlan )']]
+
+[related-releases]
+fixture = '''
+ex:untypedRelation dcat:qualifiedRelation [ dct:relation ex:release ; dcat:hadRole [ skos:notation "IsPartOf" ] ] .
+'''
+[related-releases.malformed]
+'ex:untypedRelation' = [['Relationship', 'dcat:qualifiedRelation']]
+
+[ocean-entry]
+fixture = '''
+ex:lexicalYear dct:subject ex:cohort ; ex:entryYear "entry"^^xsd:gYear ; prov:wasDerivedFrom ex:calendar .
+ex:integerYear dct:subject ex:cohort ; ex:entryYear 2101 ; prov:wasDerivedFrom ex:calendar .
+'''
+[ocean-entry.malformed]
+'ex:lexicalYear' = [['Year', 'ex:entryYear']]
+'ex:integerYear' = [['Year', 'ex:entryYear']]
+
+[smolt-abundance]
+fixture = '''
+ex:negativeCount sosa:observedProperty ex:smolt ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult -431 .
+ex:textCount sosa:observedProperty ex:smolt ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult "many" .
+ex:declared sosa:observedProperty ex:smolt ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate .
+ex:assessment dct:subject ex:declared ; dct:type sd:no_value .
+ex:textAssessment dct:subject ex:textCount ; dct:type sd:no_value .
+ex:methodAssessment dct:subject ex:declaredNoMethod ; dct:type sd:no_value .
+ex:undeclared sosa:observedProperty ex:smolt ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate .
+ex:declaredNoMethod sosa:observedProperty ex:smolt ; sosa:hasFeatureOfInterest ex:system .
+ex:mixedAbundance sosa:observedProperty [ iadopt:hasProperty ex:quantity, ex:untyped ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> ] ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 4 .
+'''
+conforming = ['ex:declared']
+numeric_type_failures = ['ex:textCount']
+[smolt-abundance.malformed]
+'ex:negativeCount' = [['Value', 'sosa:hasSimpleResult']]
+'ex:textCount' = [['Value', 'sosa:hasSimpleResult']]
+'ex:undeclared' = [['Value', 'sosa:hasSimpleResult']]
+'ex:declaredNoMethod' = [['Method', 'sosa:usedProcedure']]
+'ex:mixedAbundance' = [['Abundance', '( sosa:observedProperty iadopt:hasProperty )']]
+
+[stage-survival]
+fixture = '''
+ex:prop iadopt:hasProperty h:IntervalSurvivalProportion .
+ex:split sosa:observedProperty ex:prop ; sosa:hasFeatureOfInterest ex:cohort ; sosa:usedProcedure ex:tagAccounting ; sosa:phenomenonTime [ time:hasBeginning ex:release ], [ time:hasEnd ex:arrival ] ; sosa:hasSimpleResult 0.5 .
+ex:percentage sosa:observedProperty ex:prop ; sosa:hasFeatureOfInterest ex:cohort ; sosa:usedProcedure ex:tagAccounting ; sosa:phenomenonTime ex:full ; sosa:hasSimpleResult 65.4 .
+ex:negativeSurvival sosa:observedProperty ex:prop ; sosa:hasFeatureOfInterest ex:cohort ; sosa:usedProcedure ex:tagAccounting ; sosa:phenomenonTime ex:full ; sosa:hasSimpleResult -0.1 .
+ex:textSurvival sosa:observedProperty ex:prop ; sosa:hasFeatureOfInterest ex:cohort ; sosa:usedProcedure ex:tagAccounting ; sosa:phenomenonTime ex:full ; sosa:hasSimpleResult "0.5" .
+'''
+numeric_type_failures = ['ex:textSurvival']
+[stage-survival.malformed]
+'ex:split' = [['Interval', 'sosa:phenomenonTime']]
+'ex:percentage' = [['Value', 'sosa:hasSimpleResult']]
+'ex:negativeSurvival' = [['Value', 'sosa:hasSimpleResult']]
+'ex:textSurvival' = [['Value', 'sosa:hasSimpleResult']]
+
+[stock-assignment]
+fixture = '''
+ex:tooHigh sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty ex:v ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult 1.5 .
+ex:negativeProbability sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty ex:v ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult -0.1 .
+ex:textProbability sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty ex:v ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult "0.3" .
+ex:untypedGroup sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty [ iadopt:hasProperty h:StockAssignmentProbability ; iadopt:hasContextObject ex:untyped ] ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult 0.3 .
+'''
+numeric_type_failures = ['ex:textProbability']
+[stock-assignment.malformed]
+'ex:tooHigh' = [['Probability', 'sosa:hasSimpleResult']]
+'ex:negativeProbability' = [['Probability', 'sosa:hasSimpleResult']]
+'ex:textProbability' = [['Probability', 'sosa:hasSimpleResult']]
+'ex:untypedGroup' = [['Group', '( sosa:observedProperty iadopt:hasContextObject )']]

@@ -18,7 +18,7 @@ PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX qudt: <http://qudt.org/schema/qudt/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
 PREFIX unit: <http://qudt.org/vocab/unit/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?this sosa:observedProperty/iadopt:hasProperty ?p ; sosa:observedProperty/(qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } }
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } }
 """ ] .
 
 :Record sh:property :Variable .
@@ -40,7 +40,7 @@ PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX qudt: <http://qudt.org/schema/qudt/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
 PREFIX unit: <http://qudt.org/vocab/unit/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?this sosa:observedProperty/iadopt:hasProperty ?p ; sosa:observedProperty/(qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this sosa:observedProperty/iadopt:hasProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . }
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this sosa:observedProperty/iadopt:hasProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . }
 """ ] .
 
 :VariableForm sh:property :Taxon .
@@ -58,14 +58,14 @@ PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX qudt: <http://qudt.org/schema/qudt/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
 PREFIX unit: <http://qudt.org/vocab/unit/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?this sosa:observedProperty/iadopt:hasProperty ?p ; sosa:observedProperty/(qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this dct:type h:ReportedCatch . }
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this dct:type h:ReportedCatch . }
 """ ] .
 
 :ReportedRecord sh:property :ReportedValue .
 :ReportedValue a sh:PropertyShape ; sh:path sosa:hasSimpleResult ; sh:minCount 1 ; sh:or ( [ sh:datatype xsd:integer ] [ sh:datatype xsd:decimal ] [ sh:datatype xsd:float ] [ sh:datatype xsd:double ] [ sh:datatype xsd:long ] [ sh:datatype xsd:int ] [ sh:datatype xsd:short ] [ sh:datatype xsd:byte ] [ sh:datatype xsd:nonNegativeInteger ] [ sh:datatype xsd:positiveInteger ] [ sh:datatype xsd:nonPositiveInteger ] [ sh:datatype xsd:negativeInteger ] [ sh:datatype xsd:unsignedLong ] [ sh:datatype xsd:unsignedInt ] [ sh:datatype xsd:unsignedShort ] [ sh:datatype xsd:unsignedByte ] ) ; sh:minInclusive 0 .
 
 :ReportedRecord sh:property :ReportedRuling .
-:ReportedRuling a sh:PropertyShape ; sh:path prov:wasGeneratedBy ; sh:qualifiedValueShape [ sh:property [ sh:path dct:type ; sh:hasValue h:CoordinatorInference ], [ sh:path ( prov:qualifiedAssociation prov:hadPlan ) ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI ] ] ; sh:qualifiedMaxCount 0 .
+:ReportedRuling a sh:PropertyShape ; sh:path prov:wasGeneratedBy ; sh:qualifiedValueShape [ sh:property [ sh:path dct:type ; sh:hasValue h:CoordinatorInference ] ] ; sh:qualifiedMaxCount 0 .
 
 # Core targets cannot select records by the value of a kind discriminator.
 :InferredRecord a sh:NodeShape ;
@@ -76,7 +76,7 @@ PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX qudt: <http://qudt.org/schema/qudt/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
 PREFIX unit: <http://qudt.org/vocab/unit/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?this sosa:observedProperty/iadopt:hasProperty ?p ; sosa:observedProperty/(qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this dct:type h:InferredZeroCatch . }
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this dct:type h:InferredZeroCatch . }
 """ ] .
 
 :InferredRecord sh:property :InferredValue .
@@ -94,14 +94,14 @@ PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX qudt: <http://qudt.org/schema/qudt/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
 PREFIX unit: <http://qudt.org/vocab/unit/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?this sosa:observedProperty/iadopt:hasProperty ?p ; sosa:observedProperty/(qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this dct:type h:UnknownCatch . }
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this dct:type h:UnknownCatch . }
 """ ] .
 
 :UnknownRecord sh:property :UnknownValue .
 :UnknownValue a sh:PropertyShape ; sh:path sosa:hasSimpleResult ; sh:maxCount 0 .
 
 :UnknownRecord sh:property :UnknownRuling .
-:UnknownRuling a sh:PropertyShape ; sh:path prov:wasGeneratedBy ; sh:qualifiedValueShape [ sh:property [ sh:path dct:type ; sh:hasValue h:CoordinatorInference ], [ sh:path ( prov:qualifiedAssociation prov:hadPlan ) ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI ] ] ; sh:qualifiedMaxCount 0 .
+:UnknownRuling a sh:PropertyShape ; sh:path prov:wasGeneratedBy ; sh:qualifiedValueShape [ sh:property [ sh:path dct:type ; sh:hasValue h:CoordinatorInference ] ] ; sh:qualifiedMaxCount 0 .
 
 # Core targets cannot select records by the value of a kind discriminator.
 :DirectForm a sh:NodeShape ;
@@ -110,7 +110,7 @@ PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX qudt: <http://qudt.org/schema/qudt/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
 PREFIX unit: <http://qudt.org/vocab/unit/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?this sosa:observedProperty/iadopt:hasProperty ?p ; sosa:observedProperty/(qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this sosa:observedProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . }
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty? <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . FILTER NOT EXISTS { ?v iadopt:hasProperty ?p ; (qudt:hasUnit|qudt:unit) ?u . FILTER(?u NOT IN (unit:PER-HR,unit:NUM-PER-HR)) } ?this sosa:observedProperty <http://vocab.nerc.ac.uk/collection/P01/current/OCOUNT01/> . }
 """ ] .
 
 :DirectForm sh:property :DirectUnit .

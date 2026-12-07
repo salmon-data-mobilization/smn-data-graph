@@ -1,7 +1,7 @@
 """Run reproducible in-memory mutations; an unmodified control must pass first."""
 import re
 
-from rdflib import Graph
+from rdflib import BNode, Graph, Literal, RDF, SH
 from rdflib.plugins.sparql import prepareQuery
 
 from test_register import FILES, PREFIXES, ROOT, check_answers, expected_term, profile_bytes, read
@@ -83,5 +83,59 @@ def run():
     return sorted(log)
 
 
+def sweep_cases(shapes):
+    """Name links by their enclosing shape and path, never by a parser's blank-node ID."""
+    def name(node):
+        if not isinstance(node, BNode):
+            return shapes.namespace_manager.normalizeUri(node)
+        parent, edge = next(shapes.subject_predicates(node))
+        part = name(edge)
+        path = shapes.value(node, SH.path)
+        if path is not None:
+            steps = list(shapes.items(path)) or [path]
+            part += '(' + '/'.join(name(step) if not isinstance(step, BNode) else
+                                   '^' + name(shapes.value(step, SH.inversePath)) for step in steps) + ')'
+        return name(parent) + '/' + part
+
+    targets = {SH.target, SH.targetNode, SH.targetClass, SH.targetSubjectsOf, SH.targetObjectsOf}
+    for s, p, o in shapes:
+        if p == SH.property or p == SH.sparql or (p == SH.minCount and o == Literal(1)) or (
+                p in targets and (s, RDF.type, SH.NodeShape) in shapes):
+            label = f'{name(s)} {name(p)}'
+            if p == SH.property and isinstance(o, BNode):
+                label = name(o)
+            elif not isinstance(o, (BNode, Literal)):
+                label += ' ' + name(o)
+            yield label, (s, p, o)
+
+
+def sweep():
+    survivors, total = [], 0
+    for path in FILES:
+        q = read(path)
+        shapes = Graph().parse(ROOT/'shapes'/f'{path.stem}.ttl')
+        check_shapes(q, shapes)
+        cases = sorted(sweep_cases(shapes))
+        assert len(cases) == len({label for label, _ in cases}), 'ambiguous mutation name'
+        for label, triple in cases:
+            total += 1
+            shapes.remove(triple)
+            try:
+                check_shapes(q, shapes)
+            except AssertionError:
+                pass
+            else:
+                survivors.append(f'{path.stem} {label}')
+            finally:
+                shapes.add(triple)
+    return total, sorted(survivors)
+
+
 if __name__ == '__main__':
     print('\n'.join(run()))
+    total, live = sweep()
+    print(f'constraint sweep: {len(live)} survivors / {total} removals')
+    for line in live:
+        print('survived:', line)
+    pinned = (ROOT/'shapes/sweep-survivors.txt').read_text().splitlines()
+    assert pinned == live, ('survivor list changed', sorted(set(pinned) ^ set(live)))

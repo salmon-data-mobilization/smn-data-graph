@@ -7,9 +7,9 @@ import re
 import pytest
 from rdflib import Graph, Namespace, RDF, SH, URIRef
 from rdflib.paths import AlternativePath
-from rdflib.plugins.sparql import prepareQuery
 
-from test_register import FILES, NS, PREFIXES, ROOT, profile_bytes, read, walk
+from shape_terms import query_nodes, shape_terms
+from test_register import FILES, NS, PREFIXES, ROOT, profile_bytes, read
 
 PINS = json.loads((ROOT/'snapshots/term-status.json').read_text())
 Q = Namespace(NS['qudt'])
@@ -18,7 +18,7 @@ Q = Namespace(NS['qudt'])
 def check_terms(q, pins=PINS, shape=None):
     # Every query IRI is canonical unless it occurs ONLY in the explicitly
     # supported compatibility path. A declaration alone cannot confer exemption.
-    nodes = list(walk(prepareQuery(PREFIXES + q['query']).algebra))
+    nodes = query_nodes(PREFIXES + q['query'])
     used = {str(n) for n in nodes if isinstance(n, URIRef)}
     known = {s for pin in pins for s in pin['checked']}
     assert used <= known, ('missing status evidence', sorted(used - known))
@@ -36,11 +36,33 @@ def check_terms(q, pins=PINS, shape=None):
         accepted.append(f'{q["id"]} accepted deprecated {term}; canonical {Q.hasUnit}')
     if shape is None:
         shape = Graph().parse(ROOT/'shapes'/f'{q["id"]}.ttl')
-    # Selecting legacy records for validation is not requiring their old term.
-    # Read Core constraints (including all nested path and value lists), not targets.
-    bad = {str(o) for _, p, o in shape if p != SH.target and isinstance(o, URIRef)} & deprecated
+    core, queries = shape_terms(shape)
+    bad = core & deprecated
     assert not bad, ('deprecated canonical shape term', q['id'], sorted(bad))
+    assert core <= known, ('missing shape status evidence', sorted(core - known))
+    for is_target, terms in queries:
+        iris = {str(n) for n in terms if isinstance(n, URIRef)}
+        assert iris <= known, ('missing SPARQL status evidence', sorted(iris - known))
+        for term in iris & deprecated:
+            # Targeting both unit forms is intentional. Requiring a deprecated
+            # predicate (or using one to validate a field) is never canonical.
+            compat = [n for n in terms if isinstance(n, AlternativePath) and n.args == [Q.hasUnit, Q.unit]]
+            assert is_target and term == str(Q.unit) and compat and terms.count(Q.unit) == len(compat), (
+                'deprecated shape SPARQL term', q['id'], term)
     return accepted
+
+
+@pytest.mark.parametrize('key,old,new', [
+    ('smolt-abundance', 'sh:path sosa:usedProcedure', 'sh:path <https://example.invalid/new>'),
+    ('ocean-entry', '$this ?path ?value .', '$this ?path ?value ; <http://qudt.org/schema/qudt/unit> ?u .'),
+    ('catch-effort', '(qudt:hasUnit|qudt:unit)', 'qudt:unit'),
+    ('catch-effort', 'unit:PER-HR,unit:NUM-PER-HR', 'unit:PER-HR,<https://example.invalid/new>'),
+])
+def test_shape_status_evidence(key, old, new):
+    text = (ROOT/'shapes'/f'{key}.ttl').read_text()
+    assert old in text
+    with pytest.raises(AssertionError, match='status evidence|deprecated shape'):
+        check_terms(read(ROOT/'questions'/f'{key}.toml'), shape=Graph().parse(data=text.replace(old, new, 1), format='turtle'))
 
 
 def test_pins():

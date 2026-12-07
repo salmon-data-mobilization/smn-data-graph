@@ -1,0 +1,67 @@
+abundance-error :Abundance sh:minCount
+abundance-error :Error sh:property :Estimate
+abundance-error :Estimate sh:minCount
+age-basis :Activity sh:minCount
+age-basis :Field sh:minCount
+age-basis :Record sh:property :Activity
+age-basis :Record sh:property :Field
+age-basis :Record sh:target
+catch-effort :Effort sh:minCount
+catch-effort :Feature sh:minCount
+catch-effort :InferredRuling/sh:qualifiedValueShape/sh:property(dct:type)
+catch-effort :InferredRuling/sh:qualifiedValueShape/sh:property(prov:qualifiedAssociation/prov:hadPlan)
+catch-effort :InferredRuling/sh:qualifiedValueShape/sh:property(prov:qualifiedAssociation/prov:hadPlan) sh:minCount
+catch-effort :InferredValue sh:minCount
+catch-effort :Record sh:property :Effort
+catch-effort :Record sh:property :Feature
+catch-effort :ReportedRuling/sh:qualifiedValueShape/sh:property(dct:type)
+catch-effort :ReportedValue sh:minCount
+catch-effort :State/sh:qualifiedValueShape/sh:property(^skos:member)
+catch-effort :Taxon sh:minCount
+catch-effort :Unit sh:minCount
+catch-effort :UnknownRuling/sh:qualifiedValueShape/sh:property(dct:type)
+catch-effort :VariableForm sh:property :Taxon
+climate-index :Index sh:minCount
+climate-index :Product sh:minCount
+climate-index :Record sh:property :Index
+climate-index :Record sh:property :Product
+climate-index :Value sh:minCount
+inherited-hold :Activity sh:property :Informed
+inherited-hold :Activity sh:property :Used
+inherited-hold :Activity sh:targetSubjectsOf prov:used
+inherited-hold :Activity sh:targetSubjectsOf prov:wasInformedBy
+inherited-hold :Assessed sh:minCount
+inherited-hold :Assessment sh:property :Assessed
+inherited-hold :Assessment sh:target
+inherited-hold :Record sh:property :Derivation
+inherited-hold :Record sh:property :Generated
+inherited-hold :Record sh:property :Primary
+inherited-hold :Record sh:targetSubjectsOf prov:hadPrimarySource
+inherited-hold :Record sh:targetSubjectsOf prov:wasDerivedFrom
+inherited-hold :Record sh:targetSubjectsOf prov:wasGeneratedBy
+ocean-entry :Cohort sh:minCount
+ocean-entry :Record sh:property :Cohort
+related-releases :Notation sh:minCount
+related-releases :Relation sh:property :Notation
+related-releases :Relation sh:property :Role
+related-releases :Relation sh:property :Target
+related-releases :Relation sh:targetObjectsOf dcat:qualifiedRelation
+related-releases :Relationship sh:minCount
+related-releases :Role sh:minCount
+related-releases :Target sh:minCount
+single-read :Estimate sh:minCount
+single-read :Record sh:property :Estimate
+single-read :Record sh:property :Use
+smolt-abundance :Abundance sh:minCount
+smolt-abundance :Record sh:property :System
+smolt-abundance :System sh:minCount
+stage-survival :Cohort sh:minCount
+stage-survival :Interval sh:minCount
+stage-survival :Method sh:minCount
+stage-survival :Record sh:property :Cohort
+stage-survival :Record sh:property :Method
+stage-survival :Value sh:minCount
+stock-assignment :Fish sh:minCount
+stock-assignment :Group sh:minCount
+stock-assignment :Method sh:minCount
+stock-assignment :Record sh:property :Method

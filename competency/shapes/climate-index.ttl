@@ -11,16 +11,17 @@
 :Record a sh:NodeShape ;
     sh:target [ a sh:SPARQLTarget ; sh:select """
 PREFIX h: <https://w3id.org/smn/profile/integration-harness/>
+PREFIX dct: <http://purl.org/dc/terms/>
 PREFIX iadopt: <https://w3id.org/iadopt/ont/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? h:BasinClimateIndexValue . }
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? h:BasinClimateIndexValue . FILTER NOT EXISTS { ?this dct:temporal ?t . FILTER(!isLiteral(?t)) } }
 """ ] .
 
 :Record sh:property :Variable .
 :Variable a sh:PropertyShape ; sh:path ( sosa:observedProperty iadopt:hasProperty ) ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .
 
 :Record sh:property :Month .
-:Month a sh:PropertyShape ; sh:path dct:temporal ; sh:minCount 1 ; sh:datatype xsd:gYearMonth .
+:Month a sh:PropertyShape ; sh:path dct:temporal ; sh:minCount 1 ; sh:datatype xsd:gYearMonth ; sh:maxCount 1 ; sh:pattern "^-?[0-9]{4,}-(0[1-9]|1[0-2])$" .
 
 :Record sh:property :Index .
 :Index a sh:PropertyShape ; sh:path sosa:hasFeatureOfInterest ; sh:minCount 1 ; sh:nodeKind sh:IRI .
