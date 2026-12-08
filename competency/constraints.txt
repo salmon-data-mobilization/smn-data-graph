@@ -3,10 +3,12 @@ html5rdf==1.2.1
 iniconfig==2.3.1
 jsonschema-specifications==2025.9.1
 owlrl==7.6.2
+oxrdflib==0.5.0
 packaging==26.4
 pluggy==1.7.0
 prettytable==3.19.0
 pygments==2.21.0
+pyoxigraph==0.5.13
 referencing==0.37.0
 rpds-py==2026.9.1
 wcwidth==0.9.6

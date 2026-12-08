@@ -3,11 +3,12 @@ from collections import defaultdict
 import argparse
 
 from jsonschema import Draft202012Validator
-from pyshacl import ShapesGraph, validate
+from pyshacl import validate
 import pytest
 from rdflib import BNode, DCAT, DCTERMS, Graph, Namespace, PROV, RDF, SH, URIRef
 from rdflib.compare import to_canonical_graph
 
+from door import focus_sets as target_nodes
 from test_register import FILES, NS, PREFIXES, ROOT, SCHEMA, expected_term, profile_bytes, read
 
 SOSA, IA, QUDT = (Namespace(NS[k]) for k in ('sosa', 'iadopt', 'qudt'))
@@ -146,16 +147,6 @@ def test_no_activity_kind_walk():
 @pytest.mark.parametrize('path', FILES, ids=lambda p: p.stem)
 def test_shape_cases(path):
     check_shapes(read(path), Graph().parse(ROOT/'shapes'/f'{path.stem}.ttl'))
-
-
-def target_nodes(data, shapes):
-    """Use the validator's target resolver, including targets with no violations."""
-    targets = {}
-    for shape in ShapesGraph(shapes).shapes:
-        if (shape.node, RDF.type, SH.NodeShape) in shapes:
-            shape.set_advanced(True)
-            targets[shape.node] = shape.focus_nodes(data)
-    return targets
 
 
 def unshaped_nodes(data, targets):
