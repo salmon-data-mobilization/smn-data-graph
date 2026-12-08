@@ -26,3 +26,5 @@ jobs:
           python competency/test_term_status.py
       - name: Verify mutation witnesses and pinned constraint survivors
         run: python competency/mutants.py
+      - name: Verify release door mutation witnesses
+        run: python competency/door_mutants.py

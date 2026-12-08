@@ -1,0 +1,9 @@
+<urn:toy:plain> <http://purl.org/dc/terms/accessRights> "care" <urn:toy:g> .
+<urn:toy:plain> <http://purl.org/dc/terms/subject> <urn:toy:item> <urn:toy:g> .
+<urn:toy:typed> <http://purl.org/dc/terms/accessRights> "care"^^<http://www.w3.org/2001/XMLSchema#string> <urn:toy:g> .
+<urn:toy:typed> <http://purl.org/dc/terms/subject> <urn:toy:item> <urn:toy:g> .
+<urn:toy:case> <http://purl.org/dc/terms/accessRights> "CARE" <urn:toy:g> .
+<urn:toy:padded> <http://purl.org/dc/terms/accessRights> " care " <urn:toy:g> .
+<urn:toy:tagged> <http://purl.org/dc/terms/accessRights> "care"@en <urn:toy:g> .
+<urn:toy:iri> <http://purl.org/dc/terms/accessRights> <urn:toy:label> <urn:toy:g> .
+<urn:toy:other> <http://purl.org/dc/terms/accessRights> "other restriction"@en <urn:toy:g> .
