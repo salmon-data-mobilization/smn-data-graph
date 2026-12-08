@@ -298,6 +298,8 @@ def single(view, plan, out):
                     prior_manifest_sha256=view.pins[f'{prior_rel}/manifest.json'], rights=register['rights'], questions=sorted(questions),
                     assumptions=old['assumptions'], keys=dict(old['keys'], absent_slot=ABSENT_KEY), counts=counts,
                     native_only=withheld, join=joined, outputs=rc.tree(out))
+    if 'assumption_evidence' in old:
+        manifest['assumption_evidence'] = old['assumption_evidence']
     write_json(out/'manifest.json', manifest)
 
 

@@ -47,6 +47,10 @@ def pinned(intake, monkeypatch):
     # target stock is present in the domain but has no realized exposure yet.
     monkeypatch.setattr(candidate, 'SYSTEM', {'PSC:99 Test': 'Invented', 'PSC:97 Eligible': 'Invented'})
     prior = root/'prior'; prior.mkdir()
+    assumptions = rules/'assumptions.csv'
+    previous = [dict(r, kind='', terms='', ruled_by='') for r in rc.records(assumptions)]
+    write_csv(assumptions, previous + [dict(id='toy-rule', table='observations', predicate="rights='AK'", statement='Toy ruling.',
+                                           kind='coordinator-inference', terms='[]', ruled_by='toy authority')])
     rc.single_build(root, rc.D2, prior, rc2=True)
     sources = {kind: dict(path=f'{rc.PSC_FETCH}/{name}', sha256=rc.sha(root/rc.PSC_FETCH/name))
                for kind, name in [('summary', rc.PSC), ('detail', rc.DETAIL)]}
@@ -87,6 +91,9 @@ def test_repeated_release_preserves_prior_and_pairs_every_new_row(pinned, tmp_pa
     assert all(r['censor_reason'] == 'N' for r in new)
     assert any('brood absent from summary' in json.loads(r['recipe_evidence'])['pending'] and r['evidence_status'] == 'reproduced' for r in new)
     m = rc.read_json(first/'manifest.json')
+    expected = {'toy-rule':dict(table='observations', predicate="rights='AK'", kind='coordinator-inference', terms=[], ruled_by='toy authority')}
+    assert rc.read_json(pinned/'prior/manifest.json').get('assumption_evidence') == expected
+    assert m.get('assumption_evidence') == expected
     assert m['join']['outside'] == [dict(stock='PSC:98 Other', paths=2, reason='no exposure target; station ruling required')]
     assert m['native_only']['by_stock_and_reason'] == [dict(stock='PSC:98 Other', reason=r, rows=1) for r in sorted(BLOCKS)]
 

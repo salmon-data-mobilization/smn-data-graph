@@ -18,6 +18,7 @@ from salmongraph.graph import L, N
 from salmongraph.io.det import sha256_file
 
 from cohort.release_rules import flag_tokens, parse_holds
+from cohort.mapping_terms import row_mapping
 
 TIME = 'http://www.w3.org/2006/time#'
 node = lru_cache(maxsize=8192)(N)
@@ -53,14 +54,28 @@ def add_unit(variable, unit, add):
         add(code, 'rdfs:label', L(unit))
 
 
-def observation(r, item, add):
+def term_scope(terms, *roles):
+    # Preserve the historical key when this node has no mapped roles.
+    return tuple((role, terms[role]) for role in roles if role in terms)
+
+
+def observation(r, item, add, manifest=None):
     source, prop, stage = r.get('source'), r.get('estimand'), r.get('stage')
+    terms, rulings = row_mapping((r.get('recipe_evidence') or {}).get('terms', []),
+                                 (r.get('assumptions') or '').split(';'), (manifest or {}).get('assumption_evidence', {}))
+    targets = {}
     if prop:
-        variable = local('variable', 'observations', source, prop, stage, r.get('unit'))
-        quantity = local('estimand', source, prop, r.get('unit'))
+        variable = local('variable', 'observations', source, prop, stage, r.get('unit'), *term_scope(terms, 'property_class', 'constraint_value'))
+        quantity = local('estimand', source, prop, r.get('unit'), *term_scope(terms, 'property_class'))
         add(item, 'sosa:observedProperty', variable)
         add(variable, 'iop:hasProperty', quantity)
         add(quantity, 'rdfs:label', L(prop))
+        if 'property_class' in terms:
+            add(quantity, 'rdf:type', terms['property_class'])
+            targets['property_class'] = quantity
+        if 'constraint_value' in terms:
+            add(variable, 'iop:hasConstraint', terms['constraint_value'])
+            targets['constraint_value'] = variable
         if stage:
             add(variable, 'iop:hasConstraint', iri.code('stage', stage))
         add_unit(variable, r.get('unit'), add)
@@ -78,7 +93,26 @@ def observation(r, item, add):
         if basis := r.get('age_basis'):
             assignment = local('age-assignment', item)
             add(assignment, 'dcterms:subject', field)
-            add(assignment, 'rdf:value', iri.code('age-basis', basis))
+            if 'age_basis_value' in terms:
+                add(assignment, 'rdf:value', terms['age_basis_value'])
+                add(assignment, 'dcterms:source', iri.code('age-basis', basis))
+                targets['age_basis_value'] = assignment
+            else:
+                add(assignment, 'rdf:value', iri.code('age-basis', basis))
+    if targets.keys() != terms.keys():
+        raise ValueError('mapped role missing native field')
+    for token, approved in rulings:
+        act = local('inference', item, token)
+        assoc = local('association', act)
+        plan = iri.code('assumption', token)
+        # A shared variable is not itself the inferred observation. Only the age
+        # assignment has its own row-local node; other inferences qualify the row.
+        for target in {targets['age_basis_value'] if role == 'age_basis_value' else item for role in approved} or {item}:
+            add(target, 'prov:wasGeneratedBy', act)
+        add(act, 'dcterms:type', 'https://w3id.org/smn/profile/integration-harness/CoordinatorInference')
+        add(act, 'prov:qualifiedAssociation', assoc)
+        add(assoc, 'prov:hadPlan', plan)
+        add(plan, 'rdf:type', 'prov:Plan')
 
 
 def exposure(r, item, add):
@@ -249,7 +283,10 @@ def project(folder: Path, output: Path):
                         add(item, 'smn:broodYear', year(r['brood_year']))
                     if r.get('value') is not None:
                         add(item, 'sosa:hasSimpleResult', numeric(r['value']))
-                    emit(r, item, add)
+                    if emit is observation:
+                        emit(r, item, add, manifest)
+                    else:
+                        emit(r, item, add)
                 lineage(r, item, add)
                 assess(r, item, manifest, add)
                 if len(batch) >= 32000:

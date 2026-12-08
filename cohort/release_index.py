@@ -159,6 +159,8 @@ def build(prior, root, out, digest, population, years, rules, d2_manifest):
         write_package(stage/'sdp', tables, old['rights'], old['assumptions'], dataset=PROFILE)
         rc3.write_json(stage/'join.json', joined)
         manifest = {k: old[k] for k in ('use', 'keys', 'rights', 'assumptions', 'questions', 'native_only')}
+        if 'assumption_evidence' in old:
+            manifest['assumption_evidence'] = old['assumption_evidence']
         sources = [f'{rc.FETCH}/{name}' for name in ('manifest.json', *(n for _, n, _ in FILES))]
         sources += [f'{rules}/{n}.csv' for n in ('assumptions', 'contested_scope', 'holds_by_rights', 'held_values')
                     if f'{rules}/{n}.csv' in old['inputs']]
