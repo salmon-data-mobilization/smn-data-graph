@@ -14,6 +14,7 @@ from pathlib import Path
 import duckdb
 
 from cohort.calendar import Age
+from cohort.mapping_terms import assumption_evidence
 from cohort.d1_join import FULL_AGES, _compare_admitted, key as path_key, records
 from cohort import recipe_evidence as policy
 from cohort import exposure_usgs
@@ -317,6 +318,7 @@ def single_build(root, d2, out, cfg=Inputs(), rc2=False):
     held = set(by_key(records(held_path), 'row_id')) if held_path.exists() else set()
     assumptions = by_key(records(root / cfg.rules / 'assumptions.csv'), 'id')
     statements = {k: v['statement'] for k, v in assumptions.items()}
+    ruled = assumption_evidence(assumptions.values())
     require(statements.get('A1-kvichak-iliamna-proxy') == exposure_usgs.ASSUMPTION, 'A1 differs from USGS assumption')
     require(all(k != 'none' and ';' not in k and v['statement'].strip() and v['table'] in TABLES for k, v in assumptions.items()), 'bad assumption')
     evidence = evidence_inputs(root, pins, cfg)
@@ -352,6 +354,8 @@ def single_build(root, d2, out, cfg=Inputs(), rc2=False):
                         tools={pkg: version(pkg) for pkg in ('metasalmonpy', 'duckdb')}, outputs=tree(out))
     if denied:
         manifest['abstained'] = denied.report()
+    if ruled:
+        manifest['assumption_evidence'] = ruled
     require(inventory(root, d2, cfg) == pins, 'input changed during build')
     (out / 'manifest.json').write_text(json.dumps(manifest, sort_keys=True, indent=2) + '\n', encoding='utf-8')
 
@@ -359,9 +363,10 @@ def single_build(root, d2, out, cfg=Inputs(), rc2=False):
 def check(out, other=None):
     manifest = read_json(out / 'manifest.json')
     require({k: v for k, v in tree(out).items() if k != 'manifest.json'} == manifest['outputs'], 'output hash mismatch')
-    if manifest.get('profile') in ('cohort-rc3', 'cohort-rc4'):
+    layout = manifest.get('mapping_layout', manifest.get('profile'))
+    if layout in ('cohort-rc3', 'cohort-rc4'):
         from cohort import release_rc3, release_index
-        verifier = release_rc3 if manifest['profile'] == release_rc3.PROFILE else release_index
+        verifier = release_rc3 if layout == release_rc3.PROFILE else release_index
         verifier.check(out, manifest)
         if other:
             require(tree(out) == tree(other), 'two builds differ')
@@ -416,6 +421,11 @@ def main():
     i.add_argument('--brood-years', nargs=2, type=int, required=True, metavar=('START', 'END'))
     i.add_argument('--rules', required=True, help='intake-relative RC3-pinned release policy directory')
     i.add_argument('--d2-manifest', required=True, help='intake-relative RC3-pinned D2 manifest')
+    m = sub.add_parser('derive-mappings', help='apply pinned assumptions and one named recipe measure to a scored release')
+    for name in ('prior', 'intake', 'output', 'assumptions', 'recipe'):
+        m.add_argument(name, type=Path)
+    for name in ('measure', 'profile', 'trusted-manifest-sha256', 'assumptions-sha256', 'recipe-sha256'):
+        m.add_argument('--'+name, required=True)
     c = sub.add_parser('check')
     c.add_argument('output', type=Path)
     c.add_argument('other', type=Path, nargs='?')
@@ -429,6 +439,10 @@ def main():
         from cohort import release_index
         release_index.build(args.prior, args.intake, args.output, args.trusted_manifest_sha256, args.population,
                             args.brood_years, args.rules, args.d2_manifest)
+    elif args.command == 'derive-mappings':
+        from cohort import release_mappings
+        release_mappings.build(args.prior, args.intake, args.output, args.assumptions, args.recipe, args.measure,
+                               args.profile, args.trusted_manifest_sha256, args.assumptions_sha256, args.recipe_sha256)
     else:
         check(args.output, args.other)
     print(json.dumps(read_json(args.output / 'manifest.json')['join'], sort_keys=True))

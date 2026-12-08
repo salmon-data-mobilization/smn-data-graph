@@ -148,6 +148,8 @@ basis = 'fry year'
 offset = 1
 
 [[measure]]
+id = 'recruit-age'
+terms = [{role = 'age_basis_value', iri = 'https://w3id.org/smn/GilbertRichAgeNotation'}]
 stage = 'recruit'
 estimand = 'returning recruits'
 source = 'summary'
