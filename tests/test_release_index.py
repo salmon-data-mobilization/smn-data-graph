@@ -124,7 +124,8 @@ def test_build_selects_full_age_paths_and_records_requested_domain(tmp_path, mon
         (root/name).touch()
     join = dict(domain=index.rc3.domain())
     old = dict(profile=index.rc3.PROFILE, join=join, inputs=rc.tree(root), outputs=rc.tree(prior),
-               use={}, keys={}, rights={}, assumptions={}, questions=[], native_only={})
+               use={}, keys={}, rights={}, assumptions={'toy':'Toy ruling.'}, questions=[], native_only={},
+               assumption_evidence={'toy':dict(kind='coordinator-inference', terms=[], ruled_by='toy authority')})
     index.rc3.write_json(prior/'manifest.json', old)
     assess = Mock(return_value=None)
     monkeypatch.setattr(index, 'assessed', assess)
@@ -133,6 +134,7 @@ def test_build_selects_full_age_paths_and_records_requested_domain(tmp_path, mon
     monkeypatch.setattr(index, 'audit', Mock(return_value=(dict(legacy=join), {})))
 
     index.build(prior, root, out, rc.sha(prior/'manifest.json'), stock, years, 'rules', 'original.json')
+    assert rc.read_json(out/'manifest.json').get('assumption_evidence') == old['assumption_evidence']
     assert rc.read_json(out/'manifest.json')['index_domain'] == dict(
         stocks=[stock], brood_year_scope=list(years), age_bases=sorted(index.FULL_AGES))
     assess.assert_called_once_with(root, old, [(stock, 2060, '1.2'), (stock, 2061, '1.2')], 'rules', 'original.json')

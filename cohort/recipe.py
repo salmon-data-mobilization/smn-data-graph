@@ -9,6 +9,8 @@ from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
 
+from cohort.mapping_terms import bindings
+
 
 DEFAULT = Path(__file__).with_name('recipes')/'chilko.toml'
 
@@ -74,11 +76,16 @@ def validate(r):
                 check['fixture'] in r['sources'] and '{year}' in check['slot'] and
                 check['relation'] in ('independent','dependent','pending') and all(check.values()),'invalid reference locator')
     expanded=set()
+    ids=set()
     for m in r['measure']:
         require(m['source'] in ('summary','detail') and m['estimand'] and m['basis'],'unknown authority or facet')
         require(('added_column' in m) == ('added_broods' in r), 'partial added column declaration')
-        require(set(m)<=set('stage estimand source column added_column basis offset age age_basis expand pending witness compare terms'.split()),'unknown measure field')
-        require(all(re.fullmatch(r'(https?://|urn:)\S+',t) for t in m.get('terms',[])),'invalid term IRI')
+        require(set(m)<=set('id stage estimand source column added_column basis offset age age_basis expand pending witness compare terms'.split()),'unknown measure field')
+        terms = bindings(m.get('terms', []))
+        require(not terms or 'id' in m, 'mapped measure requires an id')
+        if 'id' in m:
+            require(isinstance(m['id'], str) and re.fullmatch('[a-z][a-z0-9-]*', m['id']) and m['id'] not in ids, 'invalid or duplicate measure id')
+            ids.add(m['id'])
         ages=r['ages'] if 'expand' in m else [m.get('age','')]
         if 'expand' in m:
             require(m['expand']=='ages' and ('{age}' in m['column'] or m['source']=='detail'),'invalid age expansion')
