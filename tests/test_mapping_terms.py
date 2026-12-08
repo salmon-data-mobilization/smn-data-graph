@@ -15,7 +15,7 @@ from test_rdf_view import REGISTER, iri, project, query, question, release, sha2
 SMN = 'https://w3id.org/smn/'
 GR = dict(role='age_basis_value', iri=SMN+'GilbertRichAgeNotation')
 EU = dict(role='age_basis_value', iri=SMN+'EuropeanAgeNotation')
-STAGE = dict(role='constraint_value', iri='http://vocab.nerc.ac.uk/collection/S11/current/S1173/')
+STAGE = dict(role='constraint_value', iri='https://example.org/toy/Stage')
 PROP = dict(role='property_class', iri=SMN+'Abundance')
 
 
@@ -27,8 +27,7 @@ def test_measure_terms(tmp_path):
     assert [p['terms'] for p in proofs] == [[GR] if o['stage'] == 'recruit' else [] for o in obs]
     for invalid, error in [([GR['iri']], 'term-structure'), ([dict(GR, role='basis')], 'term-role'),
                            ([dict(GR, iri=GR['iri'].replace('https:', 'http:'))], 'term-not-subject'),
-                           ([EU, GR], 'term-role'), ([dict(STAGE, iri=STAGE['iri'].replace('http:', 'https:'))], 'term-not-subject'),
-                           ([dict(STAGE, iri=STAGE['iri']+'1/')], 'term-not-subject')]:
+                           ([EU, GR], 'term-role'), ([STAGE], 'term-not-subject')]:
         m['terms'] = invalid
         with pytest.raises(ValueError, match=error):
             recipe.validate(r)
@@ -104,13 +103,38 @@ def mapped_release(root, version, mapped):
     return dest
 
 
-def test_mapping_scope(tmp_path):
+def test_mapping_scope(tmp_path, monkeypatch):
+    # A synthetic pin admits the invented constraint in this test alone.
+    import hashlib
+    snap = tmp_path/'toy.ttl'
+    snap.write_text(f"<{STAGE['iri']}> a <urn:toy:Category> .", encoding='utf-8')
+    monkeypatch.setitem(mapping_terms.PINS, snap, hashlib.sha256(snap.read_bytes()).hexdigest())
+    mapping_terms.subjects.cache_clear()
+    try:
+        check_mapping_scope(tmp_path)
+    finally:
+        mapping_terms.subjects.cache_clear()
+
+
+def check_mapping_scope(tmp_path):
     store = Store()
     for version, mapped in [('mapped', True), ('plain', False)]:
         store.load(path=mapped_release(tmp_path, version, mapped), format=RdfFormat.N_QUADS)
     def obs(version, row):
         return iri.obs('cohort', version, 'observations', row)
-    assert shape_targets(store, 'smolt-abundance', 'Record') == {obs('mapped', 'one')}
+    assert not shape_targets(store, 'smolt-abundance', 'Record')  # a toy constraint is not the registered one
+    def nodes(version, row):
+        pairs = list(query(store, f'''SELECT DISTINCT ?v ?q WHERE {{ <{obs(version,row)}> sosa:observedProperty ?v . ?v iadopt:hasProperty ?q }}'''))
+        assert len(pairs) == 1
+        pair, = pairs
+        return pair['v'], pair['q']
+    plain = nodes('plain', 'two')
+    assert all(nodes('mapped', r) == plain for r in ('two', 'inferred', 'declared', 'alternative'))
+    typed = nodes('mapped', 'inferred-other-role')
+    constrained = nodes('mapped', 'one')
+    assert typed[0] != plain[0] and typed[1] != plain[1]
+    assert constrained[0] != typed[0] and constrained[1] == typed[1]
+    assert [r['v'] for r in query(store, f"SELECT DISTINCT ?v WHERE {{ ?v iadopt:hasConstraint <{STAGE['iri']}> }}")] == [constrained[0]]
     assert {r['row'].value for r in query(store, 'SELECT ?row WHERE { ?row sosa:observedProperty/iadopt:hasProperty/rdf:type smn:Abundance }')} == {
         obs('mapped', x) for x in ('one', 'inferred-other-role')}
     assert not query(store, f'''ASK {{ <{obs('mapped','one')}> sosa:observedProperty ?v . <{obs('plain','one')}> sosa:observedProperty ?v }}''')
@@ -151,6 +175,12 @@ def test_assumption_file(tmp_path):
     rows[1].update(kind='coordinator-inference', ruled_by='')
     with pytest.raises(ValueError, match='attributed inference'):
         read()
+    rows[1]['kind'] = ''
+    with pytest.raises(ValueError, match='terms require coordinator-inference'):
+        read()
+    rows[1].update(kind='coordinator-inference', ruled_by='toy', table='exposures')
+    with pytest.raises(ValueError, match='observation scope'):
+        read()
     rows.pop()
     for k in ('terms','kind'):
         del rows[0][k]
@@ -160,7 +190,13 @@ def test_assumption_file(tmp_path):
         read()
 
 
-def test_conflicting_sources(tmp_path):
+@pytest.mark.parametrize(('kind', 'term', 'error'), [
+    ('coordinator-inference', GR, 'conflicting row term evidence'),
+    ('coordinator-inference', EU, 'conflicting row term evidence'),
+    ('', EU, 'terms require coordinator-inference'),
+    ('unrecognized', EU, 'unknown assumption kind'),
+])
+def test_conflicting_sources(tmp_path, kind, term, error):
     folder = tmp_path/'r'
     release(folder)
     src = folder/'observations.parquet'
@@ -170,8 +206,36 @@ def test_conflicting_sources(tmp_path):
         db.table('obs').write_parquet(str(src))
     path = folder/'manifest.json'
     manifest = json.loads(path.read_bytes())
-    manifest.update(assumption_evidence={'A-toy':dict(kind='', terms=[EU])})
+    manifest.update(assumption_evidence={'A-toy':dict(kind=kind, terms=[term])})
     manifest['outputs'][src.name] = sha256_file(src)
+    path.write_text(json.dumps(manifest), encoding='utf-8')
+    with pytest.raises(ValueError, match=error):
+        project(folder, tmp_path/'v')
+
+
+def test_missing_target(tmp_path):
+    folder = tmp_path/'r'
+    release(folder)
+    src = folder/'observations.parquet'
+    with duckdb.connect() as db:
+        db.read_parquet(str(src)).create('obs')
+        db.execute('UPDATE obs SET age_basis=NULL, recipe_evidence=?', [json.dumps(dict(records=[], pending=[], terms=[GR]))])
+        db.table('obs').write_parquet(str(src))
+    path = folder/'manifest.json'
+    manifest = json.loads(path.read_bytes())
+    manifest['outputs'][src.name] = sha256_file(src)
+    path.write_text(json.dumps(manifest), encoding='utf-8')
+    with pytest.raises(ValueError, match='mapped role missing native field'):
+        project(folder, tmp_path/'v')
+
+
+def test_conflicting_rulings(tmp_path):
+    folder = tmp_path/'r'
+    release(folder)
+    path = folder/'manifest.json'
+    manifest = json.loads(path.read_bytes())
+    manifest['assumption_evidence'] = {k:dict(kind='coordinator-inference', terms=[term])
+                                       for k, term in [('A-toy', GR), ('B-toy', EU)]}
     path.write_text(json.dumps(manifest), encoding='utf-8')
     with pytest.raises(ValueError, match='conflicting row term evidence'):
         project(folder, tmp_path/'v')

@@ -6,8 +6,7 @@ from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / 'competency/snapshots'
-PINS = {'aae8d569749c455baeaf1bf2bf3712ffba3f65bc/smn.ttl': 'b8dfc3e9049560f7e303880389b7cd6d725d4052ac79a684928c3254ff0f5d03',
-        'nvs-s11-v1/S1173.ttl': 'f16d69d7eb3d550cb8b51f2dedacc1f32e594d0f0572d43adb8da14489b0bde1'}
+PINS = {'aae8d569749c455baeaf1bf2bf3712ffba3f65bc/smn.ttl': 'b8dfc3e9049560f7e303880389b7cd6d725d4052ac79a684928c3254ff0f5d03'}
 ROLES = ('age_basis_value', 'property_class', 'constraint_value')
 
 
@@ -49,8 +48,32 @@ def assumption_evidence(rows):
         bindings(terms)
         if kind not in ('', 'coordinator-inference'):
             raise ValueError('unknown assumption kind')
+        if terms and not kind:
+            raise ValueError('assumption terms require coordinator-inference')
         if kind or terms:
             if r['table'] != 'observations' or (kind and not r.get('ruled_by', '').strip()):
                 raise ValueError('mapping requires observation scope and attributed inference')
             evidence[r['id']] = {**{k: v for k, v in r.items() if k not in ('id', 'statement')}, 'kind': kind, 'terms': terms}
     return evidence
+
+
+def row_mapping(recipe_terms, tokens, evidence):
+    """Resolve a row without attributing any recipe declaration to a ruling."""
+    declared = bindings(recipe_terms)
+    terms = declared.copy()
+    rulings = []
+    for token in tokens:
+        rule = evidence.get(token)
+        if rule is None:
+            continue
+        approved = bindings(rule['terms'])
+        if rule['kind'] == 'coordinator-inference':
+            rulings.append((token, approved))
+        elif rule['kind'] != '':
+            raise ValueError('unknown assumption kind')
+        elif approved:
+            raise ValueError('assumption terms require coordinator-inference')
+        for role, value in approved.items():
+            if role in declared or terms.setdefault(role, value) != value:
+                raise ValueError('conflicting row term evidence')
+    return terms, rulings

@@ -1,0 +1,53 @@
+schema = 1
+edition = 'toy-edition'
+row_set = 'summary'
+ages = ['42']
+notation = 'Gilbert-Rich'
+rights = 'PSC'
+holds = ['local-only', 'redistribution-unconfirmed']
+assumptions = []
+near_misses = ['A shared label does not establish a mapping.']
+
+[identity]
+code = '88'
+name = 'Example'
+evidence = 'toy source key'
+mapping_conflict = 'no crosswalk'
+
+[sources.summary]
+path = 'summary.csv'
+sha256 = 'SUMMARY_PIN'
+key = ['production_stock_code', 'broodyr']
+[sources.detail]
+path = 'detail.csv'
+sha256 = 'DETAIL_PIN'
+key = ['production_stock_code', 'broodyr', 'age']
+return_key = ['production_stock_code', 'returnyr']
+[censor]
+rule = 'missing required age or explicit brood year'
+years = []
+[flags]
+brood = []
+return = []
+[expect]
+locators = ['summary:aged42', 'summary:unaged']
+stages = ['toy stage']
+
+[[measure]]
+id = 'aged'
+stage = 'toy stage'
+source = 'summary'
+column = 'aged{age}'
+estimand = 'toy aged count'
+expand = 'ages'
+basis = 'toy return'
+terms = [{role='age_basis_value', iri='https://w3id.org/smn/GilbertRichAgeNotation'}]
+
+[[measure]]
+id = 'unaged'
+stage = 'toy stage'
+source = 'summary'
+column = 'unaged'
+estimand = 'toy unaged count'
+offset = 0
+basis = 'toy survey'

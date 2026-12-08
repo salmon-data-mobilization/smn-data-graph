@@ -18,7 +18,7 @@ from salmongraph.graph import L, N
 from salmongraph.io.det import sha256_file
 
 from cohort.release_rules import flag_tokens, parse_holds
-from cohort.mapping_terms import bindings
+from cohort.mapping_terms import row_mapping
 
 TIME = 'http://www.w3.org/2006/time#'
 node = lru_cache(maxsize=8192)(N)
@@ -54,33 +54,19 @@ def add_unit(variable, unit, add):
         add(code, 'rdfs:label', L(unit))
 
 
-def mapping(r, manifest):
-    terms = bindings((r.get('recipe_evidence') or {}).get('terms', []))
-    rulings = []
-    for token in (r.get('assumptions') or '').split(';'):
-        rule = manifest.get('assumption_evidence', {}).get(token)
-        if rule is None:
-            continue
-        approved = bindings(rule['terms'])
-        for role, value in approved.items():
-            if terms.setdefault(role, value) != value:
-                raise ValueError('conflicting row term evidence')
-        if rule['kind'] == 'coordinator-inference':
-            rulings.append((token, approved))
-        elif rule['kind'] != '':
-            raise ValueError('unknown assumption kind')
-    return terms, rulings
+def term_scope(terms, *roles):
+    # Preserve the historical key when this node has no mapped roles.
+    return tuple((role, terms[role]) for role in roles if role in terms)
 
 
 def observation(r, item, add, manifest=None):
     source, prop, stage = r.get('source'), r.get('estimand'), r.get('stage')
-    terms, rulings = mapping(r, manifest or {})
-    # Empty evidence keeps the historical keys. Mapped keys include the whole tuple.
-    scope = (r.get('source_version'), sorted(terms.items())) if terms else ()
+    terms, rulings = row_mapping((r.get('recipe_evidence') or {}).get('terms', []),
+                                 (r.get('assumptions') or '').split(';'), (manifest or {}).get('assumption_evidence', {}))
     targets = {}
     if prop:
-        variable = local('variable', 'observations', source, prop, stage, r.get('unit'), *scope)
-        quantity = local('estimand', source, prop, r.get('unit'), *scope)
+        variable = local('variable', 'observations', source, prop, stage, r.get('unit'), *term_scope(terms, 'property_class', 'constraint_value'))
+        quantity = local('estimand', source, prop, r.get('unit'), *term_scope(terms, 'property_class'))
         add(item, 'sosa:observedProperty', variable)
         add(variable, 'iop:hasProperty', quantity)
         add(quantity, 'rdfs:label', L(prop))

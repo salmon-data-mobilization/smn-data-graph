@@ -11,7 +11,7 @@ from pathlib import Path
 import duckdb
 
 from cohort import recipe, recipe_evidence, release as rc, release_index, release_rc3
-from cohort.mapping_terms import assumption_evidence
+from cohort.mapping_terms import assumption_evidence, row_mapping
 from cohort.release_package import write_package
 
 
@@ -60,7 +60,7 @@ def decisions(path, old):
     return list(rules.values()), statements, evidence
 
 
-def apply(prior, out, rules, existing, slots):
+def apply(prior, out, rules, existing, evidence, slots):
     with duckdb.connect(config={'threads': 1}) as db, duckdb.connect(config={'threads': 1}) as io:
         io.read_parquet(str(prior/'observations.parquet')).create('observations')
         for table in rc.TABLES:
@@ -76,6 +76,8 @@ def apply(prior, out, rules, existing, slots):
                 rc.require(tokens & existing.keys() == before, 'predecessor assumption scope differs')
                 if table == 'observations':
                     proof = paired_terms(row, slots)
+                    if tokens & evidence.keys():
+                        row_mapping(json.loads(proof)['terms'] if proof else [], sorted(tokens), evidence)
                     if tokens != before or proof != row['recipe_evidence']:
                         io.execute('UPDATE observations SET recipe_evidence=?, assumptions=? WHERE row_id=?',
                                    [proof, ';'.join(sorted(tokens)) or 'none', rid])
@@ -103,7 +105,7 @@ def build(prior, root, out, assumptions, recipe_path, measure, profile, manifest
         stage.mkdir()
         for name in ('exposures.parquet', 'native_only.parquet', 'join.json', 'inventory.json'):
             shutil.copyfile(prior/name, stage/name)
-        apply(prior, stage, rules, old['assumptions'], slots)
+        apply(prior, stage, rules, old['assumptions'], evidence, slots)
         tables = release_index.tables_at(stage)
         write_package(stage/'sdp', tables, old['rights'], statements, dataset=profile)
         manifest = dict(old, profile=profile, mapping_layout=layout, prior_manifest_sha256=manifest_pin,
