@@ -5,6 +5,7 @@ from pathlib import Path
 from shutil import copytree, ignore_patterns
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -54,6 +55,18 @@ def test_release_report(tmp_path):
     assert (output / 'report.json').read_bytes() == retained
 
 
+def test_node_shape_focus_counts(tmp_path):
+    view = tmp_path / 'toy.nq'
+    view.write_text(VIEW)
+    output = tmp_path / 'report'
+    result = cli(view, output)
+    assert result.returncode == 0, result.stderr
+    hold = json.loads((output / 'report.json').read_bytes())['questions']['inherited-hold']
+    # The held assessment is also a rights subject; no activity was checked.
+    assert hold['focus_counts'] == {f'urn:smn:shape:inherited-hold:{shape}': n for shape, n in
+                                    [('Assessment', 1), ('Rights', 3), ('Record', 1), ('Activity', 0)]}
+
+
 @pytest.mark.parametrize('needle,replacement', [('"care"^^', '"Care"^^'), ('"CARE"', '"other"')])
 def test_bad_control_writes_nothing(tmp_path, needle, replacement):
     package = sandbox_register(tmp_path)
@@ -101,7 +114,8 @@ query = """SELECT ?first ?answer ?absent WHERE {
     (package / 'questions/toy.toml').write_text(question + '[profile]\n' + pin)
     (package / 'shapes/toy.ttl').write_text('''@prefix sh: <http://www.w3.org/ns/shacl#> .
         <urn:toy:Receiver> a sh:NodeShape ; sh:targetSubjectsOf <urn:toy:points> .''')
-    profile, = (package / 'snapshots').glob('*/*.ttl')
+    pinned = tomllib.loads(pin)
+    profile = package / 'snapshots' / pinned['commit'] / Path(pinned['file']).name
     old_digest = sha256(profile.read_bytes()).hexdigest()
     with profile.open('a') as f:
         f.write('\n<urn:toy:profile> <urn:toy:enables> <urn:toy:a>, <urn:toy:z> ; '

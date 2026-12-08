@@ -52,7 +52,8 @@ def focus_sets(data, shapes):
 
 def validate_shape(data, key):
     shapes = shape_graph(key)
-    targets = set().union(*focus_sets(data, shapes).values())
+    by_shape = focus_sets(data, shapes)
+    targets = set().union(*by_shape.values())
     ok, report, _ = validate(data, shacl_graph=shapes, advanced=True, inference='none',
                              do_owl_imports=False, inplace=True)
     if not isinstance(report, Graph):
@@ -69,14 +70,15 @@ def validate_shape(data, key):
         groups[str(source), tuple(map(str, steps))] += 1
     if ok != (not failures):
         raise ValueError(f'{key}: SHACL verdict disagrees with results')
-    return targets, failures, groups
+    counts = {str(shape): len(nodes) for shape, nodes in by_shape.items()}
+    return targets, failures, groups, counts
 
 
 def string_controls():
     store = Store()
     with (ROOT / 'controls/hold-label.nq').open('rb') as file:
         load_view(store, file)
-    targets, failures, groups = validate_shape(dataset(store), 'inherited-hold')
+    targets, failures, groups, _ = validate_shape(dataset(store), 'inherited-hold')
     bad = {'case', 'padded', 'tagged', 'iri'}
     expected = {URIRef('urn:toy:' + s) for s in bad}
     expected_group = ('urn:smn:shape:inherited-hold:HoldLabel', (PREFIXES['dct'] + 'accessRights',))
@@ -99,7 +101,7 @@ def register():
 
 
 def question_report(data, key, question):
-    targets, failures, groups = validate_shape(data, key)
+    targets, failures, groups, counts = validate_shape(data, key)
     result = data.query(SPARQL + question['query'])
     rows, answered = [], set()
     for row in result:
@@ -113,7 +115,7 @@ def question_report(data, key, question):
         return sorted(n.n3() for n in nodes)
 
     return targets, {
-        'columns': list(map(str, result.vars)), 'rows': sorted(rows),
+        'columns': list(map(str, result.vars)), 'rows': sorted(rows), 'focus_counts': counts,
         'status': 'not checked' if not targets else ('fails' if failures else 'conforms'),
         'targeted': names(targets), 'conforming': names(targets - failures), 'failing': names(failures),
         'answered': names(answered), 'answered_unchecked': names(answered - targets),

@@ -11,6 +11,8 @@ REPORT = 'test_release_report'
 SCOPE = 'test_register_and_release_boundaries'
 CONTROL = 'test_bad_control_writes_nothing'
 INPUT = 'test_inconsistent_inputs_fail_closed'
+PARITY = 'test_engine_parity.py::test_engine_parity[abundance-error]'
+ABUNDANCE = '?this dct:subject ?item . ?item sosa:observedProperty/iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance'
 MUTANTS = [
     ('zero targets conform', "'not checked' if not targets", "'conforms' if not targets", REPORT),
     ('only failing nodes targeted', "'targeted': names(targets)", "'targeted': names(failures)", REPORT),
@@ -46,29 +48,37 @@ MUTANTS = [
     ('input rewritten', 'load_view(writer, file)', "load_view(writer, file)\n            view.write_bytes(b'')", REPORT),
     ('earlier report overwritten', "raise FileExistsError('use a new output directory')",
      "(output / 'report.json').unlink()\n        output.rmdir()", REPORT),
+    ('idle node shape hidden', 'in by_shape.items()}', 'in by_shape.items() if nodes}', 'test_node_shape_focus_counts'),
+    ('uncorrelated error target', 'FILTER(NOT EXISTS { ?this dct:subject ?item } ||\n         EXISTS { ' + ABUNDANCE + ' })',
+     '{ FILTER NOT EXISTS { ?this dct:subject ?item } }\n  UNION { ' + ABUNDANCE + ' }', PARITY, 'shapes/abundance-error.ttl'),
+    ('door reports conforming nodes as targets', "'targeted': names(targets)", "'targeted': names(targets - failures)", PARITY),
+    ('door loses one failing node', "'failing': names(failures)", "'failing': names(failures)[1:]", PARITY),
+    ('door undercounts violations', 'count=count)', 'count=count-1)', PARITY),
+    ('door reorders SELECT columns', 'list(map(str, result.vars))', 'list(map(str, reversed(result.vars)))', PARITY),
+    ('door repeats a SELECT row', "'rows': sorted(rows)", "'rows': sorted(rows + rows[:1])", PARITY),
 ]
 
 
-def check(folder, test=''):
-    path = 'competency/test_door.py' + ('::' + test if test else '')
-    return subprocess.run([sys.executable, '-m', 'pytest', '-q', path], cwd=folder,
+def check(folder, *tests):
+    return subprocess.run([sys.executable, '-m', 'pytest', '-q', *tests], cwd=folder,
                           capture_output=True, text=True)
 
 
 def run():
-    baseline = check(ROOT.parent)
+    baseline = check(ROOT.parent, 'competency/test_door.py', 'competency/test_engine_parity.py')
     if baseline.returncode:
         raise RuntimeError(baseline.stdout + baseline.stderr)
-    for name, before, after, witness in MUTANTS:
+    for name, before, after, witness, *file in MUTANTS:
         with TemporaryDirectory() as directory:
             package = copytree(ROOT, Path(directory) / 'competency', ignore=ignore_patterns('__pycache__'))
-            path = package / 'door.py'
+            path = package / (file[0] if file else 'door.py')
             text = path.read_text()
             if text.count(before) != 1:
                 raise ValueError(f'{name}: mutation site changed')
             path.write_text(text.replace(before, after))
-            result = check(directory, witness)
-            if result.returncode != 1 or f'FAILED competency/test_door.py::{witness}' not in result.stdout:
+            test = 'competency/' + (witness if '::' in witness else 'test_door.py::' + witness)
+            result = check(directory, test)
+            if result.returncode != 1 or f'FAILED {test}' not in result.stdout:
                 raise RuntimeError(f'{name}: no witness\n{result.stdout}{result.stderr}')
             print(f'killed: {name} ({witness})', flush=True)
 
