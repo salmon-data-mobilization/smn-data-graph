@@ -6,6 +6,7 @@ One line per feature: the command to run and the document to read. Add a feature
 |---|---|---|
 | Competency question register (invented fixtures) | `python -m pytest -q competency` | [competency.md](competency.md) |
 | Check a local release view against the competency register | `python -m competency.door VIEW.nq NEW_OUTPUT_DIR` | [Competency door](competency.md#competency-door) |
+| Score an active split or selected case IDs; seal confirmation keys | `python -m heldout.score --help`; `python -m heldout.seal --help` | [Public slot kinds, private keys and reports](heldout.md) |
 | Cohort store (D1 → Parquet, DuckDB, generated RDF) | `python -m cohort.slice build EXPORT NEW_STORE --dataset ID` | [cohort.md](cohort.md) |
 | SDP observations into the cohort store | `python -m cohort.slice sdp PACKAGE NEW_OUTPUT --table T --structure S` | [cohort.md](cohort.md#direct-sdp-input) |
 | PSC population D1 and policy evidence | `python -m cohort.recipe RECIPE.toml INTAKE NEW_OUTPUT` | [recipes.md](recipes.md) |

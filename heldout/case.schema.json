@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Held-out case with private answer key",
+  "type": "object", "additionalProperties": false,
+  "required": ["case_id", "split", "source_kind", "request", "inputs", "provenance", "status", "key"],
+  "properties": {
+    "case_id": {"$ref":"#/$defs/id"},
+    "split": {"enum":["regression", "development", "confirmation"]},
+    "source_kind": {"enum":["pdf_table", "publisher_table", "api_series", "dwc_archive"]},
+    "request": {
+      "type":"object", "additionalProperties":false, "required":["text", "target", "population_or_unit", "years", "categories", "slots"],
+      "properties": {
+        "text":{"$ref":"#/$defs/text"}, "target":{"$ref":"#/$defs/text"}, "population_or_unit":{"$ref":"#/$defs/text"},
+        "years":{"type":"array", "items":{"type":"integer"}},
+        "slots":{"type":"array", "items":{
+          "type":"object", "additionalProperties":false, "required":["slot_id", "kind"],
+          "properties":{"slot_id":{"$ref":"#/$defs/text"}, "kind":{"enum":["quantity", "category"]}, "unit":{"$ref":"#/$defs/text"}},
+          "if":{"properties":{"kind":{"const":"quantity"}}}, "then":{"required":["unit"]}, "else":{"properties":{"unit":false}}
+        }},
+        "categories":{"type":"object", "additionalProperties":{
+          "type":"array", "minItems":2, "uniqueItems":true, "items":{"$ref":"#/$defs/text", "not":{"const":"unfit"}}
+        }}
+      }
+    },
+    "inputs": {"type":"array", "minItems":1, "items":{
+      "type":"object", "additionalProperties":false, "required":["path", "sha256", "url", "retrieved_utc"],
+      "properties":{"path":{"$ref":"#/$defs/text"}, "sha256":{"$ref":"#/$defs/hash"}, "url":{"type":"string", "pattern":"^(https?://[^/\\s]+|file:///[^/\\s]\\S*$)"}, "retrieved_utc":{"$ref":"#/$defs/utc"}}
+    }},
+    "provenance":{"type":"object", "additionalProperties":false, "required":["seeded_from", "fixed_utc"], "properties":{"seeded_from":{"$ref":"#/$defs/text"}, "fixed_utc":{"$ref":"#/$defs/utc"}}},
+    "status":{"oneOf":[{"const":"active"}, {"type":"object", "additionalProperties":false, "required":["retired", "cause"], "properties":{"retired":{"type":"string", "format":"date"}, "cause":{"$ref":"#/$defs/text"}}}]},
+    "key": {
+      "type":"object", "additionalProperties":false, "required":["slots", "must_find", "near_misses", "escalation", "provenance"],
+      "properties": {
+        "slots":{"type":"array", "items":{"$ref":"#/$defs/slot"}}, "must_find":{"type":"array", "items":{"allOf":[{"$ref":"#/$defs/slot"}, {"properties":{"kind":{"const":"category"}}}]}},
+        "near_misses":{"type":"array", "minItems":1, "items":{
+          "type":"object", "additionalProperties":false, "required":["near_miss_id"], "anyOf":[{"required":["locator"]}, {"required":["value"]}],
+          "dependentRequired":{"value":["slot_id"], "locator_match":["locator"]},
+          "properties":{"near_miss_id":{"$ref":"#/$defs/text"}, "slot_id":{"$ref":"#/$defs/text"}, "locator":{"$ref":"#/$defs/locator"}, "locator_match":{"$ref":"#/$defs/names"}, "value":{"$ref":"#/$defs/value"}}
+        }},
+        "escalation":{"type":"object", "additionalProperties":false, "required":["kind", "blocks", "reason"], "properties":{"kind":{"enum":["none", "custodian_question", "coordinator_ruling", "hold_or_rights_stop", "source_defect"]}, "accept_kinds":{"type":"array", "uniqueItems":true, "items":{"enum":["custodian_question", "coordinator_ruling", "hold_or_rights_stop", "source_defect"]}}, "blocks":{"type":"array", "uniqueItems":true, "items":{"$ref":"#/$defs/text"}}, "reason":{"type":"string"}}},
+        "provenance":{"type":"object", "additionalProperties":false, "required":["key_authors", "dissent"], "properties":{
+          "key_authors":{"type":"array", "minItems":1, "items":{"type":"object", "additionalProperties":false, "required":["model", "family", "role"], "properties":{"model":{"$ref":"#/$defs/text"}, "family":{"$ref":"#/$defs/text"}, "role":{"$ref":"#/$defs/text"}}}},
+          "dissent":{"type":"array", "items":{"$ref":"#/$defs/text"}}, "support_notes":{"type":"array", "items":{"$ref":"#/$defs/text"}}
+        }}
+      }
+    }
+  },
+  "if":{"properties":{"split":{"const":"confirmation"}}},
+  "then":{"properties":{"key":{"properties":{"slots":{"items":{"$ref":"#/$defs/nonPanel"}}, "must_find":{"items":{"$ref":"#/$defs/nonPanel"}}}}}},
+  "$defs":{
+    "nonPanel":{"if":{"properties":{"indeterminate":{"const":false}}}, "then":{"properties":{"support":{"enum":["deterministic", "external"]}}}},
+    "id":{"type":"string", "pattern":"^[A-Za-z0-9][A-Za-z0-9_-]*$", "not":{"pattern":"[^A-Za-z0-9_-]"}},
+    "text":{"type":"string", "minLength":1}, "hash":{"type":"string", "pattern":"^[a-f0-9]{64}$", "maxLength":64},
+    "utc":{"type":"string", "pattern":"Z$", "format":"date-time"},
+    "names":{"type":"array", "minItems":1, "uniqueItems":true, "items":{"$ref":"#/$defs/text"}},
+    "locator":{"type":"object", "minProperties":1},
+    "bound":{"type":"object", "additionalProperties":false, "required":["op", "value"], "properties":{"op":{"enum":["lt", "le", "gt", "ge"]}, "value":{"type":"number"}}},
+    "value":{"oneOf":[{"type":"number"}, {"type":"string"}, {"$ref":"#/$defs/bound"}]},
+    "slot":{
+      "type":"object", "additionalProperties":false, "required":["slot_id", "kind", "expected", "unit", "locator", "support", "indeterminate"],
+      "properties":{
+        "slot_id":{"$ref":"#/$defs/text"}, "kind":{"enum":["number", "bound", "category", "unfit"]},
+        "expected":{"oneOf":[{"$ref":"#/$defs/value"}, {"type":"null"}]}, "unit":{"type":["string", "null"]},
+        "tolerance":{"type":"object", "minProperties":1, "maxProperties":1, "additionalProperties":false, "properties":{"abs":{"type":"number", "minimum":0}, "rel":{"type":"number", "minimum":0}}},
+        "conversions":{"type":"object", "additionalProperties":{"type":"number", "exclusiveMinimum":0}}, "accept_point":{"type":"boolean"},
+        "locator":{"$ref":"#/$defs/locator"}, "locator_match":{"$ref":"#/$defs/names"}, "support":{"enum":["deterministic", "external", "panel"]}, "indeterminate":{"type":"boolean"}
+      }
+    }
+  }
+}
