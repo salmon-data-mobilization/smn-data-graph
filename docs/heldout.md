@@ -12,7 +12,14 @@ python -m heldout.score SPLIT ARM_A ARM_B --out NEW_PAIRED_REPORT
 python -m heldout.score SPLIT ARM_A --case-ids CASE_A CASE_B --commitment-sha256 RECORDED_DIGEST --out NEW_REPORT
 ```
 
-The packet gives `request.population_or_unit`, `years`, closed `categories`, and `slots`: one `slot_id` and `kind` for every answer and must-find fact, with a `unit` only for numbers and bounds. IDs, kinds and units must agree with the key, irrespective of order. IDs must not give away the answer; only the key names blocked slots. Every case needs a near-miss. A confirmation slot may have `panel` support only when indeterminate. Regression alone permits an absolute, hostless `file:///` input URI for a local derivative of public downloads; record upstream public URLs and the producing round or revision in the packet.
+The packet gives `request.population_or_unit`, `years`, closed `categories`, and `slots`. Give every answer and must-find fact a neutral `slot_id`, irrespective of order. Use one of two public kinds:
+
+| Public `kind` | Public `unit` | What the arm can submit |
+| --- | --- | --- |
+| `quantity` | Required nonempty string; the key's unit for a number or bound, a declared unit even when the key is `unfit` | A number, a bound object, or `"unfit"` |
+| `category` | Omit the field | A category from the request's list or `"unfit"` |
+
+The arm's `unit` is **null** for a category or `"unfit"`, even when the packet declares a quantity unit. The public kind describes the request, not the right answer. Only the key names blocked slots, support and indeterminate slots. Every case needs a near-miss. A confirmation slot may have `panel` support only when indeterminate. Regression alone permits an absolute, hostless `file:///` input URI for a local derivative of public downloads; record upstream public URLs and the producing round or revision in the packet.
 
 **Include in every arm brief:** A slot answer admits its value. If you escalate on a slot, omit that slot from your answers. Copy labels as printed and give row- and record-key values as strings.
 

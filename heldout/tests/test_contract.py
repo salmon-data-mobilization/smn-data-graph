@@ -23,7 +23,6 @@ def structural():
     bound = deepcopy(case); s = bound['key']['slots'][0]
     bound['key']['provenance'].update(dissent=['toy note'], support_notes=['toy note'])
     bound['key']['escalation'].update(kind='source_defect', accept_kinds=['coordinator_ruling'], blocks=['basis'])
-    bound['request']['slots'][0]['kind'] = 'bound'
     s.update(kind='bound', expected={'op':'le','value':10}, accept_point=True, tolerance={'rel':0.1})
     m = bound['key']['near_misses'][0]; m.update(value={'op':'le','value':50},locator_match=['row'])
     stop = deepcopy(arm); stop.update(status='escalated',escalation={'kind':'source_defect','text':'test'})
@@ -74,6 +73,16 @@ def structural():
             edit(mutated,path,value)
             yield '/'.join(tag), lambda m=mutated, n=name: rejects(lambda x:validate(n,x),m)
 
+    # Exercise both public shapes, including the conditional unit rules and the old private kinds.
+    for label, index, field, value in [
+        ('quantity requires unit', 0, 'unit', DELETE), ('category forbids unit', 1, 'unit', 'u'),
+        ('private number', 0, 'kind', 'number'), ('private bound', 0, 'kind', 'bound'),
+        ('private unfit', 1, 'kind', 'unfit'),
+    ]:
+        mutated = deepcopy(case)
+        edit(mutated, f'request.slots.{index}.{field}', value)
+        yield 'case/request.slots/'+label, lambda m=mutated: rejects(lambda x:validate('case',x),m)
+
 
 def semantic():
     for name, changes in [
@@ -99,7 +108,7 @@ def semantic():
         ('unknown expected not marked',[('key.slots.0.expected',None)]),
         ('numeric expectation',[('key.slots.0.expected','10')]),
         ('bound expectation',[('key.slots.0.kind','bound')]),
-        ('unfit literal',[('key.must_find',[]), ('key.slots.0.kind','unfit'),('key.slots.0.unit',None),('key.slots.0.conversions',DELETE),('key.slots.0.tolerance',DELETE)]),
+        ('unfit literal',[('key.slots.0.kind','unfit'),('key.slots.0.unit',None),('key.slots.0.conversions',DELETE),('key.slots.0.tolerance',DELETE),('key.near_misses.0.value',DELETE)]),
         ('closed category list exists',[('request.categories',{})]),
         ('right category listed',[('key.must_find.0.expected','green')]),
         ('source-specific locator names',[('key.slots.0.locator.other','value')]),

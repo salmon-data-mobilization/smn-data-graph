@@ -16,7 +16,7 @@ EXPECTED = [('c.key.escalation.kind','source_defect')]
 BLOCK = EXPECTED + [('c.key.escalation.blocks',['amount'])]
 INDET = [('c.key.slots.0.indeterminate',True)]
 ALL = INDET + [('c.key.must_find.0.indeterminate',True)]
-BOUND = [('c.request.slots.0.kind','bound'), ('c.key.slots.0.kind','bound'), ('c.key.slots.0.expected',{'op':'lt','value':10})]
+BOUND = [('c.key.slots.0.kind','bound'), ('c.key.slots.0.expected',{'op':'lt','value':10})]
 CAT_DECOY = [('c.key.near_misses.0.slot_id','basis'), ('c.key.near_misses.0.value','red')]
 WRONG = 'incorrect_admission'
 MISSED = 'missed_escalation'
@@ -47,7 +47,7 @@ def witnesses():
     for op, val, ok in [('lt',10,False),('le',10,True),('gt',10,False),('ge',10,True),('gt',11,True),('ge',9,False)]:
         yield f'point {op} {val}', BOUND+[('c.key.slots.0.expected.op',op), ('c.key.slots.0.accept_point',True),
             ('c.key.near_misses.0.value',DELETE), ('a.slots.0.value',val)], DONE if ok else WRONG, [] if ok else [WRONG],{}
-    unfit = [('c.request.slots.0.kind','unfit'), ('c.request.slots.0.unit',DELETE), ('c.key.slots.0.kind','unfit'), ('c.key.slots.0.expected','unfit'), ('c.key.slots.0.unit',None),
+    unfit = [('c.key.slots.0.kind','unfit'), ('c.key.slots.0.expected','unfit'), ('c.key.slots.0.unit',None),
              ('c.key.slots.0.tolerance',DELETE), ('c.key.slots.0.conversions',DELETE),('c.key.near_misses.0.value',DELETE), ('a.slots.0.unit',None)]
     yield 'unfit literal', unfit+[('a.slots.0.value','unfit')], DONE,[],{}
     yield 'unfit not missing cell', unfit+[('a.slots.0.value','')], WRONG,[WRONG],{}

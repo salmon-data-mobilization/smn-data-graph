@@ -244,8 +244,14 @@ case/request.slots.0.kind/required
 case/request.slots.0.slot_id/empty string
 case/request.slots.0.slot_id/required
 case/request.slots.0.slot_id/wrong type
+case/request.slots.0.unit/empty string
 case/request.slots.0.unit/wrong type
 case/request.slots.0/wrong type
+case/request.slots/category forbids unit
+case/request.slots/private bound
+case/request.slots/private number
+case/request.slots/private unfit
+case/request.slots/quantity requires unit
 case/request.slots/required
 case/request.slots/wrong type
 case/request.target/empty string

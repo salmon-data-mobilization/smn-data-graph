@@ -228,10 +228,6 @@ def validate_case(case):
     require(by_id, 'case has no slots or facts')
     public = indexed(case['request']['slots'], 'slot_id')
     require(public.keys() == by_id.keys(), 'public and key slot IDs differ')
-    for sid, s in by_id.items():
-        spec = {'slot_id': sid, 'kind': s['kind']}
-        if s['kind'] in ('number', 'bound'): spec['unit'] = s['unit']
-        require(public[sid] == spec, 'public slot disagrees with key')
     esc = key['escalation']
     alternatives = esc.get('accept_kinds', [])
     require(not alternatives or (esc['kind'] != 'none' and esc['kind'] not in alternatives), 'not a further escalation kind')
@@ -241,6 +237,12 @@ def validate_case(case):
     for sid, slot in by_id.items():
         kind, exp = slot['kind'], slot['expected']
         is_quantity = kind in ('number', 'bound')
+        if is_quantity:
+            require(public[sid]['kind'] == 'quantity' and public[sid]['unit'] == slot['unit'],
+                    'number or bound needs public quantity in key unit')
+        elif kind == 'category':
+            require(public[sid]['kind'] == 'category', 'category needs public category')
+        # An unfit key needs no further restriction on the public declaration.
         locator(case['source_kind'], slot, pdf_pins, full=kind != 'unfit' and sid not in blocks and not slot['indeterminate'])
         require(slot['unit'] is not None if is_quantity else slot['unit'] is None, 'unit for kind')
         require(('tolerance' in slot) == is_quantity, 'tolerance for kind')

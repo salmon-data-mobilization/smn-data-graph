@@ -116,7 +116,16 @@ def amendment_mutants():
         ('test_receipts',score.summarize,"if r[field] is not None","if not missing and r[field] is not None"),
         ('test_receipts',score.summarize,'len(values) != len(counted)','missing'),
         ('test_public_slots',model.validate_case,'public.keys() == by_id.keys()','public.keys() >= by_id.keys()'),
-        ('test_public_slots',model.validate_case,'public[sid] == spec','True'),
+        ('test_public_mapping',model.validate_case,"public[sid]['kind'] == 'quantity' and public[sid]['unit'] == slot['unit']",'True'),
+        ('test_public_mapping',model.validate_case," and public[sid]['unit'] == slot['unit']",''),
+        ('test_public_mapping',model.validate_case,"public[sid]['kind'] == 'category'",'True'),
+        ('test_public_mapping',model.validate_case,"elif kind == 'category':", "elif kind in ('category', 'unfit'):"),
+        ('test_public_mapping',model.validate_case,'else slot[\'unit\'] is None',"else (kind == 'unfit' or slot['unit'] is None)"),
+        ('test_public_answer_crossings',model.same_value,'if factor is None:',"if factor is None and target != 'unfit':"),
+        ('test_public_answer_crossings',model.same_value,'return numeric(actual) and close(',
+         "if isinstance(actual, dict): actual = actual['value']\n    return numeric(actual) and close("),
+        ('test_public_answer_crossings',model.validate_arm,'return answers',
+         "require(all(a['value'] == 'unfit' or (isinstance(a['value'], dict) == (slots(case['key'])[sid]['kind'] == 'bound')) for sid, a in answers.items()), 'answer form')\n    return answers"),
         ('test_labels_and_keys',model.label,"unicodedata.normalize('NFKC', text)",'text'),
         ('test_labels_and_keys',model.label,"' '.join(unicodedata.normalize('NFKC', text).split())","unicodedata.normalize('NFKC', text).strip()"),
         ('test_labels_and_keys',model.label,'.casefold()', '.lower()'),
@@ -192,10 +201,15 @@ def run_test(cls, name):
 def schema_mutants():
     # These remove a rule in the schema, not a field in a specimen.
     near = 'properties.key.properties.near_misses'
+    public = 'properties.request.properties.slots.items'
     return [
         ('case',near,'minItems',Contract,'test_schema_fixture_inventory'),
         ('case',near,'minItems',Contract,'test_malformed_fixtures'),
         ('case','$defs.nonPanel','if',Amendments,'test_confirmation_support'),
+        ('case',public+'.properties.kind','enum',Contract,'test_malformed_fixtures'),
+        ('case',public,'then',Contract,'test_malformed_fixtures'),
+        ('case',public,'else',Contract,'test_malformed_fixtures'),
+        ('case',public,'additionalProperties',Amendments,'test_public_slots'),
         ('arm-output','properties.slots.items.properties.locator','additionalProperties',Reports,'test_file_boundary'),
     ]
 

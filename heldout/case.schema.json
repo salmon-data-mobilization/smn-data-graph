@@ -12,7 +12,11 @@
       "properties": {
         "text":{"$ref":"#/$defs/text"}, "target":{"$ref":"#/$defs/text"}, "population_or_unit":{"$ref":"#/$defs/text"},
         "years":{"type":"array", "items":{"type":"integer"}},
-        "slots":{"type":"array", "items":{"type":"object", "additionalProperties":false, "required":["slot_id", "kind"], "properties":{"slot_id":{"$ref":"#/$defs/text"}, "kind":{"enum":["number", "bound", "category", "unfit"]}, "unit":{"type":"string"}}}},
+        "slots":{"type":"array", "items":{
+          "type":"object", "additionalProperties":false, "required":["slot_id", "kind"],
+          "properties":{"slot_id":{"$ref":"#/$defs/text"}, "kind":{"enum":["quantity", "category"]}, "unit":{"$ref":"#/$defs/text"}},
+          "if":{"properties":{"kind":{"const":"quantity"}}}, "then":{"required":["unit"]}, "else":{"properties":{"unit":false}}
+        }},
         "categories":{"type":"object", "additionalProperties":{"$ref":"#/$defs/names"}}
       }
     },

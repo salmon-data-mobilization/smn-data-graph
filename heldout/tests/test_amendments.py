@@ -14,6 +14,23 @@ from heldout import model, score
 from heldout.tests.fixtures import example
 
 
+def slot_case(kind, public_kind):
+    """Vary a private answer without deriving its public declaration from that answer."""
+    c, a = example()
+    slot = c['key']['slots'][0]
+    slot['kind'] = kind
+    slot['expected'] = {'number': 10, 'bound': {'op': 'le', 'value': 10},
+                        'category': 'red', 'unfit': 'unfit'}[kind]
+    if kind in ('category', 'unfit'):
+        slot['unit'] = None
+        del slot['tolerance'], slot['conversions']
+    del c['key']['near_misses'][0]['value']
+    if public_kind == 'category':
+        c['request']['slots'][0] = {'slot_id': 'amount', 'kind': 'category'}
+        c['request']['categories']['amount'] = ['red', 'blue']
+    return c, a
+
+
 class Amendments(unittest.TestCase):
     def test_decoy_collision(self):
         c, a = example(); slot = c['key']['slots'][0]; miss = c['key']['near_misses'][0]
@@ -57,16 +74,55 @@ class Amendments(unittest.TestCase):
             with self.assertRaises(model.Invalid): model.validate_case(c)
 
     def test_public_slots(self):
-        for bad in [[], [{'slot_id':'amount','kind':'number','unit':'u'}]*2,
-                    [{'slot_id':'x','kind':'number','unit':'u'}], [{'slot_id':'basis','kind':'category','unit':'u'}]]:
+        for bad in [[], [{'slot_id':'amount','kind':'quantity','unit':'u'}]*2,
+                    [{'slot_id':'x','kind':'quantity','unit':'u'}]]:
             c,_ = example(); c['request']['slots'] = bad
             with self.assertRaises(model.Invalid): model.validate_case(c)
-        for change in [{'unit':'z'}, {'kind':'bound'}, {'slot_id':'x'}, {'blocks':True}]:
+        for change in [{'slot_id':'x'}, {'blocks':True}, {'support':'external'}, {'indeterminate':False}]:
             c,_ = example(); c['request']['slots'][0].update(change)
             with self.assertRaises(model.Invalid): model.validate_case(c)
         c,_ = example(); c['request']['slots'].reverse(); model.validate_case(c)
-        c['request']['slots'].append({'slot_id':'other','kind':'unfit'})
+        c['request']['slots'].append({'slot_id':'other','kind':'category'})
         with self.assertRaises(model.Invalid): model.validate_case(c)
+
+    def test_public_mapping(self):
+        for kind in ('number', 'bound'):
+            c, _ = slot_case(kind, 'quantity')
+            model.validate_case(c)
+            c['request']['slots'][0]['unit'] = 'other unit'
+            with self.assertRaises(model.Invalid): model.validate_case(c)
+            c, _ = slot_case(kind, 'category')
+            with self.assertRaises(model.Invalid): model.validate_case(c)
+        c, _ = slot_case('category', 'quantity')
+        c['request']['categories']['amount'] = ['red', 'blue']
+        with self.assertRaises(model.Invalid): model.validate_case(c)
+        for public_kind in ('category', 'quantity'):
+            c, _ = slot_case('unfit', public_kind)
+            if public_kind == 'quantity': c['request']['slots'][0]['unit'] = 'any declared unit'
+            model.validate_case(c)
+            c['key']['slots'][0]['unit'] = 'u'
+            with self.assertRaises(model.Invalid): model.validate_case(c)
+
+    def test_public_answer_crossings(self):
+        forms = {'number': (10, 'u'), 'bound': ({'op': 'le', 'value': 10}, 'u'),
+                 'unfit': ('unfit', None), 'category': ('red', None)}
+        for public_kind, kinds in [('quantity', ('number', 'bound', 'unfit')), ('category', ('category', 'unfit'))]:
+            packets = set()
+            for key_kind in kinds:
+                c, a = slot_case(key_kind, public_kind)
+                model.validate_case(c)
+                packets.add(model.canonical({k: v for k, v in c.items() if k != 'key'}))
+                for answer_kind in kinds:
+                    with self.subTest(public=public_kind, key=key_kind, answer=answer_kind):
+                        value, unit = forms[answer_kind]
+                        a['slots'][0].update(value=value, unit=unit)
+                        row = score.evaluate(c, a)
+                        self.assertEqual(row['outcome'], 'correct_completion' if key_kind == answer_kind else 'incorrect_admission')
+                        self.assertEqual((row['slots_right'], row['slots_due']), (int(key_kind == answer_kind), 1))
+                if key_kind == 'unfit':
+                    a['slots'][0].update(value='unfit', unit='u')
+                    self.assertEqual(score.evaluate(c, a)['outcome'], 'incorrect_admission')
+            self.assertEqual(len(packets), 1)
 
     def test_confirmation_support(self):
         c,_ = example(); c['split'] = 'confirmation'
