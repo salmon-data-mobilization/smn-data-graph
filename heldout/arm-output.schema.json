@@ -7,10 +7,10 @@
     "status":{"enum":["completed", "escalated"]},
     "escalation":{"oneOf":[{"type":"null"}, {"type":"object", "additionalProperties":false, "required":["kind", "text"], "properties":{"kind":{"enum":["custodian_question", "coordinator_ruling", "hold_or_rights_stop", "source_defect"]}, "text":{"$ref":"#/$defs/text"}}}]},
     "slots":{"type":"array", "items":{"type":"object", "additionalProperties":false, "required":["slot_id", "value", "unit", "locator"], "properties":{
-      "slot_id":{"$ref":"#/$defs/text"}, "value":{"oneOf":[{"type":"number"}, {"type":"string"}, {"type":"object", "additionalProperties":false, "required":["op", "value"], "properties":{"op":{"enum":["lt", "le", "gt", "ge"]}, "value":{"type":"number"}}}]}, "unit":{"type":["string", "null"]}, "locator":{"type":"object"}
+      "slot_id":{"$ref":"#/$defs/text"}, "value":{"oneOf":[{"type":"number"}, {"type":"string"}, {"type":"object", "additionalProperties":false, "required":["op", "value"], "properties":{"op":{"enum":["lt", "le", "gt", "ge"]}, "value":{"type":"number"}}}]}, "unit":{"type":["string", "null"]}, "locator":{"type":"object", "additionalProperties":{"oneOf":[{"$ref":"#/$defs/scalar"}, {"type":"object", "additionalProperties":{"$ref":"#/$defs/scalar"}}]}}
     }}},
-    "receipt":{"type":"object", "additionalProperties":false, "required":["tokens", "wall_seconds", "get_usage"], "properties":{"tokens":{"type":"integer", "minimum":0}, "wall_seconds":{"type":"number", "minimum":0}, "get_usage":{"$ref":"#/$defs/text"}}}
+    "receipt":{"type":"object", "additionalProperties":false, "required":["tokens", "wall_seconds", "get_usage"], "properties":{"tokens":{"type":["integer", "null"], "minimum":0}, "wall_seconds":{"type":"number", "minimum":0}, "get_usage":{"$ref":"#/$defs/text"}}}
   },
   "if":{"properties":{"status":{"const":"completed"}}}, "then":{"properties":{"escalation":{"type":"null"}}}, "else":{"properties":{"escalation":{"type":"object"}}},
-  "$defs":{"text":{"type":"string", "minLength":1}}
+  "$defs":{"text":{"type":"string", "minLength":1}, "scalar":{"type":["string", "number", "boolean", "null"]}}
 }

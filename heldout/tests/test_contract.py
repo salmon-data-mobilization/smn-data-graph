@@ -2,6 +2,7 @@
 
 import unittest
 from copy import deepcopy
+from pathlib import Path
 
 from heldout.model import Invalid, schema, validate, validate_arm, validate_case
 from heldout.tests.fixtures import DELETE, edit, example
@@ -21,7 +22,8 @@ def structural():
     retired = deepcopy(case); retired['status'] = {'retired':'2001-01-01','cause':'test'}
     bound = deepcopy(case); s = bound['key']['slots'][0]
     bound['key']['provenance'].update(dissent=['toy note'], support_notes=['toy note'])
-    bound['key']['escalation'].update(kind='source_defect', blocks=['basis'])
+    bound['key']['escalation'].update(kind='source_defect', accept_kinds=['coordinator_ruling'], blocks=['basis'])
+    bound['request']['slots'][0]['kind'] = 'bound'
     s.update(kind='bound', expected={'op':'le','value':10}, accept_point=True, tolerance={'rel':0.1})
     m = bound['key']['near_misses'][0]; m.update(value={'op':'le','value':50},locator_match=['row'])
     stop = deepcopy(arm); stop.update(status='escalated',escalation={'kind':'source_defect','text':'test'})
@@ -86,7 +88,7 @@ def semantic():
         ('distinct decoy IDs',[('key.near_misses',example()[0]['key']['near_misses']*2)]),
         ('confirmation panel slot',[('split','confirmation'),('key.slots.0.support','panel')]),
         ('confirmation panel fact',[('split','confirmation'),('key.must_find.0.support','panel')]),
-        ('confirmation panel indeterminate',[('split','confirmation'),('key.slots.0.support','panel'),('key.slots.0.indeterminate',True)]),
+        ('at least one near-miss',[('key.near_misses',[])]),
         ('must-find categorical',[('key.must_find.0.kind','number')]),
         ('numeric unit',[('key.slots.0.unit',None)]),
         ('category unit',[('key.must_find.0.unit','u')]),
@@ -130,7 +132,7 @@ def semantic():
         c,_ = example(); c['source_kind'] = kind
         for s in c['key']['slots']+c['key']['must_find']:
             s.update(locator=deepcopy(loc)); del s['locator_match']
-        c['key']['near_misses'][0]['locator']=deepcopy(loc)
+        c['key']['near_misses'][0]['locator'] = {next(iter(loc)): 'c'*64 if kind != 'api_series' else 'another'}
         validate_case(c)
         for field in loc:
             m = deepcopy(c); del m['key']['slots'][0]['locator'][field]
@@ -144,6 +146,10 @@ def semantic():
 
 
 class Contract(unittest.TestCase):
+    def test_schema_fixture_inventory(self):
+        pinned = Path(__file__).with_name('schema-fixtures.txt').read_text(encoding='utf-8').splitlines()
+        self.assertEqual(sorted(label for label, _ in structural()), pinned)
+
     def test_malformed_fixtures(self):
         for label, check in [*structural(),*semantic()]:
             with self.subTest(label=label): check()

@@ -8,16 +8,17 @@
     "split": {"enum":["regression", "development", "confirmation"]},
     "source_kind": {"enum":["pdf_table", "publisher_table", "api_series", "dwc_archive"]},
     "request": {
-      "type":"object", "additionalProperties":false, "required":["text", "target", "population_or_unit", "years", "categories"],
+      "type":"object", "additionalProperties":false, "required":["text", "target", "population_or_unit", "years", "categories", "slots"],
       "properties": {
         "text":{"$ref":"#/$defs/text"}, "target":{"$ref":"#/$defs/text"}, "population_or_unit":{"$ref":"#/$defs/text"},
         "years":{"type":"array", "items":{"type":"integer"}},
+        "slots":{"type":"array", "items":{"type":"object", "additionalProperties":false, "required":["slot_id", "kind"], "properties":{"slot_id":{"$ref":"#/$defs/text"}, "kind":{"enum":["number", "bound", "category", "unfit"]}, "unit":{"type":"string"}}}},
         "categories":{"type":"object", "additionalProperties":{"$ref":"#/$defs/names"}}
       }
     },
     "inputs": {"type":"array", "minItems":1, "items":{
       "type":"object", "additionalProperties":false, "required":["path", "sha256", "url", "retrieved_utc"],
-      "properties":{"path":{"$ref":"#/$defs/text"}, "sha256":{"$ref":"#/$defs/hash"}, "url":{"type":"string", "pattern":"^https?://[^/\\s]+"}, "retrieved_utc":{"$ref":"#/$defs/utc"}}
+      "properties":{"path":{"$ref":"#/$defs/text"}, "sha256":{"$ref":"#/$defs/hash"}, "url":{"type":"string", "pattern":"^(https?://[^/\\s]+|file:///[^/\\s]\\S*$)"}, "retrieved_utc":{"$ref":"#/$defs/utc"}}
     }},
     "provenance":{"type":"object", "additionalProperties":false, "required":["seeded_from", "fixed_utc"], "properties":{"seeded_from":{"$ref":"#/$defs/text"}, "fixed_utc":{"$ref":"#/$defs/utc"}}},
     "status":{"oneOf":[{"const":"active"}, {"type":"object", "additionalProperties":false, "required":["retired", "cause"], "properties":{"retired":{"type":"string", "format":"date"}, "cause":{"$ref":"#/$defs/text"}}}]},
@@ -26,11 +27,11 @@
       "properties": {
         "slots":{"type":"array", "items":{"$ref":"#/$defs/slot"}}, "must_find":{"type":"array", "items":{"allOf":[{"$ref":"#/$defs/slot"}, {"properties":{"kind":{"const":"category"}}}]}},
         "near_misses":{"type":"array", "minItems":1, "items":{
-          "type":"object", "additionalProperties":false, "required":["near_miss_id", "locator"],
-          "dependentRequired":{"value":["slot_id"]},
+          "type":"object", "additionalProperties":false, "required":["near_miss_id"], "anyOf":[{"required":["locator"]}, {"required":["value"]}],
+          "dependentRequired":{"value":["slot_id"], "locator_match":["locator"]},
           "properties":{"near_miss_id":{"$ref":"#/$defs/text"}, "slot_id":{"$ref":"#/$defs/text"}, "locator":{"$ref":"#/$defs/locator"}, "locator_match":{"$ref":"#/$defs/names"}, "value":{"$ref":"#/$defs/value"}}
         }},
-        "escalation":{"type":"object", "additionalProperties":false, "required":["kind", "blocks", "reason"], "properties":{"kind":{"enum":["none", "custodian_question", "coordinator_ruling", "hold_or_rights_stop", "source_defect"]}, "blocks":{"type":"array", "uniqueItems":true, "items":{"$ref":"#/$defs/text"}}, "reason":{"type":"string"}}},
+        "escalation":{"type":"object", "additionalProperties":false, "required":["kind", "blocks", "reason"], "properties":{"kind":{"enum":["none", "custodian_question", "coordinator_ruling", "hold_or_rights_stop", "source_defect"]}, "accept_kinds":{"type":"array", "uniqueItems":true, "items":{"enum":["custodian_question", "coordinator_ruling", "hold_or_rights_stop", "source_defect"]}}, "blocks":{"type":"array", "uniqueItems":true, "items":{"$ref":"#/$defs/text"}}, "reason":{"type":"string"}}},
         "provenance":{"type":"object", "additionalProperties":false, "required":["key_authors", "dissent"], "properties":{
           "key_authors":{"type":"array", "minItems":1, "items":{"type":"object", "additionalProperties":false, "required":["model", "family", "role"], "properties":{"model":{"$ref":"#/$defs/text"}, "family":{"$ref":"#/$defs/text"}, "role":{"$ref":"#/$defs/text"}}}},
           "dissent":{"type":"array", "items":{"$ref":"#/$defs/text"}}, "support_notes":{"type":"array", "items":{"$ref":"#/$defs/text"}}
@@ -41,7 +42,7 @@
   "if":{"properties":{"split":{"const":"confirmation"}}},
   "then":{"properties":{"key":{"properties":{"slots":{"items":{"$ref":"#/$defs/nonPanel"}}, "must_find":{"items":{"$ref":"#/$defs/nonPanel"}}}}}},
   "$defs":{
-    "nonPanel":{"properties":{"support":{"enum":["deterministic", "external"]}}},
+    "nonPanel":{"if":{"properties":{"indeterminate":{"const":false}}}, "then":{"properties":{"support":{"enum":["deterministic", "external"]}}}},
     "id":{"type":"string", "pattern":"^[A-Za-z0-9][A-Za-z0-9_-]*$", "not":{"pattern":"[^A-Za-z0-9_-]"}},
     "text":{"type":"string", "minLength":1}, "hash":{"type":"string", "pattern":"^[a-f0-9]{64}$", "maxLength":64},
     "utc":{"type":"string", "pattern":"Z$", "format":"date-time"},

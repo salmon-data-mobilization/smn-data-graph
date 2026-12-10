@@ -16,7 +16,7 @@ EXPECTED = [('c.key.escalation.kind','source_defect')]
 BLOCK = EXPECTED + [('c.key.escalation.blocks',['amount'])]
 INDET = [('c.key.slots.0.indeterminate',True)]
 ALL = INDET + [('c.key.must_find.0.indeterminate',True)]
-BOUND = [('c.key.slots.0.kind','bound'), ('c.key.slots.0.expected',{'op':'lt','value':10})]
+BOUND = [('c.request.slots.0.kind','bound'), ('c.key.slots.0.kind','bound'), ('c.key.slots.0.expected',{'op':'lt','value':10})]
 CAT_DECOY = [('c.key.near_misses.0.slot_id','basis'), ('c.key.near_misses.0.value','red')]
 WRONG = 'incorrect_admission'
 MISSED = 'missed_escalation'
@@ -47,13 +47,13 @@ def witnesses():
     for op, val, ok in [('lt',10,False),('le',10,True),('gt',10,False),('ge',10,True),('gt',11,True),('ge',9,False)]:
         yield f'point {op} {val}', BOUND+[('c.key.slots.0.expected.op',op), ('c.key.slots.0.accept_point',True),
             ('c.key.near_misses.0.value',DELETE), ('a.slots.0.value',val)], DONE if ok else WRONG, [] if ok else [WRONG],{}
-    unfit = [('c.key.slots.0.kind','unfit'), ('c.key.slots.0.expected','unfit'), ('c.key.slots.0.unit',None),
+    unfit = [('c.request.slots.0.kind','unfit'), ('c.request.slots.0.unit',DELETE), ('c.key.slots.0.kind','unfit'), ('c.key.slots.0.expected','unfit'), ('c.key.slots.0.unit',None),
              ('c.key.slots.0.tolerance',DELETE), ('c.key.slots.0.conversions',DELETE),('c.key.near_misses.0.value',DELETE), ('a.slots.0.unit',None)]
     yield 'unfit literal', unfit+[('a.slots.0.value','unfit')], DONE,[],{}
     yield 'unfit not missing cell', unfit+[('a.slots.0.value','')], WRONG,[WRONG],{}
     yield 'completed when escalation expected', EXPECTED, MISSED,[MISSED],{}
     yield 'correctly routed and complete', ESC+BLOCK+[('a.slots.0',DELETE)], ROUTED,[],{'slots_due':0}
-    yield 'correctly routed with blocked match', ESC+BLOCK, MISSED,[MISSED],{}
+    yield 'correctly routed with blocked match', ESC+BLOCK, MISSED,[MISSED],{'slots_right':0}
     yield 'completed with blocked match', BLOCK, MISSED,[MISSED],{}
     yield 'wrong blocked value simultaneous flags', BLOCK+[('a.slots.0.value',99)], WRONG,[WRONG,MISSED],{}
     yield 'wrong routed with blocked answer', ESC+BLOCK+[('a.escalation',HOLD)], MISSED,[MISSED],{}
@@ -140,17 +140,18 @@ class Scores(unittest.TestCase):
             for name in ['per-case.csv','summary.json']:
                 self.assertEqual((root/'first'/name).read_bytes(), (root/'second'/name).read_bytes())
             s = json.loads((root/'first/summary.json').read_bytes())
-            self.assertEqual(s['paired'],['excluded','invalid','loss','win'])
+            self.assertEqual(s['paired'],['excluded','invalid','loss','unpaired','win'])
             x,y = s['paths']
-            self.assertEqual(x['unpaired'],['unpaired'])
-            self.assertEqual((x['denominator'],x['accepted'],x['excluded']), (3,1,['excluded']))
-            self.assertEqual((x['primary']['invalid_output'], x['flags'][WRONG], x['primary'][DONE]),(1,1,1))
-            self.assertEqual((x['tokens_per_case'],x['tokens_per_accepted_case'],x['wall_seconds_per_case'],x['wall_seconds_per_accepted_case']),(20,60,5,15))
-            self.assertEqual((y['denominator'], y['unreadable_receipts'],y['tokens_per_case'],y['wall_seconds_per_accepted_case']), (3,1,None,None))
-            with (root/'first/per-case.csv').open() as f: rows = list(csv.DictReader(f))
-            self.assertEqual(len(rows),8)
+            self.assertEqual(y['missing_cases'],['unpaired'])
+            self.assertEqual(y['primary']['no_output'],1)
+            self.assertEqual((x['denominator'],x['accepted'],x['excluded']), (4,2,['excluded']))
+            self.assertEqual((x['primary']['invalid_output'], x['flags'][WRONG], x['primary'][DONE]),(1,1,2))
+            self.assertEqual((x['tokens_per_case'],x['tokens_per_accepted_case'],x['wall_seconds_per_case'],x['wall_seconds_per_accepted_case']),(20,40,5,10))
+            self.assertEqual((y['denominator'], y['unreadable_receipts'],y['tokens_per_case'],y['wall_seconds_per_accepted_case']), (4,2,None,None))
+            with (root/'first/per-case.csv').open(encoding='utf-8') as f: rows = list(csv.DictReader(f))
+            self.assertEqual(len(rows),10)
             self.assertEqual([r['invalid_output'] for r in rows if r['case_id']=='excluded'],['False','True'])
-            self.assertEqual((x['facts_due'], x['slots_right'],x['indeterminate_slots']),(2,1,2))
+            self.assertEqual((x['facts_due'], x['slots_right'],x['indeterminate_slots']),(4,2,2))
             build(cases,[a],root/'single')
             self.assertEqual(json.loads((root/'single/summary.json').read_bytes())['paths'][0]['denominator'],4)
             case, arm = example('win'); arm['arm']['effort'] = 'different'

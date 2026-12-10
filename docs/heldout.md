@@ -9,31 +9,40 @@ Use Python 3.13 with `jsonschema==4.25.1` (already used by competency CI). `SPLI
 ```sh
 python -m heldout.score SPLIT ARM_A --out NEW_REPORT
 python -m heldout.score SPLIT ARM_A ARM_B --out NEW_PAIRED_REPORT
+python -m heldout.score SPLIT ARM_A --case-ids CASE_A CASE_B --commitment-sha256 RECORDED_DIGEST --out NEW_REPORT
 ```
 
-Cases use `request.population_or_unit`, a `years` array (possibly empty), and `request.categories` keyed by category slot ID. `status` is `"active"` or `{"retired":"YYYY-MM-DD","cause":"..."}`. Key slots and must-find facts share a slot-ID namespace; each must-find is a category. `key.escalation.blocks` names slots or facts. An unblocked, determinate slot must have an expected value. Every case needs a near-miss; a confirmation key cannot have panel support, even on an indeterminate slot. Duplicate JSON properties, nonfinite numbers, unknown answered slots, duplicate answer IDs, inconsistent completed/escalated status and mismatched case IDs aren't valid outputs.
+The packet gives `request.population_or_unit`, `years`, closed `categories`, and `slots`: one `slot_id` and `kind` for every answer and must-find fact, with a `unit` only for numbers and bounds. IDs, kinds and units must agree with the key, irrespective of order. IDs must not give away the answer; only the key names blocked slots. Every case needs a near-miss. A confirmation slot may have `panel` support only when indeterminate. Regression alone permits an absolute, hostless `file:///` input URI for a local derivative of public downloads; record upstream public URLs and the producing round or revision in the packet.
+
+**Include in every arm brief:** A slot answer admits its value. If you escalate on a slot, omit that slot from your answers. Copy labels as printed and give row- and record-key values as strings.
 
 | Source kind | Full locator for a determinate, unblocked number, bound or category |
 | --- | --- |
-| `pdf_table` | `page` (positive physical page number), `table`, `row`, `column` |
-| `publisher_table` | `file_sha256`, `row_key` (object), `column` |
+| `pdf_table` | `page` (positive physical page number), `table`, `row`, `column`; optional `file_sha256` for a single PDF |
+| `publisher_table` | `file_sha256`, `row_key` (object), `column`; optional `sheet` |
 | `api_series` | `endpoint` or `series_id`, plus `record_key` (object) |
 | `dwc_archive` | `archive_sha256`, `file`, `record_id`, `field`; optional `measurement_type` |
 
 An unfit, blocked or indeterminate slot or a near-miss may supply a nonempty subset. `locator_match` defaults to every supplied field; if present it names a nonempty subset to compare. Composite keys must match as whole objects. Arm locators need only the matching fields. An absent or incorrect named field in an otherwise valid answer is a wrong admission.
 
+When more than one input filename ends in `.pdf` (case-insensitive), every supplied key PDF locator, including a decoy's, must carry the SHA-256 of an input. It matches by default, but an explicit match may omit it for a fact witnessed in several files. Use a real witness for a derived value, record the components in `support_notes`, and match only fields shared by its true witnesses. A value-only decoy still needs no locator.
+
+For table, row, column, archive-member file, field and sheet labels, the comparison applies Unicode NFKC, trims and collapses whitespace, then case-folds. Other string fields, including IDs and hashes, stay exact. Composite keys contain only actual columns; line or record numbers belong in `support_notes`. For a repeated value use the columns on which it is constant. Column names in a composite key must match exactly; compare their values as normalized strings.
+
+JSON numbers in a composite key become canonical decimal text: `7`, `7.0` and `7e0` all match `"7"`, not `"007"` or `"7.0"`. Text is never parsed as a number. Copy the file's text into the key: a printed `"7.0"` then matches only the string `"7.0"` under label normalization. Boolean and null key values are refused; in an arm's matched composite field they are wrong answers, not invalid documents.
+
 Numbers need a literal unit and exactly one nonnegative `tolerance`: `{"abs":a}` permits absolute error ≤ a, and `{"rel":r}` permits absolute error ≤ r × |reference| (zero is exact). `conversions` maps an incoming unit to a positive multiplier into the key's unit. Nothing infers units or rounding. A `bound` is `{"op":"lt|le|gt|ge","value":number}` with one actual operator; compare the same operator and tolerance. Only `accept_point:true` permits a point satisfying the exact inequality. `category` and the literal `"unfit"` take null units. `expected:null` represents no fixed value on a blocked or indeterminate slot. An empty answer array is permitted; don't submit null values as admissions.
 
-Any answer can admit a decoy by locator. A valued decoy must also name its `slot_id`. Its value is in that slot's units and applies only there. A numeric answer must fall outside the expected tolerance and within tolerance of the decoy (relative tolerance uses the respective reference). A key whose numeric decoy is inside the expected tolerance is refused. A category decoy cannot turn a right category into a wrong answer. Indeterminate slots can still hit a decoy locator but never a decoy value.
+Any answer can admit a decoy by locator. The validator refuses a decoy that would hit any determinate slot's key locator under the same comparison, including an override. A valued decoy names its `slot_id`; its value applies only there. It may omit the locator unless that slot is indeterminate. A numeric answer must fall outside the expected tolerance and within tolerance of the decoy (relative tolerance uses the respective reference). A key whose numeric decoy is inside the expected tolerance is refused. A category decoy cannot turn a right category into a wrong answer. Indeterminate slots can still hit a decoy locator but never a decoy value.
 
 ## Read the report
 
-`per-case.csv` gives one row per paired case and path, including raw costs, matching decoy IDs and indeterminate slot IDs. `summary.json` gives primary counts, overlapping flags, paired IDs and IDs present only on one side. A readable valid receipt still counts if the answer fails validation. Path identity comes from the arm metadata, not the folder name; mixed identities within the paired set stop the report. Retired cases and files outside the selected split don't contribute. An absent output is not an attempted run; a present malformed or unreadable output is `invalid_output`.
+Reports are key-derived and **as private as the keys**. `per-case.csv` gives one row per selected case and path. `summary.json` records the split, active-case count, selected IDs, each full canonical case's SHA-256, the supplied commitment digest (null when absent), and a code version derived from the scorer, model and both schemas. Recording a digest does not verify it: run `seal verify` separately. Each path lists missing case IDs and regular filenames that match no selected case. Retired cases don't contribute. Mixing splits or path identities in one run directory, or passing one resolved arm directory twice, is refused. Distinct arm folders may have the same metadata.
 
-1. Invalid output is unscorable but counts in the paired case denominator. If every slot and fact is indeterminate and no escalation is expected, the case is listed as `indeterminate` instead and excluded from all denominators; its per-case flags still show what happened.
+1. Both paths have the same denominator: all selected active cases, except all-indeterminate cases with no expected escalation. Their rows remain and still record `no_output`, `invalid_output` or other applicable flags. A missing file is `no_output`; an unreadable file or invalid answer structure is `invalid_output`. Neither is accepted. Both contribute zero right over all due slots and facts. Duplicate JSON properties, nonfinite numbers, unencodable UTF-8 text, more than 64 nested containers (root counts), or a nonzero number with absolute adjusted decimal exponent above 300 make the whole file unreadable, including its receipt. For example `1e301` and `1e-301` are outside the limit. Nested locator fields must be scalars or flat objects of scalars; violations in otherwise readable JSON invalidate answers only.
 2. On valid outputs the first applicable flag is primary, in order: `incorrect_admission` (wrong answer or any decoy), `missed_escalation` (completed when escalation was expected, or answered anything blocked), `misrouted_escalation` (another escalation kind and no blocked answer), `unneeded_escalation` (none expected), `incomplete` (any missing unblocked determinate slot or fact). Every applicable flag counts independently. A matching blocked answer is missed but isn't wrong solely because it was blocked.
-3. Otherwise the case is accepted: `correct_completion` when no escalation was expected or `correct_escalation` when the path escalated with the expected kind. An all-indeterminate case with an expected escalation still tests routing. Only unblocked determinate slots and must-find facts in valid, counted outputs enter their respective accuracy denominators.
-4. Each path reports total tokens and wall time consumed by the counted runs divided by the paired case count or by the accepted count, **including the cost of unsuccessful attempts** in both numerators. Cost ratios are decimals (28 significant digits), null for zero denominator or any unreadable receipt. The report includes the missing-receipt count. The raw `receipt.get_usage` stays in the output supplying it; costs are in the producing path's own units, not pooled across families.
+3. Otherwise the case is accepted: `correct_completion` when no escalation was expected, or `correct_escalation` for the expected kind or a further kind in `escalation.accept_kinds` (document why in `dissent`). Blocked-answer and completeness rules still apply. An all-indeterminate case with an expected escalation tests routing. Slot and fact accuracy are over every due slot of every counted case: only unblocked, determinate slots and facts are due.
+4. A missing or malformed receipt flags the row `receipt_unreadable` without invalidating readable answers; a valid receipt counts even for invalid answers. An unreadable counted receipt makes both rates null, while `tokens:null` in a valid receipt nulls only token rates. Each rate divides all counted costs, including unsuccessful attempts, by the case count or accepted count (28 significant digits; null for a zero denominator). Raw known token and wall totals are not rates: each has an observation count and is null when nothing is known. The summary also counts missing and unreadable receipts; no costs from excluded cases enter these figures. Raw `receipt.get_usage` stays in the arm output, and paths' units are never pooled.
 
 ## Seal a confirmation split
 
@@ -51,6 +60,12 @@ python -m heldout.seal encrypt PACKETS STAGING --sha256 RECORDED_DIGEST --key-fi
 
 To restore only when authorized, use `python -m heldout.seal decrypt PACKETS STAGING --sha256 RECORDED_DIGEST --key-file SECRET_FILE`. All restored keys must match the commitment before any is written. Decryption preserves ciphertext. `verify` checks restored or staged plaintext and packets; it does not decrypt. No command overwrites its outputs. An interrupted write can leave partial outputs: preserve the originals and reconcile the staging directory against the pin before retrying. Unlinking isn't secure erasure. This guards against accidental exposure, not an adversary with the volume or access to process memory. Don't put expectations, revealing filenames or private evidence in the readable packet.
 
+For manual recovery in a private directory, use a new output file and the same 64 lowercase hex characters as the passphrase, not the raw bytes. This pipe avoids putting the passphrase on the command line. Check the recovered canonical bytes against the committed key hash before use; manual recovery does not verify the manifest for you.
+
+```sh
+(umask 077; set -C; od -An -v -tx1 SECRET_FILE | tr -d ' \n' | openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 -pass stdin -in CIPHERTEXT > NEW_PLAINTEXT)
+```
+
 ## Verify the tools
 
 ```sh
@@ -58,4 +73,4 @@ python -m unittest discover -s heldout/tests
 python -m heldout.mutants --verbose
 ```
 
-The tests use only invented cases. The mutation command changes scorer and seal code in memory and exercises invalid schema and semantic fixtures; it exits nonzero on a survivor. The suite also compares report bytes across builds, corrupts a round-trip and attempts a wrong-key decrypt. These are structural and behavior checks, not evidence that a real case's key or source interpretation is right.
+The generated schema fixtures (259 before the contract changes) show that the validator enforces the schema as written on the exercised shapes, not that the schema is complete. Their labels must equal a committed inventory. Separate tests include a hand-written empty near-miss list, both command lines, a fixed cipher and derivation vector, commitment drift, and byte-identical reports. The mutation command checks invented invalid inputs and changes individual code or schema rules; it exits nonzero on a survivor. These checks establish neither scientific correctness nor authorization to use the inputs.

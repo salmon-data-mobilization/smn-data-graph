@@ -1,0 +1,275 @@
+arm-output/arm.brief_sha256/invalid pattern
+arm-output/arm.brief_sha256/required
+arm-output/arm.brief_sha256/too long
+arm-output/arm.brief_sha256/wrong type
+arm-output/arm.effort/empty string
+arm-output/arm.effort/required
+arm-output/arm.effort/wrong type
+arm-output/arm.extra/extra field
+arm-output/arm.harness/empty string
+arm-output/arm.harness/required
+arm-output/arm.harness/wrong type
+arm-output/arm.model/empty string
+arm-output/arm.model/required
+arm-output/arm.model/wrong type
+arm-output/arm/required
+arm-output/arm/wrong type
+arm-output/case_id/empty string
+arm-output/case_id/required
+arm-output/case_id/wrong type
+arm-output/escalation.extra/extra field
+arm-output/escalation.kind/closed choice
+arm-output/escalation.kind/required
+arm-output/escalation.text/empty string
+arm-output/escalation.text/required
+arm-output/escalation.text/wrong type
+arm-output/escalation/required
+arm-output/escalation/wrong type
+arm-output/extra/extra field
+arm-output/receipt.extra/extra field
+arm-output/receipt.get_usage/empty string
+arm-output/receipt.get_usage/required
+arm-output/receipt.get_usage/wrong type
+arm-output/receipt.tokens/below minimum
+arm-output/receipt.tokens/required
+arm-output/receipt.tokens/wrong type
+arm-output/receipt.wall_seconds/below minimum
+arm-output/receipt.wall_seconds/required
+arm-output/receipt.wall_seconds/wrong type
+arm-output/receipt/required
+arm-output/receipt/wrong type
+arm-output/slots.0.extra/extra field
+arm-output/slots.0.locator.column/wrong type
+arm-output/slots.0.locator.page/wrong type
+arm-output/slots.0.locator.row/wrong type
+arm-output/slots.0.locator.table/wrong type
+arm-output/slots.0.locator/required
+arm-output/slots.0.locator/wrong type
+arm-output/slots.0.slot_id/empty string
+arm-output/slots.0.slot_id/required
+arm-output/slots.0.slot_id/wrong type
+arm-output/slots.0.unit/required
+arm-output/slots.0.unit/wrong type
+arm-output/slots.0.value.extra/extra field
+arm-output/slots.0.value.op/closed choice
+arm-output/slots.0.value.op/required
+arm-output/slots.0.value.value/required
+arm-output/slots.0.value.value/wrong type
+arm-output/slots.0.value/required
+arm-output/slots.0.value/wrong type
+arm-output/slots.0/wrong type
+arm-output/slots/required
+arm-output/slots/wrong type
+arm-output/status/closed choice
+arm-output/status/required
+case/case_id/invalid pattern
+case/case_id/required
+case/case_id/wrong type
+case/extra/extra field
+case/inputs.0.extra/extra field
+case/inputs.0.path/empty string
+case/inputs.0.path/required
+case/inputs.0.path/wrong type
+case/inputs.0.retrieved_utc/invalid date
+case/inputs.0.retrieved_utc/invalid pattern
+case/inputs.0.retrieved_utc/required
+case/inputs.0.retrieved_utc/wrong type
+case/inputs.0.sha256/invalid pattern
+case/inputs.0.sha256/required
+case/inputs.0.sha256/too long
+case/inputs.0.sha256/wrong type
+case/inputs.0.url/invalid pattern
+case/inputs.0.url/required
+case/inputs.0.url/wrong type
+case/inputs.0/wrong type
+case/inputs/empty array
+case/inputs/required
+case/inputs/wrong type
+case/key.escalation.accept_kinds.0/closed choice
+case/key.escalation.accept_kinds/duplicate array item
+case/key.escalation.accept_kinds/wrong type
+case/key.escalation.blocks.0/empty string
+case/key.escalation.blocks.0/wrong type
+case/key.escalation.blocks/duplicate array item
+case/key.escalation.blocks/required
+case/key.escalation.blocks/wrong type
+case/key.escalation.extra/extra field
+case/key.escalation.kind/closed choice
+case/key.escalation.kind/required
+case/key.escalation.reason/required
+case/key.escalation.reason/wrong type
+case/key.escalation/required
+case/key.escalation/wrong type
+case/key.extra/extra field
+case/key.must_find.0.expected/required
+case/key.must_find.0.expected/wrong type
+case/key.must_find.0.extra/extra field
+case/key.must_find.0.indeterminate/required
+case/key.must_find.0.indeterminate/wrong type
+case/key.must_find.0.kind/closed choice
+case/key.must_find.0.kind/required
+case/key.must_find.0.locator/empty object
+case/key.must_find.0.locator/required
+case/key.must_find.0.locator/wrong type
+case/key.must_find.0.locator_match.0/empty string
+case/key.must_find.0.locator_match.0/wrong type
+case/key.must_find.0.locator_match/duplicate array item
+case/key.must_find.0.locator_match/empty array
+case/key.must_find.0.locator_match/wrong type
+case/key.must_find.0.slot_id/empty string
+case/key.must_find.0.slot_id/required
+case/key.must_find.0.slot_id/wrong type
+case/key.must_find.0.support/closed choice
+case/key.must_find.0.support/required
+case/key.must_find.0.unit/required
+case/key.must_find.0.unit/wrong type
+case/key.must_find.0/wrong type
+case/key.must_find/required
+case/key.must_find/wrong type
+case/key.near_misses.0.extra/extra field
+case/key.near_misses.0.locator/empty object
+case/key.near_misses.0.locator/wrong type
+case/key.near_misses.0.locator_match.0/empty string
+case/key.near_misses.0.locator_match.0/wrong type
+case/key.near_misses.0.locator_match/duplicate array item
+case/key.near_misses.0.locator_match/empty array
+case/key.near_misses.0.locator_match/wrong type
+case/key.near_misses.0.near_miss_id/empty string
+case/key.near_misses.0.near_miss_id/required
+case/key.near_misses.0.near_miss_id/wrong type
+case/key.near_misses.0.slot_id/empty string
+case/key.near_misses.0.slot_id/wrong type
+case/key.near_misses.0.value.extra/extra field
+case/key.near_misses.0.value.op/closed choice
+case/key.near_misses.0.value.op/required
+case/key.near_misses.0.value.value/required
+case/key.near_misses.0.value.value/wrong type
+case/key.near_misses.0.value/wrong type
+case/key.near_misses.0/wrong type
+case/key.near_misses/empty array
+case/key.near_misses/required
+case/key.near_misses/wrong type
+case/key.provenance.dissent.0/empty string
+case/key.provenance.dissent.0/wrong type
+case/key.provenance.dissent/required
+case/key.provenance.dissent/wrong type
+case/key.provenance.extra/extra field
+case/key.provenance.key_authors.0.extra/extra field
+case/key.provenance.key_authors.0.family/empty string
+case/key.provenance.key_authors.0.family/required
+case/key.provenance.key_authors.0.family/wrong type
+case/key.provenance.key_authors.0.model/empty string
+case/key.provenance.key_authors.0.model/required
+case/key.provenance.key_authors.0.model/wrong type
+case/key.provenance.key_authors.0.role/empty string
+case/key.provenance.key_authors.0.role/required
+case/key.provenance.key_authors.0.role/wrong type
+case/key.provenance.key_authors.0/wrong type
+case/key.provenance.key_authors/empty array
+case/key.provenance.key_authors/required
+case/key.provenance.key_authors/wrong type
+case/key.provenance.support_notes.0/empty string
+case/key.provenance.support_notes.0/wrong type
+case/key.provenance.support_notes/wrong type
+case/key.provenance/required
+case/key.provenance/wrong type
+case/key.slots.0.accept_point/wrong type
+case/key.slots.0.conversions.du/not positive
+case/key.slots.0.conversions.du/wrong type
+case/key.slots.0.conversions/wrong type
+case/key.slots.0.expected.extra/extra field
+case/key.slots.0.expected.op/closed choice
+case/key.slots.0.expected.op/required
+case/key.slots.0.expected.value/required
+case/key.slots.0.expected.value/wrong type
+case/key.slots.0.expected/required
+case/key.slots.0.expected/wrong type
+case/key.slots.0.extra/extra field
+case/key.slots.0.indeterminate/required
+case/key.slots.0.indeterminate/wrong type
+case/key.slots.0.kind/closed choice
+case/key.slots.0.kind/required
+case/key.slots.0.locator/empty object
+case/key.slots.0.locator/required
+case/key.slots.0.locator/wrong type
+case/key.slots.0.locator_match.0/empty string
+case/key.slots.0.locator_match.0/wrong type
+case/key.slots.0.locator_match/duplicate array item
+case/key.slots.0.locator_match/empty array
+case/key.slots.0.locator_match/wrong type
+case/key.slots.0.slot_id/empty string
+case/key.slots.0.slot_id/required
+case/key.slots.0.slot_id/wrong type
+case/key.slots.0.support/closed choice
+case/key.slots.0.support/required
+case/key.slots.0.tolerance.abs/below minimum
+case/key.slots.0.tolerance.abs/wrong type
+case/key.slots.0.tolerance.extra/extra field
+case/key.slots.0.tolerance.rel/below minimum
+case/key.slots.0.tolerance.rel/wrong type
+case/key.slots.0.tolerance/empty object
+case/key.slots.0.tolerance/two tolerances
+case/key.slots.0.tolerance/wrong type
+case/key.slots.0.unit/required
+case/key.slots.0.unit/wrong type
+case/key.slots.0/wrong type
+case/key.slots/required
+case/key.slots/wrong type
+case/key/required
+case/key/wrong type
+case/provenance.extra/extra field
+case/provenance.fixed_utc/invalid date
+case/provenance.fixed_utc/invalid pattern
+case/provenance.fixed_utc/required
+case/provenance.fixed_utc/wrong type
+case/provenance.seeded_from/empty string
+case/provenance.seeded_from/required
+case/provenance.seeded_from/wrong type
+case/provenance/required
+case/provenance/wrong type
+case/request.categories.basis.0/empty string
+case/request.categories.basis.0/wrong type
+case/request.categories.basis/duplicate array item
+case/request.categories.basis/empty array
+case/request.categories.basis/wrong type
+case/request.categories/required
+case/request.categories/wrong type
+case/request.extra/extra field
+case/request.population_or_unit/empty string
+case/request.population_or_unit/required
+case/request.population_or_unit/wrong type
+case/request.slots.0.extra/extra field
+case/request.slots.0.kind/closed choice
+case/request.slots.0.kind/required
+case/request.slots.0.slot_id/empty string
+case/request.slots.0.slot_id/required
+case/request.slots.0.slot_id/wrong type
+case/request.slots.0.unit/wrong type
+case/request.slots.0/wrong type
+case/request.slots/required
+case/request.slots/wrong type
+case/request.target/empty string
+case/request.target/required
+case/request.target/wrong type
+case/request.text/empty string
+case/request.text/required
+case/request.text/wrong type
+case/request.years.0/wrong type
+case/request.years/required
+case/request.years/wrong type
+case/request/required
+case/request/wrong type
+case/source_kind/closed choice
+case/source_kind/required
+case/split/closed choice
+case/split/required
+case/status.cause/empty string
+case/status.cause/required
+case/status.cause/wrong type
+case/status.extra/extra field
+case/status.retired/invalid date
+case/status.retired/required
+case/status.retired/wrong type
+case/status/closed choice
+case/status/required
+case/status/wrong type

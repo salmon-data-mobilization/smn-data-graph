@@ -1,6 +1,10 @@
 import os
+import subprocess
 import tempfile
 import unittest
+import sys
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -60,8 +64,46 @@ class Seal(unittest.TestCase):
             if 'request' in obj: obj['request']['text'] += ' changed'
             else: obj['provenance']['dissent'] = ['changed']
             path.write_bytes(canonical(obj))
+            with self.assertRaises(Invalid): self.run_action('verify',self.pin)
             with self.assertRaises(Invalid): self.run_action('encrypt',self.pin,self.secret)
             path.write_bytes(before)
+
+    def test_swapped_ciphertext(self):
+        self.run_action('encrypt', self.pin, self.secret)
+        wrong = loads(self.original['a']); wrong['provenance']['dissent'] = ['another invented key']
+        (self.stage/'a.key.enc').write_bytes(seal.crypt(canonical(wrong), self.secret.read_bytes()))
+        with self.assertRaisesRegex(Invalid, 'restored keys differ'): self.run_action('decrypt', self.pin, self.secret)
+        self.assertFalse(list(self.stage.glob('*.key.json')))
+
+    def test_private_packet(self):
+        path = self.pack/'a/case.json'; packet = loads(path.read_bytes()); packet['key'] = loads(self.original['a'])
+        path.write_bytes(canonical(packet))
+        with self.assertRaises(Invalid): seal.packets(self.pack)
+
+    def test_known_ciphertext(self):
+        # Fixed, invented vector from an independent enc invocation; not a round trip.
+        ciphertext = bytes.fromhex('53616c7465645f5f3a7927680802f7a0cd81ace7b40966ad408032c48785de19'
+                                   'f320e2482d8aa4a03ae2e3e05af54bdd4ffb0cccdccb1881d3e7a4f582bae66f')
+        try:
+            plain = seal.crypt(ciphertext, bytes(range(32)), decrypt=True)
+        except Invalid as exc:
+            self.fail(f'cannot open fixed ciphertext: {exc}')
+        self.assertEqual(plain, b'invented held-out ciphertext fixture')
+
+    def test_verify_cli(self):
+        with patch.object(sys, 'argv', ['seal','verify',str(self.pack),str(self.stage),'--sha256',self.pin]), redirect_stdout(StringIO()) as out:
+            seal.main()
+        self.assertEqual(out.getvalue().strip(), self.pin)
+
+    def test_runbook_recovery(self):
+        root = self.secret.parent; plaintext = b'invented manual recovery'
+        (root/'SECRET_FILE').write_bytes(self.secret.read_bytes())
+        (root/'CIPHERTEXT').write_bytes(seal.crypt(plaintext,self.secret.read_bytes()))
+        doc = Path(__file__).resolve().parents[2]/'docs/heldout.md'
+        command, = [line for line in doc.read_text(encoding='utf-8').splitlines() if line.startswith('(umask ')]
+        result = subprocess.run(['sh','-c',command],cwd=root,capture_output=True)
+        self.assertEqual(result.returncode,0); output = root/'NEW_PLAINTEXT'
+        self.assertEqual(output.read_bytes(),plaintext); self.assertEqual(output.stat().st_mode & 0o777, 0o600)
 
     def test_failed_roundtrip_retains_every_plaintext(self):
         real = seal.crypt

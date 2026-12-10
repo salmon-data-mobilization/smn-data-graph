@@ -17,7 +17,8 @@ def example(cid='toy'):
                escalation=dict(kind='none', blocks=[], reason=''),
                provenance=dict(key_authors=[dict(model='test', family='toy', role='author')], dissent=[], support_notes=[]))
     case = dict(case_id=cid, split='development', source_kind='pdf_table', status='active',
-                request=dict(text='Read the invented cell.', target='amount', population_or_unit='test unit', years=[2001], categories={'basis': ['blue', 'red']}),
+                request=dict(text='Read the invented cell.', target='amount', population_or_unit='test unit', years=[2001], categories={'basis': ['blue', 'red']},
+                             slots=[dict(slot_id='amount', kind='number', unit='u'), dict(slot_id='basis', kind='category')]),
                 inputs=[dict(path='test.csv', sha256=HASH, url='https://example.invalid/test', retrieved_utc=UTC)],
                 provenance=dict(seeded_from='fresh', fixed_utc=UTC), key=key)
     arm = dict(case_id=cid, arm=dict(model='toy', effort='test', harness='toy', brief_sha256=HASH), status='completed',
