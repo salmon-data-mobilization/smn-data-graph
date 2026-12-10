@@ -82,7 +82,7 @@ class Amendments(unittest.TestCase):
             c,_ = example(); c['request']['slots'][0].update(change)
             with self.assertRaises(model.Invalid): model.validate_case(c)
         c,_ = example(); c['request']['slots'].reverse(); model.validate_case(c)
-        c['request']['slots'].append({'slot_id':'other','kind':'category'})
+        c['request']['slots'].append({'slot_id':'other','kind':'quantity','unit':'u'})
         with self.assertRaises(model.Invalid): model.validate_case(c)
 
     def test_public_mapping(self):
@@ -94,7 +94,7 @@ class Amendments(unittest.TestCase):
             c, _ = slot_case(kind, 'category')
             with self.assertRaises(model.Invalid): model.validate_case(c)
         c, _ = slot_case('category', 'quantity')
-        c['request']['categories']['amount'] = ['red', 'blue']
+        c['key']['slots'][0].update(expected=None, indeterminate=True)
         with self.assertRaises(model.Invalid): model.validate_case(c)
         for public_kind in ('category', 'quantity'):
             c, _ = slot_case('unfit', public_kind)
@@ -123,6 +123,46 @@ class Amendments(unittest.TestCase):
                     a['slots'][0].update(value='unfit', unit='u')
                     self.assertEqual(score.evaluate(c, a)['outcome'], 'incorrect_admission')
             self.assertEqual(len(packets), 1)
+
+    def test_category_list_crossings(self):
+        for options, valid in [(['red', 'blue'], True), (None, False), ([], False), (['red'], False),
+                               (['red', 'blue', 'red'], False), (['red', 'unfit'], False)]:
+            packets = set()
+            for kind in ('category', 'unfit'):
+                with self.subTest(options=options, key=kind):
+                    c, _ = slot_case(kind, 'category')
+                    lists = c['request']['categories']
+                    if options is None: del lists['amount']
+                    else: lists['amount'] = options
+                    packets.add(model.canonical({k: v for k, v in c.items() if k != 'key'}))
+                    if valid: model.validate_case(c)
+                    else:
+                        with self.assertRaises(model.Invalid): model.validate_case(c)
+            self.assertEqual(len(packets), 1)
+
+    def test_category_list_ids(self):
+        c, _ = example()
+        lists = c['request']['categories']
+        del lists['basis']  # missing must-find list, even without a fixed answer
+        c['key']['must_find'][0].update(expected=None, indeterminate=True)
+        with self.assertRaises(model.Invalid): model.validate_case(c)
+        lists['basis'] = ['blue', 'red']
+        model.validate_case(c)
+        for extra in ('amount', 'unknown'):
+            lists[extra] = ['blue', 'red']
+            with self.assertRaises(model.Invalid): model.validate_case(c)
+            del lists[extra]
+
+    def test_category_options_exact(self):
+        c, _ = example()
+        c['request']['categories']['basis'] = ['blue', 'BLUE', 'Unfit']
+        fact = c['key']['must_find'][0]
+        for expected in ('blue', 'BLUE', 'Unfit'):
+            fact['expected'] = expected
+            model.validate_case(c)
+        for expected in ('green', 'Blue', ' blue ', 'unfit'):
+            fact['expected'] = expected
+            with self.assertRaises(model.Invalid): model.validate_case(c)
 
     def test_confirmation_support(self):
         c,_ = example(); c['split'] = 'confirmation'

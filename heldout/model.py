@@ -228,6 +228,9 @@ def validate_case(case):
     require(by_id, 'case has no slots or facts')
     public = indexed(case['request']['slots'], 'slot_id')
     require(public.keys() == by_id.keys(), 'public and key slot IDs differ')
+    categories = case['request']['categories']
+    category_ids = {sid for sid, spec in public.items() if spec['kind'] == 'category'}
+    require(categories.keys() == category_ids, 'option lists must cover exactly the public category slots')
     esc = key['escalation']
     alternatives = esc.get('accept_kinds', [])
     require(not alternatives or (esc['kind'] != 'none' and esc['kind'] not in alternatives), 'not a further escalation kind')
@@ -248,13 +251,11 @@ def validate_case(case):
         require(('tolerance' in slot) == is_quantity, 'tolerance for kind')
         require('accept_point' not in slot or kind == 'bound', 'accept_point for bound only')
         require('conversions' not in slot or is_quantity, 'conversions for quantities only')
-        if kind == 'category':
-            require(sid in case['request']['categories'], 'category list absent')
         if exp is None:
             require(slot['indeterminate'] or sid in blocks, 'missing expected value')
         else:
             require({'number': numeric(exp), 'bound': isinstance(exp, dict),
-                     'unfit': exp == 'unfit', 'category': exp in case['request']['categories'].get(sid, [])}[kind],
+                     'unfit': exp == 'unfit', 'category': exp in categories.get(sid, [])}[kind],
                     'expected value for kind or category list')
     indexed(key['near_misses'], 'near_miss_id')
     for miss in key['near_misses']:

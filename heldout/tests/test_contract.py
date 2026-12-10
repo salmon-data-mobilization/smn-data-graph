@@ -45,6 +45,7 @@ def structural():
             if path and 'type' in s and s['type'] != 'null':
                 yield path, 'wrong type', [] if not isinstance(val,list) else False
             if 'const' in s or 'enum' in s: yield path, 'closed choice', '__bad__'
+            if 'const' in s.get('not', {}): yield path, 'reserved value', s['not']['const']
             if 'minLength' in s: yield path,'empty string',''
             if 'pattern' in s: yield path,'invalid pattern','?'
             if 'maxLength' in s: yield path,'too long','0'*65
@@ -62,6 +63,7 @@ def structural():
                     if isinstance(sub,dict): yield from walk(sub,v,prefix+k)
             if isinstance(val,list):
                 if 'minItems' in s: yield path,'empty array',[]
+                if s.get('minItems', 0) > 1: yield path, 'below minimum items', val[:s['minItems'] - 1]
                 if s.get('uniqueItems') and val: yield path,'duplicate array item',val+val
                 if val and 'items' in s: yield from walk(s['items'],val[0],path+'.0')
 

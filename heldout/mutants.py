@@ -121,6 +121,11 @@ def amendment_mutants():
         ('test_public_mapping',model.validate_case,"public[sid]['kind'] == 'category'",'True'),
         ('test_public_mapping',model.validate_case,"elif kind == 'category':", "elif kind in ('category', 'unfit'):"),
         ('test_public_mapping',model.validate_case,'else slot[\'unit\'] is None',"else (kind == 'unfit' or slot['unit'] is None)"),
+        ('test_category_list_crossings',model.validate_case,'categories.keys() == category_ids','categories.keys() <= category_ids'),
+        ('test_category_list_ids',model.validate_case,'categories.keys() == category_ids','categories.keys() >= category_ids'),
+        ('test_category_options_exact',model.validate_case,'exp in categories.get(sid, [])','True'),
+        ('test_category_options_exact',model.validate_case,'exp in categories.get(sid, [])',
+         'isinstance(exp, str) and label(exp) in map(label, categories.get(sid, []))'),
         ('test_public_answer_crossings',model.same_value,'if factor is None:',"if factor is None and target != 'unfit':"),
         ('test_public_answer_crossings',model.same_value,'return numeric(actual) and close(',
          "if isinstance(actual, dict): actual = actual['value']\n    return numeric(actual) and close("),
@@ -202,6 +207,7 @@ def schema_mutants():
     # These remove a rule in the schema, not a field in a specimen.
     near = 'properties.key.properties.near_misses'
     public = 'properties.request.properties.slots.items'
+    options = 'properties.request.properties.categories.additionalProperties'
     return [
         ('case',near,'minItems',Contract,'test_schema_fixture_inventory'),
         ('case',near,'minItems',Contract,'test_malformed_fixtures'),
@@ -210,6 +216,9 @@ def schema_mutants():
         ('case',public,'then',Contract,'test_malformed_fixtures'),
         ('case',public,'else',Contract,'test_malformed_fixtures'),
         ('case',public,'additionalProperties',Amendments,'test_public_slots'),
+        ('case',options,'minItems',Amendments,'test_category_list_crossings'),
+        ('case',options,'uniqueItems',Amendments,'test_category_list_crossings'),
+        ('case',options+'.items','not',Amendments,'test_category_list_crossings'),
         ('arm-output','properties.slots.items.properties.locator','additionalProperties',Reports,'test_file_boundary'),
     ]
 

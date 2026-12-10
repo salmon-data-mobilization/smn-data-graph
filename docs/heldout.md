@@ -19,6 +19,8 @@ The packet gives `request.population_or_unit`, `years`, closed `categories`, and
 | `quantity` | Required nonempty string; the key's unit for a number or bound, a declared unit even when the key is `unfit` | A number, a bound object, or `"unfit"` |
 | `category` | Omit the field | A category from the request's list or `"unfit"` |
 
+In `request.categories`, give every public category, including a must-find fact, at least two distinct options. Don't give lists for other IDs. Use plausible readings of the source even when the key is `unfit`; plausibility needs author review. Never list the literal `"unfit"`, because the arm can submit it for any slot. A fixed category answer must equal one listed string exactly, without case folding or whitespace normalization.
+
 The arm's `unit` is **null** for a category or `"unfit"`, even when the packet declares a quantity unit. The public kind describes the request, not the right answer. Only the key names blocked slots, support and indeterminate slots. Every case needs a near-miss. A confirmation slot may have `panel` support only when indeterminate. Regression alone permits an absolute, hostless `file:///` input URI for a local derivative of public downloads; record upstream public URLs and the producing round or revision in the packet.
 
 **Include in every arm brief:** A slot answer admits its value. If you escalate on a slot, omit that slot from your answers. Copy labels as printed and give row- and record-key values as strings.

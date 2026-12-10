@@ -17,7 +17,9 @@
           "properties":{"slot_id":{"$ref":"#/$defs/text"}, "kind":{"enum":["quantity", "category"]}, "unit":{"$ref":"#/$defs/text"}},
           "if":{"properties":{"kind":{"const":"quantity"}}}, "then":{"required":["unit"]}, "else":{"properties":{"unit":false}}
         }},
-        "categories":{"type":"object", "additionalProperties":{"$ref":"#/$defs/names"}}
+        "categories":{"type":"object", "additionalProperties":{
+          "type":"array", "minItems":2, "uniqueItems":true, "items":{"$ref":"#/$defs/text", "not":{"const":"unfit"}}
+        }}
       }
     },
     "inputs": {"type":"array", "minItems":1, "items":{

@@ -228,7 +228,9 @@ case/provenance.seeded_from/wrong type
 case/provenance/required
 case/provenance/wrong type
 case/request.categories.basis.0/empty string
+case/request.categories.basis.0/reserved value
 case/request.categories.basis.0/wrong type
+case/request.categories.basis/below minimum items
 case/request.categories.basis/duplicate array item
 case/request.categories.basis/empty array
 case/request.categories.basis/wrong type
