@@ -16,3 +16,6 @@ packages/*/data/
 graph/store/
 runs/*/transcript.jsonl
 **/.claude/.cc-writes
+
+# Agent scratch
+.context/
