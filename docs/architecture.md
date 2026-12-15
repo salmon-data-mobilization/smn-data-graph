@@ -190,14 +190,14 @@ choice does not block engineering.
 
 | Source | Pin used | Dereferencing |
 |---|---|---|
-| smn | git SHA of `salmon-domain-ontology.ttl` (flat build) | `Accept: text/turtle` on any term IRI returns the full `smn.ttl` |
+| smn | git SHA of `salmon-domain-ontology.ttl` (flat build) on `main` (Brett: follow `main`) | `Accept: text/turtle` on any term IRI returns the full `smn.ttl` |
 | gcdfo | git SHA of `ontology/dfo-salmon.ttl` on `main` (Brett: stay on `main` for now) | `Accept: text/turtle` returns the full `gcdfo.ttl` |
 | PSC CV | release tag (`v0.1.0-alpha.5`) | canonical IRIs **always** return `303` to HTML. Machine formats are at explicit IRIs: `…/concept/{id}.ttl`, `…/scheme/{id}.ttl`, `…/psc-vocabularies.ttl` |
 
 The vocabulary loader therefore fetches the PSC CV from its explicit `.ttl` IRI
 and does not rely on content negotiation. PSC's README documents this choice: it
 avoids fragile `Accept` handling and keeps responses cacheable. The loader records
-the pin, source URL and sha256 of every vocabulary in the provenance graph.
+the pin, source URL and sha256 of every vocabulary in the provenance graph. On every run, the corpus pipeline downloads smn and gcdfo from the current commit of `main` to `data/raw/_vocab/` (`VOCAB_FILES` in `pipelines/corpuslib.py`). The URL it records names that commit.
 
 ## 7. Graph model
 

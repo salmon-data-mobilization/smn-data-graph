@@ -80,14 +80,16 @@ NCBI_TAXON = {
     "Cutthroat": ("Oncorhynchus clarkii", NS["obo"] + "NCBITaxon_30962"),
 }
 
+# {key: (GitHub repository, file in it, local copy)}. Each VocabIndex downloads the
+# file at the current commit of main (Brett: follow main), so the recorded URL names
+# that commit. Files come from GitHub raw: w3id.org/gcdfo/salmon redirects to
+# dfo-pacific-science.github.io, which the corpus sandbox blocks, and
+# w3id.org/smn/ serves HTML by default. smn is the flattened build.
 VOCAB_FILES = {
-    # gcdfo main branch via GitHub raw: w3id.org/gcdfo/salmon redirects to
-    # dfo-pacific-science.github.io, which the corpus sandbox blocks.
-    "gcdfo": ("https://raw.githubusercontent.com/dfo-pacific-science/dfo-salmon-ontology/main/ontology/dfo-salmon.ttl",
+    "gcdfo": ("dfo-pacific-science/dfo-salmon-ontology", "ontology/dfo-salmon.ttl",
               ROOT / "data/raw/_vocab/gcdfo.ttl"),
-    # smn: local flattened build of ~/code/salmon-domain-ontology (w3id.org/smn/
-    # serves HTML by default).
-    "smn": (None, Path.home() / "code/salmon-domain-ontology/salmon-domain-ontology.ttl"),
+    "smn": ("salmon-data-mobilization/salmon-domain-ontology", "salmon-domain-ontology.ttl",
+            ROOT / "data/raw/_vocab/smn.ttl"),
 }
 
 
@@ -175,12 +177,17 @@ class VocabIndex:
         self.store = ox.Store()
         self.sources = {}
         self.paths = {}  # local files to load; sources[...]["path"] is the portable form
-        for key, (url, path) in VOCAB_FILES.items():
-            if not path.exists() and url:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                subprocess.run(["curl", "-L", "--fail", "-sS", "-o", str(path), url], check=True)
-            self.store.load(path=str(path), format=ox.RdfFormat.TURTLE)
-            self.sources[key] = {"url": url, "path": portable_path(path), "sha256": sha256(path)}
+        for key, (repo, file, path) in VOCAB_FILES.items():
+            head = subprocess.run(["git", "ls-remote", f"https://github.com/{repo}", "refs/heads/main"],
+                                  check=True, capture_output=True, encoding="utf-8").stdout.split()
+            if not head or not re.fullmatch(r"[0-9a-f]{40}", head[0]):
+                raise SystemExit(f"{key} vocabulary: no main branch found in github.com/{repo}")
+            url = f"https://raw.githubusercontent.com/{repo}/{head[0]}/{file}"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["curl", "-L", "--fail", "-sS", "-o", str(path), url], check=True)
+            data = path.read_bytes()
+            self.store.load(data, format=ox.RdfFormat.TURTLE)
+            self.sources[key] = {"url": url, "path": portable_path(path), "sha256": hashlib.sha256(data).hexdigest()}
             self.paths[key] = path
         self._subjects = {q.subject.value for q in self.store if isinstance(q.subject, ox.NamedNode)}
 
