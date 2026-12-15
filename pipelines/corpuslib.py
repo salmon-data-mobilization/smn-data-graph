@@ -7,7 +7,7 @@ join into one corpus graph:
 * one base IRI for minted resources (BASE, provisional);
 * identity-node IRI patterns (``ident(kind, authority, local_id)``);
 * download + SHA256SUMS + source.json (``fetch_source``);
-* a vocabulary store of the released/main ontologies, used to check that every
+* a vocabulary store of the pinned ontologies, used to check that every
   ontology IRI we emit really exists (``VocabIndex``);
 * small RDF builders on top of pyoxigraph (``G`` graph builder);
 * DCAT / PROV-O / licence boilerplate (``dcat_dataset``);
@@ -80,14 +80,18 @@ NCBI_TAXON = {
     "Cutthroat": ("Oncorhynchus clarkii", NS["obo"] + "NCBITaxon_30962"),
 }
 
+# {key: (URL at a fixed commit taken from main, local copy, sha256 of the file)}.
+# VocabIndex refuses a copy whose hash differs. Change a pin on purpose, in its
+# own pull request. Files come from GitHub raw: w3id.org/gcdfo/salmon redirects to
+# dfo-pacific-science.github.io, which the corpus sandbox blocks, and
+# w3id.org/smn/ serves HTML by default. smn is the flattened build.
 VOCAB_FILES = {
-    # gcdfo main branch via GitHub raw: w3id.org/gcdfo/salmon redirects to
-    # dfo-pacific-science.github.io, which the corpus sandbox blocks.
-    "gcdfo": ("https://raw.githubusercontent.com/dfo-pacific-science/dfo-salmon-ontology/main/ontology/dfo-salmon.ttl",
-              ROOT / "data/raw/_vocab/gcdfo.ttl"),
-    # smn: local flattened build of ~/code/salmon-domain-ontology (w3id.org/smn/
-    # serves HTML by default).
-    "smn": (None, Path.home() / "code/salmon-domain-ontology/salmon-domain-ontology.ttl"),
+    "gcdfo": ("https://raw.githubusercontent.com/dfo-pacific-science/dfo-salmon-ontology/26d7c388a2c97b4098cf267eddca44857f81b36b/ontology/dfo-salmon.ttl",
+              ROOT / "data/raw/_vocab/gcdfo.ttl",
+              "31e7c28cd06a14c48a10b748b9520ebeecff15eb4e926a6595967d8d5fb1eff1"),
+    "smn": ("https://raw.githubusercontent.com/salmon-data-mobilization/salmon-domain-ontology/b1e13ffac94e08ab86c497a497f3ec8496149db8/salmon-domain-ontology.ttl",
+            ROOT / "data/raw/_vocab/smn.ttl",
+            "64e0a3a34d0eb844591078a2b8c65b0af266eec5dd1fbcc1e59677c88ea13e7d"),
 }
 
 
@@ -175,12 +179,17 @@ class VocabIndex:
         self.store = ox.Store()
         self.sources = {}
         self.paths = {}  # local files to load; sources[...]["path"] is the portable form
-        for key, (url, path) in VOCAB_FILES.items():
-            if not path.exists() and url:
+        for key, (url, path, pin) in VOCAB_FILES.items():
+            if not path.exists():
                 path.parent.mkdir(parents=True, exist_ok=True)
                 subprocess.run(["curl", "-L", "--fail", "-sS", "-o", str(path), url], check=True)
-            self.store.load(path=str(path), format=ox.RdfFormat.TURTLE)
-            self.sources[key] = {"url": url, "path": portable_path(path), "sha256": sha256(path)}
+            data = path.read_bytes()
+            found = hashlib.sha256(data).hexdigest()
+            if found != pin:
+                raise SystemExit(f"{key} vocabulary {portable_path(path)} has sha256 {found}, but the pin is "
+                                 f"{pin} ({url}). Delete the file to download the pinned copy.")
+            self.store.load(data, format=ox.RdfFormat.TURTLE)
+            self.sources[key] = {"url": url, "path": portable_path(path), "sha256": found}
             self.paths[key] = path
         self._subjects = {q.subject.value for q in self.store if isinstance(q.subject, ox.NamedNode)}
 

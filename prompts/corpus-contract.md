@@ -92,7 +92,7 @@ sockeye stock. So:
   `Fence Count` (an `ESTIMATE_METHOD` value) to `gcdfo:FixedStationTally`. The
   values `NO SURVEY`, `Fence Count`, `Aerial Survey` and `Net` are in the data
   but missing from the crosswalks. Map them in the pipeline and record each
-  workaround; the upstream change is paused. Keep gcdfo on `main`.
+  workaround; the upstream change is paused. Use gcdfo at the fixed commit, taken from `main`, that `VOCAB_FILES` in `pipelines/corpuslib.py` pins. Change that pin on purpose, in its own pull request.
 - **Make the age notation explicit on every age-class column.** Use
   `smn:GilbertRichAgeNotation` for PSC Fraser `age` codes (21, 31, 32, 41, 42,
   43, 51, 52, 53, 62, 63, 64, 72) and `smn:EuropeanAgeNotation` for `a.b`. Store
