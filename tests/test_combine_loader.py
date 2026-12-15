@@ -34,7 +34,7 @@ def offline(monkeypatch):
 
 @pytest.fixture
 def built(tmp_path, vocab):
-    _, _, result = run(tmp_path, vocab)
+    _, _, result = run(tmp_path, vocab, observation_rdf=True)
     return result.out_dir
 
 

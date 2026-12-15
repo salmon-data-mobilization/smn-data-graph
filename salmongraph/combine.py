@@ -165,7 +165,8 @@ def corpus_build_dir(corpus_version: str) -> Path:
 def load_dataset_build(store: "ox.Store", build_dir: Path) -> dict:
     """Verify ``build_dir/manifest.json`` and load ``dataset.trig`` into ``store``.
 
-    Only the current ``salmongraph-build/1`` format is understood. Exact
+    ``salmongraph-build/1`` retains its RDF/Parquet identity contract;
+    ``salmongraph-build/2`` records explicit optional observation RDF. Exact
     inventories, bytes, graph identity/counts and bounded report/Parquet/queue
     consistency are checked before one transactional ``Store.extend``. Blank
     nodes are scoped deterministically to the dataset release, so repeated
@@ -232,6 +233,8 @@ def load_build(store: "ox.Store", build_dir: Path, *,
 
 
 _FORMAT = "salmongraph-build/1"
+_FORMAT_2 = "salmongraph-build/2"
+_FORMATS = frozenset({_FORMAT, _FORMAT_2})
 _SELF_EXCLUSION = "excluded: manifest.json cannot hash itself"
 _ROOT_FILES = frozenset({"dataset.trig", "observations.parquet", "report.json", "report.md", "review-queue.csv"})
 _CAPTURE = _ROOT_FILES | {"manifest.json"}
@@ -341,7 +344,10 @@ def _json(payload, kind):
 
 
 def _manifest(manifest):
-    if not isinstance(manifest, dict) or set(manifest) != _MANIFEST_FIELDS or manifest.get("schema") != _FORMAT:
+    if not isinstance(manifest, dict) or manifest.get("schema") not in _FORMATS:
+        raise ValueError("combine: unrecognized dataset build manifest; no legacy adapter is assumed")
+    fields = _MANIFEST_FIELDS | {"observation_representation"} if manifest["schema"] == _FORMAT_2 else _MANIFEST_FIELDS
+    if set(manifest) != fields:
         raise ValueError("combine: unrecognized dataset build manifest; no legacy adapter is assumed")
     if manifest["manifest_hash"] != _SELF_EXCLUSION:
         raise ValueError("combine: manifest self-exclusion is not declared honestly")
@@ -368,6 +374,14 @@ def _manifest(manifest):
         raise ValueError("combine: invalid named-graph count inventory")
     if type(manifest["observations"]) is not int or manifest["observations"] < 0:
         raise ValueError("combine: invalid observation count")
+    if manifest["schema"] == _FORMAT_2:
+        representation = manifest["observation_representation"]
+        if (not isinstance(representation, dict) or set(representation) != {"mode", "rdf_observations"}
+                or representation["mode"] not in ("parquet-only", "parquet-and-rdf")
+                or type(representation["rdf_observations"]) is not int
+                or representation["rdf_observations"] != (manifest["observations"]
+                    if representation["mode"] == "parquet-and-rdf" else 0)):
+            raise ValueError("combine: invalid observation representation/count agreement")
     if manifest["publication_ready"] is not False:
         raise ValueError("combine: current private build format cannot certify publication readiness")
     for key in ("spec", "parser", "vocabularies", "tools", "sdp_schema", "review_decisions", "review_counts", "validation"):
@@ -450,12 +464,43 @@ def _dataset(staged, manifest, cfg, graphs):
         raise ValueError("combine: RDF review counts disagree with manifest")
 
 
+def _no_observation_rdf(staged, manifest, cfg, observation_ids):
+    """Enforce /2 Parquet-only policy, including nested candidate statements.
+
+    Counts alone cannot detect an untyped result or a rehashed row injection.
+    Structure/measure-property declarations remain valid graph metadata.
+    """
+    prefix = cfg.base + "obs/"
+    row_types = {N("qb:Observation"), N("sosa:Observation"), N("sosa:Result")}
+    row_predicates = {N(p) for p in ("qb:dataSet", "sosa:hasSimpleResult", "sosa:hasResult",
+                                    "sosa:observedProperty", "sosa:resultTime", "sosa:phenomenonTime")}
+    measures = {q.object for q in staged if q.predicate == N("qb:measure")}
+
+    def term(value):
+        if isinstance(value, ox.NamedNode) and (value.value in observation_ids or value.value.startswith(prefix)):
+            raise ValueError("combine: Parquet-only build contains observation RDF")
+        if isinstance(value, ox.Triple):
+            statement(value.subject, value.predicate, value.object)
+
+    def statement(subject, predicate, obj):
+        if (predicate in row_predicates or predicate in measures
+                or (predicate == N("rdf:type") and obj in row_types)):
+            raise ValueError("combine: Parquet-only build contains observation RDF/results")
+        for value in (subject, predicate, obj):
+            term(value)
+
+    for quad in staged:
+        statement(quad.subject, quad.predicate, quad.object)
+
+
 def _sidecars(captured, staged, manifest, cfg):
     import pyarrow as pa
     import pyarrow.parquet as pq
     report = _json(captured["report.json"], "report")
     pairs = {"slug": "slug", "version": "version", "observations": "observations", "quad_counts": "quad_counts",
              "review_counts": "review_counts", "checks": "validation", "publication_ready": "publication_ready", "publication_gaps": "publication_gaps"}
+    if manifest["schema"] == _FORMAT_2:
+        pairs["observation_representation"] = "observation_representation"
     if (not isinstance(report, dict) or any(report.get(k) != manifest[v] for k, v in pairs.items())
             or type(report.get("observations")) is not int or type(report.get("quads")) is not int
             or report.get("quads") != len(staged)):
@@ -474,10 +519,26 @@ def _sidecars(captured, staged, manifest, cfg):
     if any(not isinstance(r.get("obs_iri"), str) or not isinstance(r.get("dataset_iri"), str) for r in rows):
         raise ValueError("combine: observation identity columns must contain actual IRI strings")
     observations = {q.subject.value for q in staged if q.predicate == N("rdf:type") and q.object == N("qb:Observation") and isinstance(q.subject, ox.NamedNode)}
-    if (len(observations) != manifest["observations"] or len({r.get("obs_iri") for r in rows}) != len(rows)
-            or {r.get("obs_iri") for r in rows} != observations
-            or any(r.get("dataset_iri") != manifest["dataset_iri"] for r in rows)):
-        raise ValueError("combine: RDF/Parquet observation identities disagree")
+    if manifest["schema"] == _FORMAT:
+        # Historical /1 always required a matching RDF instance for every
+        # normalized Parquet row. Do not reinterpret existing manifests.
+        if (len(observations) != manifest["observations"] or len({r.get("obs_iri") for r in rows}) != len(rows)
+                or {r.get("obs_iri") for r in rows} != observations
+                or any(r.get("dataset_iri") != manifest["dataset_iri"] for r in rows)):
+            raise ValueError("combine: RDF/Parquet observation identities disagree")
+    else:
+        ids = {r["obs_iri"] for r in rows}
+        if len(ids) != len(rows) or any(r["dataset_iri"] != manifest["dataset_iri"] for r in rows):
+            raise ValueError("combine: Parquet observation identities disagree")
+        representation = manifest["observation_representation"]
+        if representation["mode"] == "parquet-only":
+            _no_observation_rdf(staged, manifest, cfg, ids)
+        else:
+            sosa = {q.subject for q in staged if q.predicate == N("rdf:type") and q.object == N("sosa:Observation")}
+            qb = {q.subject for q in staged if q.predicate == N("rdf:type") and q.object == N("qb:Observation")}
+            if (len(observations) != representation["rdf_observations"] or observations != ids
+                    or sosa != qb or any(not isinstance(node, ox.NamedNode) for node in qb)):
+                raise ValueError("combine: RDF/Parquet observation identities disagree")
     try:
         reader = csv.DictReader(io.StringIO(captured["review-queue.csv"].decode("utf-8")), strict=True)
         if reader.fieldnames != list(review.REVIEW_QUEUE_COLUMNS):
@@ -915,8 +976,8 @@ def _load_builds(store, roots, cfg):
             early = _json(_read_regular(root / "manifest.json"), "manifest")
         except ValueError:
             early = None
-        if not isinstance(early, dict) or early.get("schema") != _FORMAT:
-            raise ValueError("combine: not a salmongraph-build/1 dataset build; a legacy export needs its "
+        if not isinstance(early, dict) or early.get("schema") not in _FORMATS:
+            raise ValueError("combine: not a salmongraph-build/1 or salmongraph-build/2 dataset build; a legacy export needs its "
                              "explicit adapter before it can join a corpus")
         if early.get("configuration") != expected:
             raise ValueError("combine: a dataset build records another IRI configuration than the corpus; "

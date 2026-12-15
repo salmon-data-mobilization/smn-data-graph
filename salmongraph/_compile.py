@@ -45,7 +45,7 @@ def _child(parent, *parts):
     return iri.check_mintable(parent + "/" + "/".join(iri.segment(p) for p in parts))
 
 
-def compile_dataset_graph(spec, sdp_dir, *, builder, build_date, run=None):
+def compile_dataset_graph(spec, sdp_dir, *, builder, build_date, run=None, observation_rdf=False):
     """Compile declared source facts and interpretations transactionally.
 
     The caller supplies a vocabulary-guarded builder, saved spec and explicit
@@ -53,6 +53,8 @@ def compile_dataset_graph(spec, sdp_dir, *, builder, build_date, run=None):
     validators; absence does not cause a feature to be invented. No package,
     environment, network resource or caller-owned output file is changed.
     """
+    if type(observation_rdf) is not bool:
+        raise SpecError("compiler: observation_rdf must be True or False")
     if builder.vocab is None:
         raise SpecError("compiler: a pinned VocabIndex is required")
     if builder.vocab.cfg != builder.cfg:
@@ -61,7 +63,7 @@ def compile_dataset_graph(spec, sdp_dir, *, builder, build_date, run=None):
     if run is not None:
         _date(run.date)
     with config.override(builder.cfg):
-        compiler = _Compiler(spec, Path(sdp_dir), builder, date, run)
+        compiler = _Compiler(spec, Path(sdp_dir), builder, date, run, observation_rdf)
         compiler.compile()
         compiler.b.assert_vocab()
         overlap = set(builder.marked) & set(compiler.b.marked)
@@ -82,8 +84,9 @@ def compile_dataset_graph(spec, sdp_dir, *, builder, build_date, run=None):
 
 
 class _Compiler:
-    def __init__(self, spec, root, builder, date, run):
+    def __init__(self, spec, root, builder, date, run, observation_rdf):
         self.spec, self.root, self.date, self.run = spec, root, date, run
+        self.observation_rdf = observation_rdf
         self.b = GraphBuilder(builder.vocab, cfg=builder.cfg)
         self.graphs = iri.dataset_graphs(spec.slug, spec.version)
         self.dataset = iri.dataset(spec.slug, spec.version)
@@ -517,6 +520,10 @@ class _Compiler:
                         b.add(comp, "qb:componentRequired", L(False), graph)
                         if field != "standard_error":
                             self.gap(prop, f"{field} source values and Parquet binding preserved; no generic RDF uncertainty relation is declared.")
+                # Structure/column semantics remain queryable without exposing
+                # numeric row instances. Opt-in changes representation only.
+                if not self.observation_rdf:
+                    continue
                 for values in self.frames[table].itertuples(index=False, name=None):
                     source = dict(zip(self.frames[table].columns, values))
                     keys = [_obs_key(source[name], columns[name], f"{table}.{name}") for name in block["key"]]
@@ -562,7 +569,7 @@ class _Compiler:
                     b.add(node, "prov:wasDerivedFrom", year_component, graph)
                     if year_reifier:
                         b.add(node, "prov:wasDerivedFrom", year_reifier, graph)
-        if emitted != set(projected):
+        if self.observation_rdf and emitted != set(projected):
             raise SpecError("compiler: RDF observation keys differ from the shared Parquet projection")
 
 

@@ -32,7 +32,7 @@ def inspect_table_bindings(build_dir: Path, *, expected_manifest_sha256: str) ->
 
     ``expected_manifest_sha256`` is the caller's independent pin for the exact
     manifest bytes, not a value learned from the input directory. A supplied pin
-    does not authenticate its author. Only ``salmongraph-build/1`` and its
+    does not authenticate its author. ``salmongraph-build/1`` and ``/2`` with
     single-file CSV resources are supported; legacy admission is unchanged.
 
     Authoritative current-build admission runs in a private in-memory store.
@@ -133,6 +133,8 @@ def inspect_table_bindings(build_dir: Path, *, expected_manifest_sha256: str) ->
         "tables": sorted(bindings, key=lambda item: item["table_iri"]),
         "observation_projection": {"representation": "normalized-observation-projection",
                                    **records["observations.parquet"], "rows": manifest["observations"]},
+        "observation_representation": dict(manifest.get("observation_representation", {
+            "mode": "parquet-and-rdf", "rdf_observations": manifest["observations"]})),
         "full_observation_tables": [],
         "limitations": ["No full-observation-table Parquet materialization is established.",
                         "Semantic and numerical compatibility is not assessed.",

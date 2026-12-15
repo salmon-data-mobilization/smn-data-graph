@@ -29,22 +29,22 @@ import warnings
 import pandas as pd
 
 from . import __version__, config, iri, review
-from .graph import GraphBuilder, expand
+from .graph import GraphBuilder, N, expand
 from .io import det
 from .spec import SpecError, load_spec, spec_sha256, validate_spec
 from .vocab import VocabIndex
 
-_FORMAT = "salmongraph-build/1"
+_FORMAT = "salmongraph-build/2"
 
 
 def build_dataset(spec, *, build_date: str, vocab=None, raw_dir=None, out_dir=None,
-                  run=None, validate: bool = True):
+                  run=None, validate: bool = True, observation_rdf: bool = False):
     return _execute_dataset(spec, build_date=build_date, vocab=vocab, raw_dir=raw_dir,
-                            out_dir=out_dir, run=run, validate=validate)
+                            out_dir=out_dir, run=run, validate=validate, observation_rdf=observation_rdf)
 
 
 def build_dataset_from_package(spec, package_dir, *, build_date: str, vocab=None,
-                               raw_dir=None, out_dir=None, decisions_path=None):
+                               raw_dir=None, out_dir=None, decisions_path=None, observation_rdf=False):
     """Build a lexical saved Spec using exact existing SDP bytes, never a writer."""
     from .spec import _document, _is_lexical_metadata_only
     if (spec.parser != "csv" or not _is_lexical_metadata_only(_document(spec))
@@ -52,11 +52,11 @@ def build_dataset_from_package(spec, package_dir, *, build_date: str, vocab=None
         raise SpecError("package build: only unmarked lexical CSV specifications are supported")
     return _execute_dataset(spec, build_date=build_date, vocab=vocab, raw_dir=raw_dir,
                             out_dir=out_dir, validate=True, package_dir=package_dir,
-                            decisions_path=decisions_path)
+                            decisions_path=decisions_path, observation_rdf=observation_rdf)
 
 
 def _execute_dataset(spec, *, build_date: str, vocab=None, raw_dir=None, out_dir=None,
-                     run=None, validate=True, package_dir=None, decisions_path=None):
+                     run=None, validate=True, package_dir=None, decisions_path=None, observation_rdf=False):
     """Execute the public executor contract using genuine local SDK/gate calls."""
     from .executor import BUILD_FILES, BuildResult, build_dir, write_observations
     from ._compile import compile_dataset_graph
@@ -64,6 +64,8 @@ def _execute_dataset(spec, *, build_date: str, vocab=None, raw_dir=None, out_dir
     import metasalmonpy as ms
 
     _build_date(build_date)
+    if type(observation_rdf) is not bool:
+        raise SpecError("build: observation_rdf must be True or False")
     if not isinstance(validate, bool):
         raise SpecError("build: validate must be True or False")
     vocab = vocab if vocab is not None else VocabIndex(offline=True)
@@ -102,7 +104,8 @@ def _execute_dataset(spec, *, build_date: str, vocab=None, raw_dir=None, out_dir
                 sdk_result = _existing_package(spec, frames, sdp, raw)
 
             builder = GraphBuilder(vocab, cfg=vocab.cfg)
-            graphs = compile_dataset_graph(spec, sdp, builder=builder, build_date=build_date, run=run)
+            graphs = compile_dataset_graph(spec, sdp, builder=builder, build_date=build_date, run=run,
+                                           observation_rdf=observation_rdf)
             builder.assert_vocab()
             shacl = validation.assert_valid(builder.quads) if validate else None
             count = write_observations(spec, frames, stage / "observations.parquet")
@@ -110,7 +113,11 @@ def _execute_dataset(spec, *, build_date: str, vocab=None, raw_dir=None, out_dir
             queue = review.review_queue(builder.quads)
             review.write_review_queue(queue, stage / "review-queue.csv")
             counts = review.status_counts(builder.quads)
-            report = _report(spec, frames, builder, sdk_result, count, counts, validate, shacl)
+            rdf_count = len({q.subject for q in builder.quads
+                             if q.predicate == N("rdf:type") and q.object == N("qb:Observation")})
+            representation = {"mode": "parquet-and-rdf" if observation_rdf else "parquet-only",
+                              "rdf_observations": rdf_count}
+            report = _report(spec, frames, builder, sdk_result, count, counts, validate, shacl, representation)
             det.write_json(stage / "report.json", report)
             det.write_text(stage / "report.md", _report_markdown(report))
             manifest = {
@@ -123,7 +130,7 @@ def _execute_dataset(spec, *, build_date: str, vocab=None, raw_dir=None, out_dir
                 "vocabularies": vocab.pins_dict(), "tools": _tools(ms, sdk, implementation, validate),
                 "sdp_schema": {"source": "vendored", "version": sdk_result["schema_version"]},
                 "review_decisions": decisions, "quad_counts": builder.graphs(),
-                "observations": count, "review_counts": counts,
+                "observations": count, "observation_representation": representation, "review_counts": counts,
                 "validation": report["checks"], "publication_ready": report["publication_ready"],
                 "publication_gaps": report["publication_gaps"],
                 "files": _file_records(stage),
@@ -567,7 +574,7 @@ def _extensions(ms, spec, path):
         ms.write_sdp_measurement_decompositions(path, pd.DataFrame(decompositions))
 
 
-def _report(spec, frames, builder, sdk, count, counts, validate, shacl):
+def _report(spec, frames, builder, sdk, count, counts, validate, shacl, representation):
     gaps = ["Source creator and inquiry contact name/email are not provided by this spec contract."]
     if spec.source.get("licence") is None:
         gaps.append("Source licence URI is unknown; no grant or public-domain status is inferred.")
@@ -586,7 +593,8 @@ def _report(spec, frames, builder, sdk, count, counts, validate, shacl):
     return {"slug": spec.slug, "version": spec.version, "artifact_kind": "derived private package/release build",
             "source_dates": {"publication": None, "retrieval": None},
             "tables": [{"id": table["id"], "source_file": table["file"], "rows": len(frames[table["id"]])} for table in spec.tables],
-            "observations": count, "quads": len(builder), "quad_counts": builder.graphs(), "review_counts": counts,
+            "observations": count, "observation_representation": representation,
+            "quads": len(builder), "quad_counts": builder.graphs(), "review_counts": counts,
             "checks": {"raw_sha256": "verified_before_parse_and_before_publish", "saved_spec": "verified_before_parse_and_before_publish",
                        "sdp": sdk, "vocabulary": {"undeclared": []},
                        "shacl": {"status": "passed" if validate else "skipped", "conforms": shacl.conforms if shacl else None},
@@ -597,7 +605,9 @@ def _report(spec, frames, builder, sdk, count, counts, validate, shacl):
 
 def _report_markdown(report):
     return (f"# {report['slug']} {report['version']}\n\nDerived private build.\n\n"
-            f"Observations: {report['observations']}. RDF quads: {report['quads']}.\n\n"
+            f"Normalized Parquet observations: {report['observations']}. "
+            f"RDF observations: {report['observation_representation']['rdf_observations']} "
+            f"({report['observation_representation']['mode']}). RDF quads: {report['quads']}.\n\n"
             f"SHACL: {report['checks']['shacl']['status']}. Cross-source checks: not run.\n\n"
             "Publication gaps:\n\n" + "".join(f"- {gap}\n" for gap in report["publication_gaps"])
             + "\nNo scientific approval or human decision is implied.\n")

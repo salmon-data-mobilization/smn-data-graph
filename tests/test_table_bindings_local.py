@@ -81,7 +81,7 @@ def test_canonical_bindings_and_repeat_preserve_build_and_configuration(built):
     records = {r["path"]: r for r in manifest["files"]}
     assert actual["schema"] == "salmongraph-table-bindings/1"
     assert actual["build"] == {
-        "schema": "salmongraph-build/1", "manifest_sha256": digest(built / "manifest.json"),
+        "schema": "salmongraph-build/2", "manifest_sha256": digest(built / "manifest.json"),
         "dataset_iri": manifest["dataset_iri"], "slug": manifest["slug"], "version": manifest["version"],
         "configuration": manifest["configuration"],
         "datapackage_sha256": records["sdp/datapackage.json"]["sha256"],

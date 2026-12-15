@@ -123,14 +123,18 @@ def build_dir(slug: str, version: str) -> Path:
 
 def build_dataset(spec: "DatasetSpec", *, build_date: str, vocab: "VocabIndex | None" = None,
                   raw_dir: Path | None = None, out_dir: Path | None = None,
-                  run: AgentRun | None = None, validate: bool = True) -> BuildResult:
+                  run: AgentRun | None = None, validate: bool = True,
+                  observation_rdf: bool = False) -> BuildResult:
     """Build one dataset release from its spec; returns what was written.
 
     Steps: verify raw files against the spec's sha256 -> parse tables (spec
     ``parser``) -> write and validate the SDP with metasalmonpy -> compile the
     graphs (:func:`compile_dataset_graph`) -> ``GraphBuilder.assert_vocab()``
     -> SHACL gate (``validate.assert_valid`` unless ``validate=False``) ->
-    observations Parquet -> review queue -> reports -> manifest.
+    normalized observations Parquet -> review queue -> reports -> manifest.
+    Numerical observation rows stay in Parquet by default. Strict boolean
+    ``observation_rdf=True`` additionally projects the source-specified
+    observations into RDF; it never aggregates rows or infers their grain.
 
     Raises on undeclared vocabulary IRIs, SHACL violations, checksum
     mismatches and spec problems (``spec.validate_spec``); a failed build
@@ -141,12 +145,13 @@ def build_dataset(spec: "DatasetSpec", *, build_date: str, vocab: "VocabIndex | 
     from ._build import build_dataset as build
 
     return build(spec, build_date=build_date, vocab=vocab, raw_dir=raw_dir,
-                 out_dir=out_dir, run=run, validate=validate)
+                 out_dir=out_dir, run=run, validate=validate, observation_rdf=observation_rdf)
 
 
 def build_dataset_from_package(spec: "DatasetSpec", sdp_dir: Path, *, build_date: str,
                                vocab: "VocabIndex | None" = None, raw_dir: Path | None = None,
-                               out_dir: Path | None = None, decisions_path: Path | None = None) -> BuildResult:
+                               out_dir: Path | None = None, decisions_path: Path | None = None,
+                               observation_rdf: bool = False) -> BuildResult:
     """Build an unmarked lexical saved Spec from exact SDK core SDP bytes.
 
     Source CSV pins/grid and package metadata are validated; no SDK writer,
@@ -156,13 +161,16 @@ def build_dataset_from_package(spec: "DatasetSpec", sdp_dir: Path, *, build_date
     """
     from ._build import build_dataset_from_package as build
     return build(spec, sdp_dir, build_date=build_date, vocab=vocab, raw_dir=raw_dir,
-                 out_dir=out_dir, decisions_path=decisions_path)
+                 out_dir=out_dir, decisions_path=decisions_path, observation_rdf=observation_rdf)
 
 
 def compile_dataset_graph(spec: "DatasetSpec", sdp_dir: Path, *, builder: "GraphBuilder",
-                          build_date: str, run: AgentRun | None = None) -> dict[str, str]:
+                          build_date: str, run: AgentRun | None = None,
+                          observation_rdf: bool = False) -> dict[str, str]:
     """SDP + spec -> quads in ``builder``, one named graph per part; returns {part: graph IRI}.
 
+    Schema, provenance and declared semantics are always compiled. Observation
+    row instances/results require explicit ``observation_rdf=True``.
     Reads the SDP with metasalmonpy (``read_salmon_datapackage``,
     ``read_sdp_observation_structures``, ``read_sdp_measurement_decompositions``,
     ``read_sssom_mapping_set``) rather than re-deriving what the package says.
@@ -171,7 +179,8 @@ def compile_dataset_graph(spec: "DatasetSpec", sdp_dir: Path, *, builder: "Graph
     # module, while its RDF/SDK work remains behind this small public entrypoint.
     from ._compile import compile_dataset_graph as compile_graph
 
-    return compile_graph(spec, sdp_dir, builder=builder, build_date=build_date, run=run)
+    return compile_graph(spec, sdp_dir, builder=builder, build_date=build_date, run=run,
+                         observation_rdf=observation_rdf)
 
 
 def write_observations(spec: "DatasetSpec", frames: Mapping[str, "pd.DataFrame"], path: Path) -> int:

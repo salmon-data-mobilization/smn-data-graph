@@ -198,6 +198,18 @@ the pin, source URL and sha256 of every vocabulary in the provenance graph.
 
 ## 7. Graph model
 
+### Current representation boundary
+
+The initial model below permits selected aggregate observations in RDF; it does
+not require all source rows to be graph observations. New builds default to a
+normalized Parquet observation projection with RDF descriptions and structure.
+An explicit option adds source-specified observation RDF. Build/2 admission
+checks the actual representation and separate RDF/Parquet counts; build/1 and
+pinned legacy admission retain their original meaning. See
+[ADR-0002](adr/0002-observation-representations.md). The normalized projection is
+not full source-table Parquet materialization. This source change neither
+migrates the frozen corpus nor provides a hosted app graph service.
+
 ### 7.1 Named graphs
 
 Every dataset release contributes these graphs, each named under

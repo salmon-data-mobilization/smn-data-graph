@@ -118,7 +118,7 @@ def build(tmp_path, compiler_vocab, data=None, *, run=None, cfg=None):
         spec = save_spec(tmp_path, data)
         root = package(tmp_path, spec)
         builder = GraphBuilder(compiler_vocab(config.current()), cfg=config.current())
-        graphs = compile_dataset_graph(spec, root, builder=builder, build_date="2026-10-24", run=run)
+        graphs = compile_dataset_graph(spec, root, builder=builder, observation_rdf=True, build_date="2026-10-24", run=run)
         return spec, root, builder, graphs
 
 
@@ -226,13 +226,13 @@ def test_missing_run_and_bad_vocab_are_transactional(tmp_path, compiler_vocab):
     builder.type("https://example.test/existing", "prov:Entity", "https://example.test/existing-graph")
     old = builder.quads
     with pytest.raises(SpecError, match="AgentRun"):
-        compile_dataset_graph(spec, root, builder=builder, build_date="2026-10-24")
+        compile_dataset_graph(spec, root, builder=builder, observation_rdf=True, build_date="2026-10-24")
     assert builder.quads == old and not builder.marked
     bad = copy.deepcopy(spec)
     bad.tables[0]["columns"][3].pop("mark")
     bad.tables[0]["columns"][3]["decomposition"]["property"] = "smn:NotDeclared"
     with pytest.raises(UndeclaredIRIError, match="NotDeclared"):
-        compile_dataset_graph(bad, root, builder=builder, build_date="2026-10-24")
+        compile_dataset_graph(bad, root, builder=builder, observation_rdf=True, build_date="2026-10-24")
     assert builder.quads == old and not builder.marked
 
 
@@ -240,7 +240,7 @@ def test_alternate_base_and_repeat_bytes(tmp_path, compiler_vocab):
     cfg = config.Config(base="https://example.test/alternate/", profile_base="https://example.test/profile/")
     spec, root, first, _ = build(tmp_path, compiler_vocab, cfg=cfg)
     second = GraphBuilder(first.vocab, cfg=cfg)
-    compile_dataset_graph(spec, root, builder=second, build_date="2026-10-24")
+    compile_dataset_graph(spec, root, builder=second, observation_rdf=True, build_date="2026-10-24")
     assert first.trig() == second.trig()
     assert config.DEFAULT_BASE.encode() not in first.trig()
     assert cfg.base.encode() in first.trig()
@@ -253,7 +253,7 @@ def test_explicit_real_build_date_required(tmp_path, compiler_vocab, date):
     root = package(tmp_path, spec)
     builder = GraphBuilder(compiler_vocab())
     with pytest.raises(SpecError, match="date"):
-        compile_dataset_graph(spec, root, builder=builder, build_date=date)
+        compile_dataset_graph(spec, root, builder=builder, observation_rdf=True, build_date=date)
     assert not builder.quads
 
 
@@ -270,11 +270,11 @@ def test_actual_sdk_observation_extension_is_read_and_grain_checked(tmp_path, co
                                "component_relation_iri": "", "required_when_observed": name != "phase"})
     ms.write_sdp_observation_structures(root, pd.DataFrame(structures), pd.DataFrame(components))
     builder = GraphBuilder(compiler_vocab())
-    compile_dataset_graph(spec, root, builder=builder, build_date="2026-10-24")
+    compile_dataset_graph(spec, root, builder=builder, observation_rdf=True, build_date="2026-10-24")
     changed = copy.deepcopy(spec)
     changed.observations[0]["dimensions"].remove("stock_id")
     with pytest.raises(SpecError, match="grain differs"):
-        compile_dataset_graph(changed, root, builder=GraphBuilder(builder.vocab), build_date="2026-10-24")
+        compile_dataset_graph(changed, root, builder=GraphBuilder(builder.vocab), observation_rdf=True, build_date="2026-10-24")
 
 
 def test_incomplete_extension_fails_instead_of_being_ignored(tmp_path, compiler_vocab):
@@ -285,7 +285,7 @@ def test_incomplete_extension_fails_instead_of_being_ignored(tmp_path, compiler_
     extension.write_text("broken\n")
     builder = GraphBuilder(compiler_vocab())
     with pytest.raises(ValueError):
-        compile_dataset_graph(spec, root, builder=builder, build_date="2026-10-24")
+        compile_dataset_graph(spec, root, builder=builder, observation_rdf=True, build_date="2026-10-24")
     assert not builder.quads
 
 
@@ -304,7 +304,7 @@ def test_source_sssom_manual_is_preserved_agent_rows_are_literal_gaps(tmp_path, 
     ]).fillna("")
     ms.write_sdp_sssom(root, {"metadata": metadata, "mappings": rows})
     builder = GraphBuilder(compiler_vocab())
-    compile_dataset_graph(spec, root, builder=builder, build_date="2026-10-24", run=AgentRun("different-run", "different-model", "2026-10-24"))
+    compile_dataset_graph(spec, root, builder=builder, observation_rdf=True, build_date="2026-10-24", run=AgentRun("different-run", "different-model", "2026-10-24"))
     assert live(builder, subject, "skos:exactMatch", "gcdfo:MethodX")
     assert not live(builder, subject, "skos:closeMatch", "gcdfo:MethodX")
     assert not any(isinstance(q.object, ox.Triple) and q.object.predicate == N("skos:closeMatch") for q in builder.quads)
@@ -332,7 +332,7 @@ def test_genuine_ordered_decomposition_preserves_matched_components_and_gaps(tmp
                      "source_version": "test-1", "source_url": "https://example.test/dictionary", "provenance": "Fixture source row"})
     ms.write_sdp_measurement_decompositions(root, pd.DataFrame(rows))
     builder = GraphBuilder(compiler_vocab())
-    compile_dataset_graph(spec, root, builder=builder, build_date="2026-10-24")
+    compile_dataset_graph(spec, root, builder=builder, observation_rdf=True, build_date="2026-10-24")
     variable = iri.column(spec.slug, spec.version, "source", "count")
     assert live(builder, variable, "iop:hasConstraint", "smn:TermA")
     assert any("Unresolved second constraint" in q.object.value for q in builder.quads if isinstance(q.object, ox.Literal))
@@ -343,7 +343,7 @@ def test_genuine_ordered_decomposition_preserves_matched_components_and_gaps(tmp
     artifact.write_bytes(original.replace(b"Fixture property", b"Changed property"))
     unchanged = GraphBuilder(builder.vocab)
     with pytest.raises(ValueError, match="manifest"):
-        compile_dataset_graph(spec, root, builder=unchanged, build_date="2026-10-24")
+        compile_dataset_graph(spec, root, builder=unchanged, observation_rdf=True, build_date="2026-10-24")
     assert not unchanged.quads
     artifact.write_bytes(original)
     dictionary = root / "metadata/column_dictionary.csv"
@@ -371,7 +371,7 @@ def test_multiple_tables_use_explicit_source_keys_without_aggregation(tmp_path, 
     other["stock_id"] = ["second-001", "second-002"]
     root = package(tmp_path, spec, {"source": data_frame(), "other_source": other})
     builder = GraphBuilder(compiler_vocab())
-    compile_dataset_graph(spec, root, builder=builder, build_date="2026-10-24")
+    compile_dataset_graph(spec, root, builder=builder, observation_rdf=True, build_date="2026-10-24")
     observations = {q.subject for q in builder.quads if q.predicate == N("rdf:type") and q.object == N("qb:Observation")}
     assert len(observations) == 6
     assert _source_code_iri(spec.slug, "source", "phase", "A") != _source_code_iri(spec.slug, "other_source", "phase", "A")
@@ -388,7 +388,7 @@ def test_pending_binding_cannot_leak_through_existing_caller_graph(tmp_path, com
                 expand("corp:variables/fixture-count"), "https://example.test/other-graph")
     old = builder.quads
     with pytest.raises(SpecError, match="already live"):
-        compile_dataset_graph(spec, root, builder=builder, build_date="2026-10-24", run=AgentRun("fixture", "fixture-model", "2026-10-24"))
+        compile_dataset_graph(spec, root, builder=builder, observation_rdf=True, build_date="2026-10-24", run=AgentRun("fixture", "fixture-model", "2026-10-24"))
     assert builder.quads == old and not builder.marked
 
 
@@ -399,7 +399,7 @@ def test_source_package_semantic_disagreement_is_not_silently_overridden(tmp_pat
     changed.tables[0]["columns"][3]["unit"] = "unit:KiloGM"
     builder = GraphBuilder(compiler_vocab())
     with pytest.raises(SpecError, match="disagreement"):
-        compile_dataset_graph(changed, root, builder=builder, build_date="2026-10-24")
+        compile_dataset_graph(changed, root, builder=builder, observation_rdf=True, build_date="2026-10-24")
     assert not builder.quads
 
 
@@ -412,7 +412,7 @@ def test_csvw_table_links_packaged_resource_not_differently_named_raw_input(tmp_
     root = package(tmp_path, spec, package_files={"source": "table.csv"})
     assert (root / "data/table.csv").exists()
     builder = GraphBuilder(compiler_vocab())
-    compile_dataset_graph(spec, root, builder=builder, build_date="2026-10-24")
+    compile_dataset_graph(spec, root, builder=builder, observation_rdf=True, build_date="2026-10-24")
     table = iri.table(spec.slug, spec.version, "source")
     assert objects(builder, table, "csvw:url") == {L("data/table.csv")}
     assert not live(builder, table, "csvw:url", L("raw.csv"))
@@ -429,7 +429,7 @@ def test_missing_packaged_semantic_binding_is_not_completed_from_spec(tmp_path, 
     dictionary.to_csv(path, index=False)
     builder = GraphBuilder(compiler_vocab())
     with pytest.raises(SpecError, match="disagreement"):
-        compile_dataset_graph(spec, root, builder=builder, build_date="2026-10-24")
+        compile_dataset_graph(spec, root, builder=builder, observation_rdf=True, build_date="2026-10-24")
     assert not builder.quads
 
 
@@ -442,7 +442,7 @@ def test_conflicting_dictionary_and_spec_components_are_not_combined(tmp_path, c
     dictionary.to_csv(path, index=False)
     builder = GraphBuilder(compiler_vocab())
     with pytest.raises(SpecError, match="decomposition property disagreement"):
-        compile_dataset_graph(spec, root, builder=builder, build_date="2026-10-24")
+        compile_dataset_graph(spec, root, builder=builder, observation_rdf=True, build_date="2026-10-24")
     assert not builder.quads
 
 
@@ -465,7 +465,7 @@ def test_shared_canonical_concept_gets_no_source_decomposition_or_unit_definitio
     rows.loc[rows["column_name"] == "other_count", "entity_iri"] = expand("smn:TermA")
     rows.to_csv(dictionary, index=False)
     builder = GraphBuilder(compiler_vocab())
-    compile_dataset_graph(spec, root, builder=builder, build_date="2026-10-24")
+    compile_dataset_graph(spec, root, builder=builder, observation_rdf=True, build_date="2026-10-24")
     first, second = (iri.column(spec.slug, spec.version, "source", name) for name in ("count", "other_count"))
     assert objects(builder, first, "qb:concept") == {N(canonical)}
     assert objects(builder, second, "qb:concept") == {N(canonical)}
@@ -494,7 +494,7 @@ def test_null_licence_cannot_compile_as_confirmed_redistribution(tmp_path, compi
     source = {**spec.source, "licence": None, "redistribution": "confirmed"}
     builder = GraphBuilder(compiler_vocab())
     with pytest.raises(SpecError, match="requires a real source.licence"):
-        compile_dataset_graph(replace(spec, source=source), root, builder=builder, build_date="2026-10-24")
+        compile_dataset_graph(replace(spec, source=source), root, builder=builder, observation_rdf=True, build_date="2026-10-24")
     assert not builder.quads
 
 
@@ -515,7 +515,7 @@ def test_noncritical_year_mark_cannot_approve_critical_pending_basis(tmp_path, c
     builder.type("https://example.test/prior-source", "prov:Entity", "https://example.test/prior-graph")
     before = builder.quads
     with pytest.raises(SpecError, match="year_column mark.*must be critical"):
-        compile_dataset_graph(changed, root, builder=builder, build_date="2026-10-24",
+        compile_dataset_graph(changed, root, builder=builder, observation_rdf=True, build_date="2026-10-24",
                               run=AgentRun("fixture", "actual-fixture-model", "2026-10-24"))
     assert builder.quads == before and not builder.marked
 
@@ -531,7 +531,7 @@ def test_attribute_unit_cannot_be_auto_accepted_by_label_only_evidence(tmp_path,
     builder.type("https://example.test/prior-source", "prov:Entity", "https://example.test/prior-graph")
     before = builder.quads
     with pytest.raises(SpecError, match="semantic.*mark.*must be critical"):
-        compile_dataset_graph(spec, root, builder=builder, build_date="2026-10-24",
+        compile_dataset_graph(spec, root, builder=builder, observation_rdf=True, build_date="2026-10-24",
                               run=AgentRun("fixture", "actual-fixture-model", "2026-10-24"))
     assert builder.quads == before and not builder.marked
 
