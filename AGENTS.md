@@ -26,6 +26,10 @@ source data, build outputs or coordination receipts into a source change.
 Technical tests do not establish scientific, semantic, rights or publication
 approval. Preserve pending critical assertions and their evidence.
 
+## Record research and findings
+
+Record research and findings about this project as plain-text cards in its Open Knowledge Format bundle, in the same session. Never leave them only in a chat or a scratch folder. The bundle is in the private records repository, at `data/intake/knowledge/` of the main checkout (`~/code/smn-data-graph`); other checkouts do not have it. Read its `index.md` before you start. Salmon knowledge still goes to the commons, as below.
+
 ## Salmon knowledge goes to the commons
 
 Durable findings about salmon (what a term means, a notation or edition trap, why a ruling went the way it did) go to [`salmon-knowledge-commons`](https://github.com/salmon-data-mobilization/salmon-knowledge-commons), not to a PR body, a commit message or a chat. Search it before ruling on a term (`qmd query "<term>" -c salmon-commons`). Follow its `AGENTS.md`: every claim cites a source, agents never write `verified`, and no agent mints ontology terms in the Commons or on an ontology's `main` branch; candidate branches follow the standing authorization below.
