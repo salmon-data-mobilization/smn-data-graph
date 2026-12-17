@@ -29,10 +29,11 @@ SOURCES = ('observations', 'exposures')
 NEEDED = {'population', 'brood_year', 'value', 'source', 'row_id', 'evidence_status', 'rights', 'holds',
           'assumptions', 'contested_by'}
 EVIDENCE = ('source', 'evidence_status', 'uncertainty', 'assumption', 'release_assumptions', 'release_terms')
-REQUIRED = ('bundle', 'problem', 'stock', 'table', 'id', 'by', 'target', 'variables', 'split', 'metric', 'direction',
-            'holds', 'rights', 'release', 'code_commit', 'files', 'spec')
+FILES = (f'data/{TABLE}.csv', 'metadata/column_dictionary.csv')
+RECORDED = {'split', 'holds', 'rights', 'contested_by', 'assumptions', 'source_flags', 'release', 'code_commit', 'files', 'spec'}
 NOT_STATED = 'none stated in release'
 NO_UNCERTAINTY = (None, '', 'not supplied')  # 'not supplied' is the release's own token for an absent statement
+PLACEHOLDERS = {'none', 'n/a', 'na', 'not applicable', 'not stated', 'not supplied', 'unknown', 'tbd', NOT_STATED}
 USE = ('Model-input bundle exported from a local cohort release. A technical export only: not a use assessment, '
        'scientific approval or permission to redistribute. The holds in the model contract apply.')
 KEY = dict(source='export specification', evidence_status='not_applicable', uncertainty='none: exact key',
@@ -40,9 +41,9 @@ KEY = dict(source='export specification', evidence_status='not_applicable', unce
 
 
 def check_spec(spec):
-    keys = {'bundle', 'problem', 'stock', 'brood_years', 'metric', 'direction', 'split', 'target', 'variable'}
-    require(isinstance(spec, dict) and spec.keys() <= keys and keys - {'split'} <= spec.keys(),
-            f'spec: expected the keys {sorted(keys)} (split is optional)')
+    keys = {'bundle', 'problem', 'stock', 'brood_years', 'metric', 'direction', 'split', 'exclude_flags', 'target', 'variable'}
+    require(isinstance(spec, dict) and spec.keys() <= keys and keys - {'split', 'exclude_flags'} <= spec.keys(),
+            f'spec: expected the keys {sorted(keys)} (split and exclude_flags are optional)')
     for key in ('bundle', 'problem', 'stock', 'metric'):
         require(isinstance(spec[key], str) and spec[key].strip() and '\n' not in spec[key], f'spec: {key} must be one non-empty line')
     require(re.fullmatch('[a-z][a-z0-9-]*', spec['bundle']), 'spec: bundle must be a lower-case identifier')
@@ -51,6 +52,10 @@ def check_spec(spec):
     require(isinstance(years, list) and len(years) == 2 and all(type(y) is int for y in years) and years[0] <= years[1],
             'spec: brood_years must be [FIRST, LAST]')
     fractions(spec.get('split', SPLIT))
+    flags = spec.get('exclude_flags', ['x'])
+    require(isinstance(flags, list) and flags and len(set(map(str, flags))) == len(flags) and
+            all(isinstance(f, str) and re.fullmatch(r'\w+', f) for f in flags),
+            'spec: exclude_flags is a list of publisher flag keys: the text before "=" in a release source flag')
     require(isinstance(spec['target'], dict) and isinstance(spec['variable'], list) and spec['variable'],
             'spec: expected one [target] and at least one [[variable]]')
     names = []
@@ -63,21 +68,36 @@ def check_spec(spec):
         names.append(name)
         require(col['table'] in SOURCES, f'spec: {name}: table must be one of {SOURCES}')
         require(('where' in col) != ('sum' in col) and ('sum' in col or 'per' not in col), f'spec: {name}: give where, or sum with optional per')
-        for selector in selectors(col):
+        for selector in (s for group in groups(col) for s in group):
             require(isinstance(selector, dict) and selector and not {'population', 'brood_year'} & selector.keys() and
                     all(type(v) in (str, int) for v in selector.values()),
                     f'spec: {name}: a selector maps release columns to text or whole numbers (stock and brood years come from the spec)')
         for key in ('description', 'assumption'):
             require(isinstance(col.get(key, 'x'), str) and col.get(key, 'x').strip() and '\n' not in col.get(key, 'x'),
                     f'spec: {name}: {key} must be one non-empty line')
+        require(col.get('assumption', 'x').strip().lower() not in PLACEHOLDERS,
+                f'spec: {name}: the assumption is a placeholder; state the assumption, or leave it out when the release covers every value')
     return spec
 
 
-def selectors(col):
-    groups = [[col['where']]] if 'where' in col else [col['sum'], col.get('per', [])]
-    require(all(isinstance(g, list) for g in groups) and groups[0] and ('per' not in col or groups[1]),
-            f"spec: {col['name']}: sum and per are non-empty lists of selectors")
-    return [s for g in groups for s in g]
+def groups(col):
+    """The selector lists of a column: the values to add, then those of the divisor when there is one."""
+    found = [[col['where']]] if 'where' in col else [col['sum'], *([col['per']] if 'per' in col else [])]
+    require(all(isinstance(g, list) and g for g in found), f"spec: {col['name']}: sum and per are non-empty lists of selectors")
+    return found
+
+
+def header(spec):
+    """The contract fields that follow from the specification alone."""
+    return dict(format=FORMAT, use=USE, bundle=spec['bundle'], problem=spec['problem'], stock=spec['stock'], table=TABLE,
+                id='id', by='by', target=spec['target']['name'], variables=[c['name'] for c in spec['variable']],
+                metric=spec['metric'], direction=spec['direction'])
+
+
+def units(spec):
+    """One unit per brood year of the stock: the years, and the identifier of each."""
+    years = list(range(spec['brood_years'][0], spec['brood_years'][1] + 1))
+    return years, [f"{spec['stock']}/{y}" for y in years]
 
 
 def fractions(split):
@@ -88,14 +108,22 @@ def fractions(split):
     return parts
 
 
-def year_split(years, split):
-    """Earliest years train the search, the next validate it, and the latest are the sealed test."""
+def year_split(spec, years, with_target, flags):
+    """A brood with a listed publisher flag on any release row used is excluded, with the flag text as the reason.
+    Of the other broods that have a target, the earliest train the search, the next validate it, and the latest are the sealed test."""
+    listed = spec.get('exclude_flags', [])
+    absent = sorted(set(listed) - {flag.partition('=')[0] for flag in flags})
+    require(not absent, f'exclude_flags: no release row used carries {absent}')
+    reasons = {y: [flag for flag in sorted(flags) if flag.partition('=')[0] in listed and y in flags[flag]] for y in years}
+    kept = [y for y in years if y in with_target and not reasons[y]]
+    split = spec.get('split', SPLIT)
     train, validation, _ = fractions(split)
-    n = len(years)
-    i, j = int(n * train), int(n * (train + validation))
-    parts = dict(zip(PARTS, (years[:i], years[i:j], years[j:]), strict=True))
-    require(all(parts.values()), f'empty split part: {n} brood years with a target cannot fill {list(split)}')
-    return parts
+    i, j = int(len(kept) * train), int(len(kept) * (train + validation))
+    parts = dict(zip(PARTS, (kept[:i], kept[i:j], kept[j:]), strict=True))
+    require(all(parts.values()), f'empty split part: {len(kept)} brood years with a target and no exclusion cannot fill {list(split)}')
+    return dict(method='brood-year order', fractions=list(split), **parts,
+                excluded=[dict(by=y, reasons=reasons[y]) for y in years if reasons[y]],
+                no_target=[y for y in years if y not in with_target and not reasons[y]])
 
 
 def release_rows(release, manifest, table, stock, first, last):
@@ -104,10 +132,14 @@ def release_rows(release, manifest, table, stock, first, last):
     with duckdb.connect(config={'threads': 1}) as db:
         names = [d[0] for d in db.execute('FROM read_parquet(?) LIMIT 0', [str(path)]).description]
         require(NEEDED <= set(names), f'release {table} lacks columns: {sorted(NEEDED - set(names))}')
-        rows = db.execute('FROM read_parquet(?) WHERE population = ? AND brood_year BETWEEN ? AND ? ORDER BY row_id',
-                          [str(path), stock, first, last]).fetchall()
+        rows = db.execute('FROM read_parquet(?) WHERE population = ? AND brood_year > ? AND brood_year < ? ORDER BY row_id',
+                          [str(path), stock, first - 1, last + 1]).fetchall()
     require(rows, f'release {table} has no rows for stock {stock!r} in brood years {first}-{last}')
-    return names, [dict(zip(names, r, strict=True)) for r in rows]
+    rows = [dict(zip(names, r, strict=True)) for r in rows]
+    for r in rows:  # a fractional year would join to no brood, and its value would be lost
+        require(r['brood_year'] == int(r['brood_year']), f"release {table} has a brood year that is not a whole number: {r['brood_year']}")
+        r['brood_year'] = int(r['brood_year'])
+    return names, rows
 
 
 def select(names, rows, where, label):
@@ -139,14 +171,15 @@ def release_terms(rows, manifest, label):
 
 def build_column(col, tables, years, manifest):
     name, (names, rows) = col['name'], tables[col['table']]
-    groups = [[col['where']]] if 'where' in col else [col['sum'], *([col['per']] if 'per' in col else [])]
-    picked = [[select(names, rows, w, name) for w in group] for group in groups]
-    values, used = [], {}
+    picked = [[select(names, rows, w, name) for w in group] for group in groups(col)]
+    chosen = [r for group in picked for found in group for r in found.values()]
+    used = {r['row_id']: r for r in chosen}
+    require(len(used) == len(chosen), f'{name}: selectors overlap: a release row would count more than once')
+    values = []
     for year in years:
         totals = []
         for group in picked:
             cells = [found.get(year) for found in group]
-            used.update((c['row_id'], c) for c in cells if c)
             operands = [exact(c['value']) if c else None for c in cells]
             totals.append(None if None in operands else sum(operands, Fraction()))
         if None in totals or (len(totals) == 2 and totals[1] == 0):
@@ -158,20 +191,21 @@ def build_column(col, tables, years, manifest):
     used = [used[k] for k in sorted(used)]
     units = []
     for group in picked:
-        found = {r.get('unit') or NOT_STATED for chosen in group for r in chosen.values()}
+        found = {text(r.get('unit')) for selected in group for r in selected.values()}
+        require('' not in found, f'{name}: a selected release row has no unit')
         require(len(found) == 1, f'{name}: selected release rows mix units: {sorted(found)}')
         units.append(found.pop())
     # An operand's statement is not the uncertainty of a derived quantity, and a statement on some years does not cover the rest.
     stated = sorted({r.get('uncertainty') for r in used} - set(NO_UNCERTAINTY)) if 'where' in col else []
     covered = stated and not any(r.get('uncertainty') in NO_UNCERTAINTY for r in used)
     require(covered or 'assumption' in col, f'{name}: the release states no uncertainty for every value; give the assumption used in its place')
-    derivation = f"Release {col['table']} value where {json.dumps(groups[0][0], sort_keys=True)}."
+    derivation = f"Release {col['table']} value where {json.dumps(col.get('where'), sort_keys=True)}."
     terms = {}
     if 'where' in col:
         terms = release_terms(used, manifest, name)
     else:
-        derivation = (f"Derived: sum of release {col['table']} values where {json.dumps(groups[0], sort_keys=True)}" +
-                      (f', divided by the sum where {json.dumps(groups[1], sort_keys=True)}, rounded to 12 decimal places'
+        derivation = (f"Derived: sum of release {col['table']} values where {json.dumps(col['sum'], sort_keys=True)}" +
+                      (f", divided by the sum where {json.dumps(col['per'], sort_keys=True)}, rounded to 12 decimal places"
                        if 'per' in col else '') + '. Missing when any operand is missing. The release has no term for a derived quantity.')
     flags = defaultdict(set)
     for r in used:
@@ -184,7 +218,7 @@ def build_column(col, tables, years, manifest):
         property_iri=terms.get('property_class', ''), constraint_iri=terms.get('constraint_value', ''),
         source='; '.join(sorted({r['source'] for r in used})),
         evidence_status=';'.join(f'{k}={n}' for k, n in sorted(Counter(r['evidence_status'] for r in used).items())),
-        uncertainty='; '.join(stated) or NOT_STATED, assumption=col.get('assumption', 'none'),
+        uncertainty='; '.join([*stated, *([] if covered else [NOT_STATED])]), assumption=col.get('assumption', 'none'),
         release_assumptions=tokens(r['assumptions'] for r in used),
         release_terms=json.dumps(terms, sort_keys=True) if terms else 'none')
     return entry, values, used, flags
@@ -199,12 +233,11 @@ def build(release, spec, folder, commit):
     check_spec(spec)
     require((release / 'manifest.json').is_file(), 'expected a cohort release directory with manifest.json')
     manifest = read_json(release / 'manifest.json')
-    first, last = spec['brood_years']
-    years = list(range(first, last + 1))
+    years, ids = units(spec)
     columns = [spec['target'], *spec['variable']]
     used_tables = sorted({c['table'] for c in columns})
-    tables = {t: release_rows(release, manifest, t, spec['stock'], first, last) for t in used_tables}
-    frame = pd.DataFrame({'id': [f"{spec['stock']}/{y}" for y in years], 'by': pd.array(years, dtype='Int64')})
+    tables = {t: release_rows(release, manifest, t, spec['stock'], years[0], years[-1]) for t in used_tables}
+    frame = pd.DataFrame({'id': ids, 'by': pd.array(years, dtype='Int64')})
     meta = dict(dataset_id=spec['bundle'], table_id=TABLE)
     dictionary = [
         dict(**meta, column_name='id', column_label='unit identifier', column_role='identifier', value_type='string', required=True,
@@ -220,34 +253,29 @@ def build(release, spec, folder, commit):
         for flag, affected in flagged.items():
             flags[flag] |= affected
     target = frame[spec['target']['name']]
-    with_target = [y for y, missing in zip(years, target.isna(), strict=True) if not missing]
-    split = spec.get('split', SPLIT)
+    with_target = {y for y, missing in zip(years, target.isna(), strict=True) if not missing}
+    source_flags = {flag: sorted(affected) for flag, affected in sorted(flags.items())}
     holds = set().union(*(parse_holds(r['holds']) for r in rows.values()))
     statements = manifest.get('assumptions', {})
     applied = tokens(r['assumptions'] for r in rows.values())
     applied = [] if applied == 'none' else applied.split(';')
     require(set(applied) <= statements.keys(), 'release rows cite an assumption the manifest does not state')
     dataset = pd.DataFrame([dict(dataset_id=spec['bundle'], title=f"Model-input bundle {spec['bundle']}", description=USE)])
-    table = pd.DataFrame([dict(**meta, file_name=f'data/{TABLE}.csv', table_label='Model input units', primary_key='id',
+    table = pd.DataFrame([dict(**meta, file_name=FILES[0], table_label='Model input units', primary_key='id',
                                description='One row per brood year of the stock named in the model contract. Missing is not zero.',
                                observation_unit='One brood (population × brood year)')])
     with warnings.catch_warnings():
         warnings.simplefilter('ignore', UserWarning)  # the SDK reminds that term fields are blank; they are, explicitly
         write_salmon_datapackage({TABLE: frame}, dataset, table, pd.DataFrame(dictionary), None, path=str(folder))
     contract = dict(
-        format=FORMAT, use=USE, bundle=spec['bundle'], problem=spec['problem'], stock=spec['stock'], table=TABLE,
-        id='id', by='by', target=spec['target']['name'], variables=[c['name'] for c in spec['variable']],
-        split=dict(method='brood-year order', fractions=list(split), **year_split(with_target, split),
-                   no_target=sorted(set(years) - set(with_target))),
-        metric=spec['metric'], direction=spec['direction'],
+        **header(spec), split=year_split(spec, years, with_target, source_flags),
         holds=';'.join(sorted(holds - {'none'})) or 'none', rights=sorted({r['rights'] for r in rows.values()}),
         contested_by=tokens(r['contested_by'] for r in rows.values()),
-        assumptions={k: statements[k] for k in applied},
-        source_flags={flag: sorted(affected) for flag, affected in sorted(flags.items())},
+        assumptions={k: statements[k] for k in applied}, source_flags=source_flags,
         release=dict(manifest_sha256=sha(release / 'manifest.json'), profile=manifest.get('profile'),
                      tables={f'{t}.parquet': manifest['outputs'][f'{t}.parquet'] for t in used_tables}),
         code_commit=commit, spec=spec,
-        files={name: sha(folder / name) for name in (f'data/{TABLE}.csv', 'metadata/column_dictionary.csv')})
+        files={name: sha(folder / name) for name in FILES})
     (folder / CONTRACT).write_text(json.dumps(contract, sort_keys=True, indent=2) + '\n', encoding='utf-8')
 
 
@@ -269,10 +297,12 @@ def text(value):
     return '' if value is None or pd.isna(value) else str(value).strip()
 
 
-def check_dictionary(dictionary, names, table, key_columns):
+def check_dictionary(dictionary, assumptions):
+    """Every column has its evidence fields, and its assumption is the one that the specification records."""
     entries = {text(r['column_name']): {k: text(v) for k, v in r.items()}
-               for r in dictionary.to_dict('records') if text(r['table_id']) == table}
-    require(list(entries) == names, 'the dictionary does not describe exactly the data columns')
+               for r in dictionary.to_dict('records') if text(r['table_id']) == TABLE}
+    require(list(entries) == ['id', 'by', *assumptions], 'the dictionary does not describe exactly the data columns')
+    cited = set()
     for name, row in entries.items():
         for field in ('unit_label', *EVIDENCE):
             require(row.get(field), f'{name}: the dictionary lacks {field}')
@@ -283,26 +313,17 @@ def check_dictionary(dictionary, names, table, key_columns):
         require(row.get('property_iri', '') == terms.get('property_class', '') and
                 row.get('constraint_iri', '') == terms.get('constraint_value', '') and not row.get('term_iri'),
                 f'{name}: a term field differs from release_terms')
-        if name in key_columns:
-            require(row['evidence_status'] == 'not_applicable', f'{name}: a key column has no evidence status')
+        if name not in assumptions:
+            require(all(row[k] == v for k, v in KEY.items()), f'{name}: a key column has no evidence of its own')
             continue
+        require(row['assumption'] == assumptions[name], f'{name}: the assumption differs from the recorded specification')
+        cited |= set(row['release_assumptions'].split(';')) - {'none'}
         counts = [part.partition('=') for part in row['evidence_status'].split(';')]
         require(all(k in STATUS and n.isdecimal() and int(n) > 0 for k, _, n in counts) and
                 len({k for k, _, _ in counts}) == len(counts), f'{name}: invalid evidence status')
-        require(row['uncertainty'] != NOT_STATED or row['assumption'] != 'none',
-                f'{name}: neither an uncertainty nor the assumption used in its place')
-
-
-def check_split(split, years, has_target):
-    require(isinstance(split, dict) and all(isinstance(split.get(p), list) for p in (*PARTS, 'no_target')), 'split: incomplete')
-    assigned = [y for p in PARTS for y in split[p]]
-    require(all(split[p] for p in PARTS), 'split: empty part')
-    require(len(set(assigned)) == len(assigned) and not set(assigned) & set(split['no_target']), 'split: a year is in two parts')
-    require(assigned == sorted(assigned), 'split: years are out of order; sealed test years must come last')
-    require(sorted(assigned + split['no_target']) == years, 'split: its years are not the brood years of the table')
-    require(all(has_target[y] for y in assigned) and not any(has_target[y] for y in split['no_target']),
-            'split: target presence disagrees with the table')
-    require(year_split(assigned, split.get('fractions')) == {p: split[p] for p in PARTS}, 'split: parts do not follow the stated fractions')
+        require(not row['uncertainty'].endswith(NOT_STATED) or row['assumption'] != 'none',
+                f'{name}: neither an uncertainty for every value nor the assumption used in its place')
+    return cited
 
 
 def check(bundle, release=None):
@@ -312,34 +333,50 @@ def check(bundle, release=None):
         package = validate_salmon_datapackage(bundle)['package']
     require((bundle / CONTRACT).is_file(), 'no model contract')
     contract = read_json(bundle / CONTRACT)
-    require(contract.get('format') == FORMAT, 'unknown model contract format')
-    for key in REQUIRED:
-        require(contract.get(key) not in (None, '', [], {}), f'contract: missing {key}')
-    for key in ('problem', 'metric', 'id', 'by', 'target'):
-        require(isinstance(contract[key], str) and contract[key].strip() and '\n' not in contract[key], f'contract: {key} must be one line')
-    require(contract['direction'] in ('minimize', 'maximize'), 'contract: direction must be minimize or maximize')
-    require(isinstance(contract['variables'], list) and all(isinstance(v, str) for v in contract['variables']), 'contract: variables must be a list of column names')
-    names = [contract['id'], contract['by'], contract['target'], *contract['variables']]
-    require(len(set(names)) == len(names) and contract['table'] in package['resources'], 'contract: repeated column or unknown table')
-    frame = package['resources'][contract['table']]
-    require(list(frame.columns) == names, 'contract columns differ from the data table')
-    ids, by = frame[contract['id']], frame[contract['by']]
-    require(not ids.isna().any() and ids.is_unique and not by.isna().any() and all(float(y).is_integer() for y in by),
-            'id and by must be present, and id unique')
-    years = [int(y) for y in by]
-    require(years == sorted(set(years)), 'expected one row per brood year, in year order')
-    check_dictionary(package['dictionary'], names, contract['table'], names[:2])
-    check_split(contract['split'], years, dict(zip(years, ~frame[contract['target']].isna(), strict=True)))
+    require(isinstance(contract, dict), 'contract: expected an object')
+    spec = check_spec(contract.get('spec'))
+    expected = header(spec)
+    for key, value in expected.items():
+        require(contract.get(key) == value, f'contract: {key} differs from the recorded specification')
+    require(contract.keys() == expected.keys() | RECORDED,
+            f'contract: missing or unknown keys: {sorted(contract.keys() ^ (expected.keys() | RECORDED))}')
+    # Both declarations of the table, in the SDP metadata and in the descriptor, name the file whose bytes are pinned.
+    declared = [r.get('path') for r in read_json(bundle / 'datapackage.json')['resources'] if r.get('name') == TABLE]
+    require(list(package['resources']) == [TABLE] and [text(f) for f in package['tables']['file_name']] == declared == [FILES[0]],
+            f'the package must declare only the pinned data table {FILES[0]}')
+    frame = package['resources'][TABLE]
+    columns = [spec['target'], *spec['variable']]
+    assumptions = {c['name']: c.get('assumption', 'none') for c in columns}
+    require(list(frame.columns) == ['id', 'by', *assumptions], 'the data columns differ from the recorded specification')
+    years, ids = units(spec)
+    require(frame['id'].tolist() == ids and pd.to_numeric(frame['by'], errors='coerce').tolist() == years,
+            'id and by are not the stock and brood years of the recorded specification')
+    target = frame[expected['target']]
+    copies = [name for name in expected['variables'] if frame[name].equals(target)]
+    require(not copies, f'{copies}: a variable repeats the target in every brood year')
+    cited = check_dictionary(package['dictionary'], assumptions)
+    flags = contract['source_flags']
+    require(isinstance(flags, dict) and all(isinstance(v, list) and v and all(type(y) is int for y in v) and v == sorted(set(v) & set(years))
+                                            for v in flags.values()), 'contract: source_flags must map each flag to its brood years')
+    require(contract['split'] == year_split(spec, years, {y for y, missing in zip(years, target.isna(), strict=True) if not missing}, flags),
+            'split: differs from the one that the table, the recorded specification and the recorded flags give')
     require(isinstance(contract['holds'], str) and ';'.join(sorted(parse_holds(contract['holds']))) == contract['holds'], 'contract: noncanonical holds')
+    require(isinstance(contract['rights'], list) and contract['rights'] and isinstance(contract['contested_by'], str) and
+            all(isinstance(v, str) and v.strip() for v in (*contract['rights'], contract['contested_by'])),
+            'contract: expected rights and contested_by')
+    statements = contract['assumptions']
+    require(isinstance(statements, dict) and statements.keys() == cited and all(isinstance(v, str) and v.strip() for v in statements.values()),
+            'contract: assumptions must state every release assumption that the dictionary cites')
     pins = contract['release']
-    require(isinstance(pins, dict) and re.fullmatch('[0-9a-f]{64}', str(pins.get('manifest_sha256'))) and
-            re.fullmatch('[0-9a-f]{40}', str(contract['code_commit'])), 'contract: expected a release SHA-256 and a code commit')
-    require(isinstance(contract['files'], dict) and contract['files'].keys() == {f"data/{contract['table']}.csv", 'metadata/column_dictionary.csv'} and
-            all(sha(bundle / name) == digest for name, digest in contract['files'].items()), 'data or dictionary changed after export')
+    require(isinstance(pins, dict) and pins.keys() == {'manifest_sha256', 'profile', 'tables'} and isinstance(pins['tables'], dict) and
+            pins['tables'].keys() == {f"{c['table']}.parquet" for c in columns} and
+            all(isinstance(d, str) and re.fullmatch('[0-9a-f]{64}', d) for d in (pins['manifest_sha256'], *pins['tables'].values())) and
+            re.fullmatch('[0-9a-f]{40}', str(contract['code_commit'])), 'contract: expected a release SHA-256, its table pins and a code commit')
+    require(contract['files'] == {name: sha(bundle / name) for name in FILES}, 'data or dictionary changed after export')
     if release is not None:
         require(sha(release / 'manifest.json') == pins['manifest_sha256'], 'release hash differs from the bundle record')
         with tempfile.TemporaryDirectory() as tmp:
-            build(release, contract['spec'], Path(tmp) / 'bundle', contract['code_commit'])
+            build(release, spec, Path(tmp) / 'bundle', contract['code_commit'])
             require(tree(Path(tmp) / 'bundle') == tree(bundle), 'bundle differs from a fresh export of this release by the current code')
     return contract
 
@@ -358,7 +395,7 @@ def main():
     contract = export(args.release, args.spec, args.output) if args.command == 'export' else check(args.bundle, args.release)
     # Values stay in the bundle; print only the shape of the hand-off.
     print(json.dumps(dict(bundle=contract['bundle'], target=contract['target'], variables=contract['variables'], holds=contract['holds'],
-                          split={p: len(contract['split'][p]) for p in (*PARTS, 'no_target')},
+                          split={p: len(contract['split'][p]) for p in (*PARTS, 'excluded', 'no_target')},
                           release_manifest_sha256=contract['release']['manifest_sha256'], code_commit=contract['code_commit']),
                      sort_keys=True))
 

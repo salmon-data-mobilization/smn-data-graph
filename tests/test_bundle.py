@@ -68,7 +68,7 @@ def spec_file(tmp_path, **changes):
         if value is None:
             del target[leaf]
         else:
-            target[leaf] = value
+            target[int(leaf) if leaf.isdecimal() else leaf] = value
     path = tmp_path / f'spec-{len(list(tmp_path.glob("spec-*")))}.json'
     path.write_text(json.dumps(spec), encoding='utf-8')
     return path, spec
@@ -122,7 +122,7 @@ def test_export_carries_table_dictionary_and_contract(tmp_path):
         problem='Predict the invented smolt-to-adult ratio of an invented stock by brood year.', target='smolt_to_adult',
         by='by', id='id', metric='rmse', direction='minimize', holds='local-only;redistribution-unconfirmed')
     assert contract['split'] == dict(method='brood-year order', fractions=[0.6, 0.2, 0.2], search_train=[2001, 2002, 2003, 2004, 2005],
-                                     search_validation=[2006, 2007], sealed_test=[2008, 2009], no_target=[2010])
+                                     search_validation=[2006, 2007], sealed_test=[2008, 2009], excluded=[], no_target=[2010])
     assert contract['release']['manifest_sha256'] == hashlib.sha256((release / 'manifest.json').read_bytes()).hexdigest()
     assert len(contract['code_commit']) == 40 and contract['rights'] == ['INV', 'INV2'] and contract['contested_by'] == 'Q-invented'
     assert contract['assumptions'] == {'A1-invented': 'Invented assumption statement.'}
@@ -150,6 +150,11 @@ def test_export_carries_table_dictionary_and_contract(tmp_path):
     ({'metric': None}, 'expected the keys'),
     ({'variable__0__name': 'by'}, 'reserved'),
     ({'target__per': [{'variable': 'index_a'}]}, 'release has no column'),
+    ({'target__sum': [{'source_column': 'recruits_a'}, {'source_column': 'recruits_a', 'unit': 'fish'}]}, 'selectors overlap'),
+    ({'target__per': [{'source_column': 'recruits_a', 'unit': 'fish'}]}, 'selectors overlap'),
+    ({'target__assumption': 'None'}, 'placeholder'),
+    ({'exclude_flags': ['absent_flag']}, 'no release row used carries'),
+    ({'exclude_flags': ['invented_flag=Excluded: invented reason']}, 'flag keys'),
 ])
 def test_export_fails_loudly(tmp_path, changes, error):
     release = invented_release(tmp_path / 'release')
@@ -179,6 +184,74 @@ def test_export_refuses_changed_release_and_mixed_units(tmp_path):
         export(tmp_path, release, name='terms', target__sum=[{'source_column': 'recruits_a'}], target__per=None)
 
 
+@pytest.mark.parametrize('table_name, replace, changes, error', [
+    ('exposures', 'CAST(brood_year AS DOUBLE) + CASE WHEN brood_year = 2004 THEN 0.5 ELSE 0 END AS brood_year', {}, 'not a whole number'),
+    ('exposures', 'CAST(brood_year AS DOUBLE) + CASE WHEN brood_year = 2010 THEN 0.5 ELSE 0 END AS brood_year', {}, 'not a whole number'),
+    ('observations', "CASE WHEN source_column = 'smolts' THEN NULL ELSE unit END AS unit", {}, 'has no unit'),
+    ('exposures', "CASE WHEN brood_year = 2004 THEN ' ' ELSE unit END AS unit", {}, 'has no unit'),
+    ('observations', "CASE WHEN brood_year = 2004 THEN 'not supplied' ELSE uncertainty END AS uncertainty",
+     {'variable__0__assumption': 'none'}, 'placeholder'),
+])
+def test_export_refuses_release_rows_it_cannot_use(tmp_path, table_name, replace, changes, error):
+    release = invented_release(tmp_path / 'release')
+    path = release / f'{table_name}.parquet'
+    with duckdb.connect() as db:
+        db.sql(f"SELECT * REPLACE ({replace}) FROM read_parquet('{path}')").write_parquet(str(tmp_path / 'changed.parquet'))
+    shutil.move(tmp_path / 'changed.parquet', path)
+    pin_manifest(release)
+    with pytest.raises(ValueError, match=error):
+        export(tmp_path, release, **changes)
+
+
+def test_partial_uncertainty_is_recorded_as_partial(tmp_path):
+    release = invented_release(tmp_path / 'release')
+    path = release / 'observations.parquet'
+    with duckdb.connect() as db:
+        db.sql(f"SELECT * REPLACE (CASE WHEN brood_year = 2004 THEN 'not supplied' ELSE uncertainty END AS uncertainty) "
+               f"FROM read_parquet('{path}')").write_parquet(str(tmp_path / 'partial.parquet'))
+    shutil.move(tmp_path / 'partial.parquet', path)
+    pin_manifest(release)
+    with pytest.raises(ValueError, match='states no uncertainty'):
+        export(tmp_path, release)
+    out = export(tmp_path, release, name='stated', variable__0__assumption='Invented: the count is treated as exact.')
+    smolts = next(r for r in table(out / 'metadata/column_dictionary.csv') if r['column_name'] == 'smolts')
+    assert smolts['uncertainty'] == 'invented CV 0.1; none stated in release'
+    bundle.check(out, release)
+    # The dictionary cannot drop the assumption that the specification records.
+    edit_dictionary(out, 'smolts', assumption='none')
+    with pytest.raises(ValueError, match='assumption'):
+        bundle.check(out)
+
+
+def test_flagged_broods_leave_the_split_and_keep_their_row(tmp_path):
+    release = invented_release(tmp_path / 'release')
+    out = export(tmp_path, release, exclude_flags=['invented_flag'])
+    contract = bundle.check(out, release)
+    assert [r['by'] for r in table(out / 'data/units.csv')] == [str(y) for y in YEARS]
+    # The flagged brood is not counted when the parts are formed: eight broods, not nine, fill 60/20/20.
+    assert contract['split'] == dict(
+        method='brood-year order', fractions=[0.6, 0.2, 0.2], search_train=[2001, 2002, 2004, 2005], search_validation=[2006, 2007],
+        sealed_test=[2008, 2009], excluded=[dict(by=2003, reasons=['invented_flag=Excluded: invented reason'])], no_target=[2010])
+
+    def back_in_training(c):
+        c['split']['search_train'] = [2001, 2002, 2003, 2004, 2005]
+
+    def never_excluded(c):
+        c['split'].update(search_train=[2001, 2002, 2003, 2004, 2005], excluded=[])
+
+    def other_reason(c):
+        c['split']['excluded'][0]['reasons'] = ['invented_flag=Another invented reason']
+
+    def flag_removed(c):
+        c['source_flags'].clear()
+
+    for i, change in enumerate((back_in_training, never_excluded, other_reason, flag_removed)):
+        edited = shutil.copytree(out, tmp_path / f'edited-{i}')
+        edit_contract(edited, change)
+        with pytest.raises(ValueError, match='split: differs|no release row used carries'):
+            bundle.check(edited)
+
+
 def edit_contract(folder, change):
     path = folder / bundle.CONTRACT
     contract = json.loads(path.read_text(encoding='utf-8'))
@@ -191,8 +264,12 @@ def edit_dictionary(folder, column, **fields):
     rows = table(path)
     next(r for r in rows if r['column_name'] == column).update(fields)
     rewrite(path, rows)
-    # Re-pin, so the dictionary rules are tested and not only the byte pin.
-    edit_contract(folder, lambda c: c['files'].update({'metadata/column_dictionary.csv': hashlib.sha256(path.read_bytes()).hexdigest()}))
+    repin(folder)
+
+
+def repin(folder):
+    """Record the current bytes, so a rule is tested and not only the byte pin."""
+    edit_contract(folder, lambda c: c['files'].update({name: hashlib.sha256((folder / name).read_bytes()).hexdigest() for name in c['files']}))
 
 
 def swap_year(contract):
@@ -201,22 +278,22 @@ def swap_year(contract):
 
 
 @pytest.mark.parametrize('change, error', [
-    (lambda c: c['split']['sealed_test'].append(c['split']['search_train'][0]), 'a year is in two parts'),
-    (lambda c: c['split'].update(search_train=c['split']['sealed_test'], sealed_test=c['split']['search_train']), 'sealed test years must come last'),
-    (swap_year, 'sealed test years must come last'),
-    (lambda c: c['split'].update(search_validation=[]), 'empty part'),
-    (lambda c: c['split'].update(sealed_test=[2008, 2009, 2010], no_target=[]), 'target presence'),
-    (lambda c: c['split']['sealed_test'].pop(), 'not the brood years of the table'),
-    (lambda c: c['split'].update(search_train=[2001], search_validation=[2002, 2003, 2004, 2005, 2006, 2007]), 'stated fractions'),
-    (lambda c: c.pop('metric'), 'missing metric'),
-    (lambda c: c.update(problem=''), 'missing problem'),
+    (lambda c: c['split']['sealed_test'].append(c['split']['search_train'][0]), 'split: differs'),
+    (lambda c: c['split'].update(search_train=c['split']['sealed_test'], sealed_test=c['split']['search_train']), 'split: differs'),
+    (swap_year, 'split: differs'),
+    (lambda c: c['split'].update(search_validation=[]), 'split: differs'),
+    (lambda c: c['split'].update(sealed_test=[2008, 2009, 2010], no_target=[]), 'split: differs'),
+    (lambda c: c['split']['sealed_test'].pop(), 'split: differs'),
+    (lambda c: c['split'].update(search_train=[2001], search_validation=[2002, 2003, 2004, 2005, 2006, 2007]), 'split: differs'),
+    (lambda c: c.pop('metric'), 'metric differs from the recorded specification'),
+    (lambda c: c.update(problem=''), 'problem differs from the recorded specification'),
     (lambda c: c.update(direction='sideways'), 'direction'),
     (lambda c: c.update(holds='redistribution-unconfirmed;local-only'), 'noncanonical holds'),
     (lambda c: c.update(holds='invented-hold'), 'invalid holds'),
     (lambda c: c.update(code_commit='unknown'), 'code commit'),
     (lambda c: c['release'].update(manifest_sha256='0' * 64), None),
-    (lambda c: c.update(target='smolts'), 'repeated column'),
-    (lambda c: c['variables'].reverse(), 'columns differ'),
+    (lambda c: c.update(target='smolts'), 'target differs from the recorded specification'),
+    (lambda c: c['variables'].reverse(), 'variables differs from the recorded specification'),
 ])
 def test_check_rejects_an_incomplete_or_inconsistent_contract(tmp_path, change, error):
     release = invented_release(tmp_path / 'release')
@@ -230,6 +307,32 @@ def test_check_rejects_an_incomplete_or_inconsistent_contract(tmp_path, change, 
         bundle.check(out, release)
 
 
+def other_fractions(contract):
+    contract['split'].update(fractions=[0.8, 0.1, 0.1], search_train=list(range(2001, 2008)), search_validation=[2008], sealed_test=[2009])
+
+
+@pytest.mark.parametrize('change, error', [
+    (other_fractions, 'split: differs'),
+    (lambda c: c.update(spec={'invented': True}), 'spec: expected the keys'),
+    (lambda c: c['spec'].update(problem='Another invented problem.'), 'problem differs from the recorded specification'),
+    (lambda c: c['spec'].update(stock='SYNTH:2 Other Invented Lake'), 'stock differs from the recorded specification'),
+    (lambda c: c['release'].pop('tables'), 'table pins'),
+    (lambda c: c['release']['tables'].pop('exposures.parquet'), 'table pins'),
+    (lambda c: c.pop('source_flags'), 'source_flags'),
+    (lambda c: c.update(source_flags={'invented_flag=Excluded: invented reason': [1903]}), 'source_flags'),
+    (lambda c: c.pop('assumptions'), 'assumptions'),
+    (lambda c: c.update(assumptions={}), 'assumptions'),
+    (lambda c: c.update(rights=[]), 'rights'),
+    (lambda c: c.update(invented_key='x'), 'invented_key'),
+])
+def test_check_alone_rejects_a_contract_that_its_own_record_contradicts(tmp_path, change, error):
+    out = export(tmp_path, invented_release(tmp_path / 'release'))
+    bundle.check(out)
+    edit_contract(out, change)
+    with pytest.raises(ValueError, match=error):
+        bundle.check(out)
+
+
 @pytest.mark.parametrize('column, fields, error', [
     ('smolts', dict(source=''), 'lacks source'),
     ('smolts', dict(unit_label=''), 'lacks unit_label'),
@@ -240,7 +343,8 @@ def test_check_rejects_an_incomplete_or_inconsistent_contract(tmp_path, change, 
     ('index_a_winter1', dict(property_iri='https://example.org/invented'), 'differs from release_terms'),
     ('index_a_winter1', dict(term_iri='https://example.org/invented'), 'differs from release_terms'),
     ('index_a_winter1', dict(release_terms='{"invented_role": "https://example.org/x"}'), 'role-to-IRI'),
-    ('index_a_winter1', dict(assumption='none'), 'neither an uncertainty nor the assumption'),
+    ('index_a_winter1', dict(assumption='none'), 'assumption differs from the recorded specification'),
+    ('smolts', dict(uncertainty='none stated in release'), 'neither an uncertainty for every value nor the assumption'),
     ('by', dict(evidence_status='reproduced=1'), 'key column'),
 ])
 def test_check_rejects_a_column_without_its_evidence(tmp_path, column, fields, error):
@@ -278,3 +382,61 @@ def test_check_rejects_edited_data_and_an_invalid_package(tmp_path):
     bundle.check(fourth)
     with pytest.raises(ValueError, match='differs from a fresh export'):
         bundle.check(fourth, release)
+
+
+def redirect_metadata(folder):
+    tables = table(folder / 'metadata/tables.csv')
+    tables[0]['file_name'] = 'data/altered.csv'
+    rewrite(folder / 'metadata/tables.csv', tables)
+
+
+def redirect_descriptor(folder):
+    path = folder / 'datapackage.json'
+    descriptor = json.loads(path.read_text(encoding='utf-8'))
+    next(r for r in descriptor['resources'] if r['name'] == 'units')['path'] = 'data/altered.csv'
+    path.write_text(json.dumps(descriptor), encoding='utf-8')
+
+
+@pytest.mark.parametrize('redirect', [redirect_metadata, redirect_descriptor])
+def test_check_rejects_a_table_redirected_to_other_data(tmp_path, redirect):
+    out = export(tmp_path, invented_release(tmp_path / 'release'))
+    rows = table(out / 'data/units.csv')
+    rows[0]['smolts'] = '1'
+    rewrite(out / 'data/altered.csv', rows)  # the pinned file keeps its bytes
+    redirect(out)
+    with pytest.raises(ValueError, match='pinned data table'):
+        bundle.check(out)
+
+
+def test_check_rejects_a_variable_that_repeats_the_target(tmp_path):
+    release = invented_release(tmp_path / 'release')
+    # The same derivation under another name, with its selectors reordered and one given a redundant key.
+    renamed = dict(name='renamed', table='observations', sum=[{'source_column': 'recruits_b'}, {'source_column': 'recruits_a'}],
+                   per=[{'source_column': 'smolts', 'unit': 'fish'}], assumption='Invented: the operands are treated as exact.')
+    out = export(tmp_path, release, variable__1=renamed)
+    for against in (None, release):
+        with pytest.raises(ValueError, match='repeats the target'):
+            bundle.check(out, against)
+
+
+def swap_ids(rows, contract):
+    rows[0]['id'], rows[1]['id'] = rows[1]['id'], rows[0]['id']
+
+
+def shift_years(rows, contract):
+    for row in rows:
+        row['by'] = str(int(row['by']) + 100)
+    for part in (*bundle.PARTS, 'no_target'):
+        contract['split'][part] = [y + 100 for y in contract['split'][part]]
+    contract['source_flags'] = {flag: [y + 100 for y in years] for flag, years in contract['source_flags'].items()}
+
+
+@pytest.mark.parametrize('change', [swap_ids, shift_years])
+def test_check_rejects_ids_and_years_that_are_not_the_specified_broods(tmp_path, change):
+    out = export(tmp_path, invented_release(tmp_path / 'release'))
+    rows = table(out / 'data/units.csv')
+    edit_contract(out, lambda c: change(rows, c))
+    rewrite(out / 'data/units.csv', rows)
+    repin(out)
+    with pytest.raises(ValueError, match='id and by'):
+        bundle.check(out)
