@@ -1,6 +1,7 @@
 """Model-input bundle: one brood-year table as a Salmon Data Package plus a model contract. Local only."""
 
 import argparse
+import csv
 import json
 import math
 import re
@@ -77,6 +78,9 @@ def check_spec(spec):
                     all(isinstance(k, str) and k.isdecimal() and str(int(k)) == k and years[0] <= int(k) <= years[1] and
                         type(v) in (int, float) and math.isfinite(v) for k, v in stated.items()),
                     f'spec: {name}: given maps brood years of the spec to finite numbers, and the target is never given')
+            components = {v for group in groups(spec['target']) for selector in group for v in selector.values()}
+            require(name not in components, f'spec: {name}: a given column cannot take the name of a target component; '
+                                            'the components of the target come from release selectors')
         else:
             require(col['table'] in SOURCES, f'spec: {name}: table must be one of {SOURCES}')
             require(('where' in col) != ('sum' in col) and ('sum' in col or 'per' not in col), f'spec: {name}: give where, or sum with optional per')
@@ -183,14 +187,20 @@ def release_terms(rows, manifest, label):
     return json.loads(found.pop())
 
 
+def given_description(col):
+    """The description of a given column. The package descriptor repeats it, so it names the evidence status as well."""
+    return ' '.join(filter(None, [col.get('description'), 'Given in the export specification for the brood years '
+                                  f"{', '.join(sorted(col['given'], key=int))}; missing in every other year. "
+                                  f"Not a release value: evidence status {GIVEN['evidence_status']}."]))
+
+
 def given_column(col, years):
     """A column that the specification states, for example a scenario count. No release row is behind it, so it has no release evidence."""
     name = col['name']
     entry = dict(
         column_name=name, column_label=name.replace('_', ' '), column_role='measurement', value_type='number', required=False,
-        column_description=' '.join(filter(None, [col.get('description'), 'Given in the export specification for the brood years '
-                                                  f"{', '.join(sorted(col['given'], key=int))}; missing in every other year. Not a release value."])),
-        unit_label=col['unit'].strip(), property_iri='', constraint_iri='', source=col['source'].strip(), assumption=col['assumption'], **GIVEN)
+        column_description=given_description(col), unit_label=col['unit'].strip(), property_iri='', constraint_iri='',
+        source=col['source'].strip(), assumption=col['assumption'], **GIVEN)
     return entry, [col['given'].get(str(y)) for y in years], [], {}
 
 
@@ -324,6 +334,14 @@ def text(value):
     return '' if value is None or pd.isna(value) else str(value).strip()
 
 
+def stated(cell):
+    """The number that a data cell states, or None for an empty cell. Text that is not a number stays text: it is never a missing value."""
+    try:
+        return float(cell) if cell else None
+    except ValueError:
+        return cell
+
+
 def check_dictionary(dictionary, assumptions, given):
     """Every column has its evidence fields, and its assumption is the one that the specification records."""
     entries = {text(r['column_name']): {k: text(v) for k, v in r.items()}
@@ -344,10 +362,12 @@ def check_dictionary(dictionary, assumptions, given):
             require(all(row[k] == v for k, v in KEY.items()), f'{name}: a key column has no evidence of its own')
             continue
         require(row['assumption'] == assumptions[name], f'{name}: the assumption differs from the recorded specification')
+        require(row.get('value_type') == 'number', f'{name}: the dictionary must declare a number')
         if name in given:
-            expected = dict(GIVEN, unit_label=given[name]['unit'].strip(), source=given[name]['source'].strip())
+            expected = dict(GIVEN, unit_label=given[name]['unit'].strip(), source=given[name]['source'].strip(),
+                            column_description=given_description(given[name]).strip())
             require(all(row[k] == v for k, v in expected.items()),
-                    f'{name}: a given column carries the unit and source of the recorded specification and no release evidence')
+                    f'{name}: a given column carries the unit, source and description of the recorded specification and no release evidence')
             continue
         cited |= set(row['release_assumptions'].split(';')) - {'none'}
         counts = [part.partition('=') for part in row['evidence_status'].split(';')]
@@ -387,10 +407,19 @@ def check(bundle, release=None):
     copies = [name for name in expected['variables'] if frame[name].equals(target)]
     require(not copies, f'{copies}: a variable repeats the target in every brood year')
     given = {c['name']: c for c in columns if 'given' in c}
+    with (bundle / FILES[0]).open(encoding='utf-8', newline='') as fp:
+        cells = list(csv.DictReader(fp))
     for name, col in given.items():
-        cells = [None if pd.isna(v) else v for v in pd.to_numeric(frame[name], errors='coerce')]
-        require(cells == [col['given'].get(str(y)) for y in years], f'{name}: the values differ from those that the recorded specification gives')
+        require([stated(row.get(name)) for row in cells] == [col['given'].get(str(y)) for y in years],
+                f'{name}: the values differ from those that the recorded specification gives')
     cited = check_dictionary(package['dictionary'], assumptions, given)
+    # The descriptor repeats each column's type and description. It must be the one that the metadata tables give.
+    with tempfile.TemporaryDirectory() as tmp, warnings.catch_warnings():
+        warnings.simplefilter('ignore', UserWarning)
+        write_salmon_datapackage(package['resources'], package['dataset'], package['tables'], package['dictionary'], None,
+                                 path=str(Path(tmp) / 'again'))
+        require((Path(tmp) / 'again/datapackage.json').read_bytes() == (bundle / 'datapackage.json').read_bytes(),
+                'the package descriptor differs from the one that the metadata tables give')
     flags = contract['source_flags']
     require(isinstance(flags, dict) and all(isinstance(v, list) and v and all(type(y) is int for y in v) and v == sorted(set(v) & set(years))
                                             for v in flags.values()), 'contract: source_flags must map each flag to its brood years')

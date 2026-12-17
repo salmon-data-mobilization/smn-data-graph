@@ -273,6 +273,8 @@ def test_given_column_carries_the_specified_values_and_no_release_evidence(tmp_p
     assert (row['unit_label'], row['source'], row['assumption']) == (SCENARIO['unit'], SCENARIO['source'], SCENARIO['assumption'])
     assert (row['evidence_status'], row['uncertainty'], row['release_terms']) == ('not_in_release', 'none stated in release', 'none')
     assert row['column_description'].startswith('Invented scenario count. Given in the export specification for the brood years 2004, 2006;')
+    # The descriptor has no evidence field, so the description that it repeats names the evidence status.
+    assert descriptor_field(out, 'scenario_count')['description'] == row['column_description'] and 'not_in_release' in row['column_description']
     # It adds no release pin, hold, right or flag: those record release rows only.
     plain = bundle.check(export(tmp_path, release, name='plain'))
     assert all(contract[k] == plain[k] for k in ('release', 'holds', 'rights', 'source_flags', 'split', 'assumptions'))
@@ -281,23 +283,87 @@ def test_given_column_carries_the_specified_values_and_no_release_evidence(tmp_p
     alone = bundle.check(export(tmp_path, release, name='alone', variable=with_given()[-1:]), release)
     assert list(alone['release']['tables']) == ['observations.parquet']
 
-    edited = shutil.copytree(out, tmp_path / 'edited-values')
-    rows = table(edited / 'data/units.csv')
-    rows[3]['scenario_count'], rows[4]['scenario_count'] = '', '12.0'
-    rewrite(edited / 'data/units.csv', rows)
-    repin(edited)
+
+def descriptor_field(folder, column):
+    descriptor = json.loads((folder / 'datapackage.json').read_text(encoding='utf-8'))
+    return next(f for r in descriptor['resources'] if r['name'] == 'units' for f in r['schema']['fields'] if f['name'] == column)
+
+
+def given_bundle(tmp_path):
+    return export(tmp_path, invented_release(tmp_path / 'release'), variable=with_given())
+
+
+# Row 3 is brood year 2004, which the specification gives; rows 0 and 4 are years that it does not give.
+@pytest.mark.parametrize('row, cell, as_text', [
+    (3, '13.0', False),  # a given year with another number
+    (3, '', False),  # a given year left empty
+    (4, '12.0', False),  # a number in a year that the specification does not give
+    (0, 'bogus', True),  # text in such a year, with the dictionary changed to declare text
+    (0, 'True', True),
+    (0, 'nan', True),
+    (0, ' ', True),
+])
+def test_check_rejects_a_given_cell_that_the_specification_does_not_state(tmp_path, row, cell, as_text):
+    out = given_bundle(tmp_path)
+    rows = table(out / 'data/units.csv')
+    rows[row]['scenario_count'] = cell
+    rewrite(out / 'data/units.csv', rows)
+    if as_text:  # so that the package validation accepts the cell, and only this rule can refuse it
+        edit_dictionary(out, 'scenario_count', value_type='string')
+        descriptor = json.loads((out / 'datapackage.json').read_text(encoding='utf-8'))
+        next(f for r in descriptor['resources'] if r['name'] == 'units' for f in r['schema']['fields'] if f['name'] == 'scenario_count')['type'] = 'string'
+        (out / 'datapackage.json').write_text(json.dumps(descriptor), encoding='utf-8')
+    repin(out)
     with pytest.raises(ValueError, match='values differ from those that the recorded specification gives'):
-        bundle.check(edited)
-    for i, fields in enumerate((dict(source='another invented note'), dict(unit_label='kg'), dict(evidence_status='reproduced=2'))):
-        edited = shutil.copytree(out, tmp_path / f'edited-dictionary-{i}')
-        edit_dictionary(edited, 'scenario_count', **fields)
-        with pytest.raises(ValueError, match='a given column carries the unit and source'):
-            bundle.check(edited)
+        bundle.check(out)
+
+
+@pytest.mark.parametrize('column, fields, error', [
+    ('scenario_count', dict(source='another invented note'), 'a given column carries the unit, source and description'),
+    ('scenario_count', dict(unit_label='kg'), 'a given column carries the unit, source and description'),
+    ('scenario_count', dict(evidence_status='reproduced=2'), 'a given column carries the unit, source and description'),
+    ('scenario_count', dict(column_description='An invented release observation.'), 'a given column carries the unit, source and description'),
+    ('scenario_count', dict(value_type='string'), 'the dictionary must declare a number'),
+    ('smolts', dict(value_type='integer'), 'the dictionary must declare a number'),
+])
+def test_check_rejects_a_dictionary_row_that_contradicts_the_specification(tmp_path, column, fields, error):
+    out = given_bundle(tmp_path)
+    edit_dictionary(out, column, **fields)
+    with pytest.raises(ValueError, match=error):
+        bundle.check(out)
+
+
+def retitle(descriptor):
+    descriptor['title'] = 'Another invented title'
+
+
+@pytest.mark.parametrize('column, change', [
+    ('scenario_count', lambda f: f.update(type='integer')),
+    ('scenario_count', lambda f: f.update(description='An invented release observation.')),
+    ('scenario_count', lambda f: f.update(evidence_status='reproduced=2')),
+    ('smolts', lambda f: f.update(type='string')),
+    ('by', lambda f: f.pop('constraints')),
+    (None, retitle),
+])
+def test_check_rejects_a_descriptor_that_contradicts_the_metadata_tables(tmp_path, column, change):
+    out = given_bundle(tmp_path)
+    bundle.check(out)
+    path = out / 'datapackage.json'
+    descriptor = json.loads(path.read_text(encoding='utf-8'))
+    change(descriptor if column is None else next(
+        f for r in descriptor['resources'] if r['name'] == 'units' for f in r['schema']['fields'] if f['name'] == column))
+    path.write_text(json.dumps(descriptor, indent=2), encoding='utf-8')  # no pinned file changes, so no hash is updated
+    with pytest.raises(ValueError, match='the package descriptor differs from the one that the metadata tables give'):
+        bundle.check(out)
 
 
 @pytest.mark.parametrize('changes, error', [
     ({'variable': with_given(given={'2011': 1})}, 'given maps brood years'),
     ({'variable': with_given(given={'04': 1})}, 'given maps brood years'),
+    ({'variable': with_given(given={'02004': 1})}, 'given maps brood years'),
+    ({'variable': with_given(given={'2004': True})}, 'given maps brood years'),
+    ({'variable': with_given(given={'2004': None, '2006': 1})}, 'given maps brood years'),
+    ({'variable': with_given(given=[2004, 2006])}, 'given maps brood years'),
     ({'variable': with_given(given={'2004': 'many'})}, 'given maps brood years'),
     ({'variable': with_given(given={'2004': float('inf')})}, 'given maps brood years'),
     ({'variable': with_given(given={})}, 'given maps brood years'),
@@ -306,6 +372,12 @@ def test_given_column_carries_the_specified_values_and_no_release_evidence(tmp_p
     ({'variable': with_given(assumption=None)}, 'spec: a column has'),
     ({'variable': with_given(table='observations')}, 'spec: a column has'),
     ({'variable': with_given(source=' ')}, 'source must be one non-empty line'),
+    ({'variable': with_given(unit='')}, 'unit must be one non-empty line'),
+    ({'variable': with_given(unit=' ')}, 'unit must be one non-empty line'),
+    ({'variable': with_given(unit=True)}, 'unit must be one non-empty line'),
+    # A component of the target comes from release selectors: a numerator operand, then the divisor.
+    ({'variable': with_given(name='recruits_a')}, 'cannot take the name of a target component'),
+    ({'variable': with_given(name='smolts')[-1:]}, 'cannot take the name of a target component'),
     ({'variable': with_given(assumption='n/a')}, 'placeholder'),
     ({'variable': with_given(name='smolts')}, 'repeated column name'),
     ({'target': dict(SCENARIO, name='smolt_to_adult')}, 'the target is never given'),
@@ -441,7 +513,7 @@ def test_check_rejects_edited_data_and_an_invalid_package(tmp_path):
 
     # The recorded hash matches, but the bundle no longer follows from the release.
     fourth = export(tmp_path, release, name='fourth')
-    edit_dictionary(fourth, 'smolts', column_label='edited label')
+    edit_dictionary(fourth, 'smolts', source='another invented table')
     bundle.check(fourth)
     with pytest.raises(ValueError, match='differs from a fresh export'):
         bundle.check(fourth, release)
