@@ -1,7 +1,9 @@
 """Model-input bundle: one brood-year table as a Salmon Data Package plus a model contract. Local only."""
 
 import argparse
+import csv
 import json
+import math
 import re
 import subprocess
 import tempfile
@@ -38,6 +40,8 @@ USE = ('Model-input bundle exported from a local cohort release. A technical exp
        'scientific approval or permission to redistribute. The holds in the model contract apply.')
 KEY = dict(source='export specification', evidence_status='not_applicable', uncertainty='none: exact key',
            assumption='none', release_assumptions='none', release_terms='none')
+NOT_A_COMPONENT = 'a given column cannot take the name of a target component; the components of the target come from release selectors'
+GIVEN = dict(evidence_status='not_in_release', uncertainty=NOT_STATED, release_assumptions='none', release_terms='none')
 
 
 def check_spec(spec):
@@ -60,19 +64,31 @@ def check_spec(spec):
             'spec: expected one [target] and at least one [[variable]]')
     names = []
     for col in (spec['target'], *spec['variable']):
-        require(isinstance(col, dict) and {'name', 'table'} <= col.keys() <= {'name', 'table', 'where', 'sum', 'per', 'description', 'assumption'},
-                'spec: a column has name, table, where or sum (with optional per), and optional description and assumption')
+        given = {'name', 'given', 'unit', 'source', 'assumption'}
+        require(isinstance(col, dict) and (col.keys() - {'description'} == given if 'given' in col else
+                                           {'name', 'table'} <= col.keys() <= {'name', 'table', 'where', 'sum', 'per', 'description', 'assumption'}),
+                'spec: a column has name, table, where or sum (with optional per), and optional description and assumption; '
+                'or name, given, unit, source and assumption, and optional description')
         name = col['name']
         require(isinstance(name, str) and re.fullmatch('[a-z][a-z0-9_]*', name) and name not in ('id', 'by', *names),
                 f'spec: invalid, reserved or repeated column name: {name}')
         names.append(name)
-        require(col['table'] in SOURCES, f'spec: {name}: table must be one of {SOURCES}')
-        require(('where' in col) != ('sum' in col) and ('sum' in col or 'per' not in col), f'spec: {name}: give where, or sum with optional per')
+        if 'given' in col:
+            stated = col['given']
+            require(col is not spec['target'] and isinstance(stated, dict) and stated and
+                    all(isinstance(k, str) and k.isdecimal() and str(int(k)) == k and years[0] <= int(k) <= years[1] and
+                        type(v) in (int, float) and math.isfinite(v) for k, v in stated.items()),
+                    f'spec: {name}: given maps brood years of the spec to finite numbers, and the target is never given')
+            components = comparable(v for group in groups(spec['target']) for selector in group for v in selector.values())
+            require(not comparable([name]) & components, f'spec: {name}: {NOT_A_COMPONENT}')
+        else:
+            require(col['table'] in SOURCES, f'spec: {name}: table must be one of {SOURCES}')
+            require(('where' in col) != ('sum' in col) and ('sum' in col or 'per' not in col), f'spec: {name}: give where, or sum with optional per')
         for selector in (s for group in groups(col) for s in group):
             require(isinstance(selector, dict) and selector and not {'population', 'brood_year'} & selector.keys() and
                     all(type(v) in (str, int) for v in selector.values()),
                     f'spec: {name}: a selector maps release columns to text or whole numbers (stock and brood years come from the spec)')
-        for key in ('description', 'assumption'):
+        for key in ('description', 'assumption', 'unit', 'source'):
             require(isinstance(col.get(key, 'x'), str) and col.get(key, 'x').strip() and '\n' not in col.get(key, 'x'),
                     f'spec: {name}: {key} must be one non-empty line')
         require(col.get('assumption', 'x').strip().lower() not in PLACEHOLDERS,
@@ -80,8 +96,15 @@ def check_spec(spec):
     return spec
 
 
+def comparable(names):
+    """Names as a reader could match them to a column name: lower case, each run of other characters as one underscore, none at the ends."""
+    return {re.sub('[^a-z0-9]+', '_', str(name).lower()).strip('_') for name in names if name is not None}
+
+
 def groups(col):
     """The selector lists of a column: the values to add, then those of the divisor when there is one."""
+    if 'given' in col:
+        return []
     found = [[col['where']]] if 'where' in col else [col['sum'], *([col['per']] if 'per' in col else [])]
     require(all(isinstance(g, list) and g for g in found), f"spec: {col['name']}: sum and per are non-empty lists of selectors")
     return found
@@ -169,7 +192,26 @@ def release_terms(rows, manifest, label):
     return json.loads(found.pop())
 
 
+def given_description(col):
+    """The description of a given column. The package descriptor repeats it, so it names the evidence status as well."""
+    return ' '.join(filter(None, [col.get('description', '').strip(), 'Given in the export specification for the brood years '
+                                  f"{', '.join(sorted(col['given'], key=int))}; missing in every other year. "
+                                  f"Not a release value: evidence status {GIVEN['evidence_status']}."]))
+
+
+def given_column(col, years):
+    """A column that the specification states, for example a scenario count. No release row is behind it, so it has no release evidence."""
+    name = col['name']
+    entry = dict(
+        column_name=name, column_label=name.replace('_', ' '), column_role='measurement', value_type='number', required=False,
+        column_description=given_description(col), unit_label=col['unit'].strip(), property_iri='', constraint_iri='',
+        source=col['source'].strip(), assumption=col['assumption'], **GIVEN)
+    return entry, [col['given'].get(str(y)) for y in years], [], {}
+
+
 def build_column(col, tables, years, manifest):
+    if 'given' in col:
+        return given_column(col, years)
     name, (names, rows) = col['name'], tables[col['table']]
     picked = [[select(names, rows, w, name) for w in group] for group in groups(col)]
     chosen = [r for group in picked for found in group for r in found.values()]
@@ -214,7 +256,7 @@ def build_column(col, tables, years, manifest):
                 flags[flag].add(r['brood_year'])
     entry = dict(
         column_name=name, column_label=name.replace('_', ' '), column_role='measurement', value_type='number', required=False,
-        column_description=' '.join(filter(None, [col.get('description'), derivation])), unit_label=' per '.join(units),
+        column_description=' '.join(filter(None, [col.get('description', '').strip(), derivation])), unit_label=' per '.join(units),
         property_iri=terms.get('property_class', ''), constraint_iri=terms.get('constraint_value', ''),
         source='; '.join(sorted({r['source'] for r in used})),
         evidence_status=';'.join(f'{k}={n}' for k, n in sorted(Counter(r['evidence_status'] for r in used).items())),
@@ -235,7 +277,7 @@ def build(release, spec, folder, commit):
     manifest = read_json(release / 'manifest.json')
     years, ids = units(spec)
     columns = [spec['target'], *spec['variable']]
-    used_tables = sorted({c['table'] for c in columns})
+    used_tables = sorted({c['table'] for c in columns if 'table' in c})
     tables = {t: release_rows(release, manifest, t, spec['stock'], years[0], years[-1]) for t in used_tables}
     frame = pd.DataFrame({'id': ids, 'by': pd.array(years, dtype='Int64')})
     meta = dict(dataset_id=spec['bundle'], table_id=TABLE)
@@ -247,6 +289,9 @@ def build(release, spec, folder, commit):
     rows, flags = {}, defaultdict(set)
     for col in columns:
         entry, values, used, flagged = build_column(col, tables, years, manifest)
+        if col is spec['target']:  # the first column: what the release calls the rows that its operands select
+            components = comparable(r.get(key) for r in used for key in ('source_column', 'variable'))
+        require('given' not in col or not comparable([col['name']]) & components, f"{col['name']}: {NOT_A_COMPONENT}")
         frame[col['name']] = pd.Series(values, dtype='float64')  # None becomes NaN: an empty CSV field
         dictionary.append(dict(**meta, **entry))
         rows.update((r['row_id'], r) for r in used)
@@ -297,7 +342,15 @@ def text(value):
     return '' if value is None or pd.isna(value) else str(value).strip()
 
 
-def check_dictionary(dictionary, assumptions):
+def stated(cell):
+    """The number that a data cell states, or None for an empty cell. Text that is not a number stays text: it is never a missing value."""
+    try:
+        return float(cell) if cell else None
+    except ValueError:
+        return cell
+
+
+def check_dictionary(dictionary, assumptions, given):
     """Every column has its evidence fields, and its assumption is the one that the specification records."""
     entries = {text(r['column_name']): {k: text(v) for k, v in r.items()}
                for r in dictionary.to_dict('records') if text(r['table_id']) == TABLE}
@@ -317,6 +370,13 @@ def check_dictionary(dictionary, assumptions):
             require(all(row[k] == v for k, v in KEY.items()), f'{name}: a key column has no evidence of its own')
             continue
         require(row['assumption'] == assumptions[name], f'{name}: the assumption differs from the recorded specification')
+        require(row.get('value_type') == 'number', f'{name}: the dictionary must declare a number')
+        if name in given:
+            expected = dict(GIVEN, unit_label=given[name]['unit'].strip(), source=given[name]['source'].strip(),
+                            column_description=given_description(given[name]))
+            require(all(row[k] == v for k, v in expected.items()),
+                    f'{name}: a given column carries the unit, source and description of the recorded specification and no release evidence')
+            continue
         cited |= set(row['release_assumptions'].split(';')) - {'none'}
         counts = [part.partition('=') for part in row['evidence_status'].split(';')]
         require(all(k in STATUS and n.isdecimal() and int(n) > 0 for k, _, n in counts) and
@@ -354,7 +414,20 @@ def check(bundle, release=None):
     target = frame[expected['target']]
     copies = [name for name in expected['variables'] if frame[name].equals(target)]
     require(not copies, f'{copies}: a variable repeats the target in every brood year')
-    cited = check_dictionary(package['dictionary'], assumptions)
+    given = {c['name']: c for c in columns if 'given' in c}
+    with (bundle / FILES[0]).open(encoding='utf-8', newline='') as fp:
+        cells = list(csv.DictReader(fp))
+    for name, col in given.items():
+        require([stated(row.get(name)) for row in cells] == [col['given'].get(str(y)) for y in years],
+                f'{name}: the values differ from those that the recorded specification gives')
+    cited = check_dictionary(package['dictionary'], assumptions, given)
+    # The descriptor repeats each column's type and description. It must be the one that the metadata tables give.
+    with tempfile.TemporaryDirectory() as tmp, warnings.catch_warnings():
+        warnings.simplefilter('ignore', UserWarning)
+        write_salmon_datapackage(package['resources'], package['dataset'], package['tables'], package['dictionary'], None,
+                                 path=str(Path(tmp) / 'again'))
+        require((Path(tmp) / 'again/datapackage.json').read_bytes() == (bundle / 'datapackage.json').read_bytes(),
+                'the package descriptor differs from the one that the metadata tables give')
     flags = contract['source_flags']
     require(isinstance(flags, dict) and all(isinstance(v, list) and v and all(type(y) is int for y in v) and v == sorted(set(v) & set(years))
                                             for v in flags.values()), 'contract: source_flags must map each flag to its brood years')
@@ -369,7 +442,7 @@ def check(bundle, release=None):
             'contract: assumptions must state every release assumption that the dictionary cites')
     pins = contract['release']
     require(isinstance(pins, dict) and pins.keys() == {'manifest_sha256', 'profile', 'tables'} and isinstance(pins['tables'], dict) and
-            pins['tables'].keys() == {f"{c['table']}.parquet" for c in columns} and
+            pins['tables'].keys() == {f"{c['table']}.parquet" for c in columns if 'table' in c} and
             all(isinstance(d, str) and re.fullmatch('[0-9a-f]{64}', d) for d in (pins['manifest_sha256'], *pins['tables'].values())) and
             re.fullmatch('[0-9a-f]{40}', str(contract['code_commit'])), 'contract: expected a release SHA-256, its table pins and a code commit')
     require(contract['files'] == {name: sha(bundle / name) for name in FILES}, 'data or dictionary changed after export')
