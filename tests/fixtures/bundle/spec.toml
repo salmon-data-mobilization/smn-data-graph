@@ -1,0 +1,28 @@
+# SYNTHETIC example for tests and documentation. The stock, the columns it selects and every
+# value behind them are invented. Nothing here describes a real source or a real model problem.
+bundle = "synthetic-lake-v1"
+problem = "Predict the invented smolt-to-adult ratio of an invented stock by brood year."
+stock = "SYNTH:1 Invented Lake"
+brood_years = [2001, 2010]
+metric = "rmse"
+direction = "minimize"
+split = [0.6, 0.2, 0.2]  # search training, search validation, sealed test, in brood-year order
+
+[target]
+name = "smolt_to_adult"
+table = "observations"
+sum = [{source_column = "recruits_a"}, {source_column = "recruits_b"}]
+per = [{source_column = "smolts"}]
+assumption = "Invented: the operands are treated as exact."
+
+[[variable]]
+name = "smolts"
+table = "observations"
+where = {source_column = "smolts"}
+
+[[variable]]
+name = "index_a_winter1"
+table = "exposures"
+where = {variable = "index_a", statistic = "mean", winter_ordinal = 1}
+description = "Invented winter index."
+assumption = "Invented: the index is treated as exact."
