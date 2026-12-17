@@ -364,9 +364,9 @@ def check(out, other=None):
     manifest = read_json(out / 'manifest.json')
     require({k: v for k, v in tree(out).items() if k != 'manifest.json'} == manifest['outputs'], 'output hash mismatch')
     layout = manifest.get('mapping_layout', manifest.get('profile'))
-    if layout in ('cohort-rc3', 'cohort-rc4'):
-        from cohort import release_rc3, release_index
-        verifier = release_rc3 if layout == release_rc3.PROFILE else release_index
+    if layout in ('cohort-rc3', 'cohort-rc4', 'cohort-rc6'):
+        from cohort import release_rc3, release_index, release_ersst
+        verifier = {v.PROFILE: v for v in (release_rc3, release_index, release_ersst)}[layout]
         verifier.check(out, manifest)
         if other:
             require(tree(out) == tree(other), 'two builds differ')
@@ -421,6 +421,11 @@ def main():
     i.add_argument('--brood-years', nargs=2, type=int, required=True, metavar=('START', 'END'))
     i.add_argument('--rules', required=True, help='intake-relative RC3-pinned release policy directory')
     i.add_argument('--d2-manifest', required=True, help='intake-relative RC3-pinned D2 manifest')
+    e = sub.add_parser('rc6', help='add ERSST v5 first-summer temperatures to RC5 offline')
+    for name in ('prior', 'netcdf', 'contract', 'output'):
+        e.add_argument(name, type=Path)
+    e.add_argument('--trusted-manifest-sha256', required=True)
+    e.add_argument('--contract-sha256', required=True, help='RC5 bundle contract pin for comparison brood IDs')
     m = sub.add_parser('derive-mappings', help='apply pinned assumptions and one named recipe measure to a scored release')
     for name in ('prior', 'intake', 'output', 'assumptions', 'recipe'):
         m.add_argument(name, type=Path)
@@ -439,6 +444,10 @@ def main():
         from cohort import release_index
         release_index.build(args.prior, args.intake, args.output, args.trusted_manifest_sha256, args.population,
                             args.brood_years, args.rules, args.d2_manifest)
+    elif args.command == 'rc6':
+        from cohort import release_ersst
+        release_ersst.build(args.prior, args.netcdf, args.contract, args.output, args.trusted_manifest_sha256,
+                            args.contract_sha256)
     elif args.command == 'derive-mappings':
         from cohort import release_mappings
         release_mappings.build(args.prior, args.intake, args.output, args.assumptions, args.recipe, args.measure,

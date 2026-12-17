@@ -30,3 +30,18 @@ Daily and monthly coverage divides valid periods by calendar periods, including 
 Run `python -m cohort.release rc4 --help` for the offline release command. Supply the assessed RC3 directory, its trusted manifest digest, the intake containing its pinned D2 manifest, index re-fetch and policy files, a population with existing stage conventions, and inclusive brood-year bounds. Use a fresh output directory for each build. Run `python -m cohort.release check OUTPUT REPEAT` before using the local candidate.
 
 Only admitted full D1 ages in that population and brood range generate additional rows. Each marine window receives both monthly indices, even when the source has no months in the window. Overlapping index rows must reproduce the previous release, including evidence and holds. Other exposures retain the prior domain. `join.json` reports that domain and the index extension separately; the latter checks stage dates and winter ordinals as well as distinct age paths. For a **complete** monthly window require `coverage_fraction = 1`; the release's `covered` label alone allows missing months. A basin index is not an observation of conditions at a fish's location.
+
+## Chilko coastal SST (RC6)
+
+Install `netCDF4==1.7.5.1.post1` in the cohort environment. Use a pinned RC5 release, the [NOAA ERSST v5 monthly grid](https://downloads.psl.noaa.gov/Datasets/noaa.ersst.v5/sst.mnmean.nc) matching [the source pin](../cohort/release_ersst.py), and an RC5 bundle contract for the comparison brood IDs. The download URL rolls forward. The offline build checks the file digest before reading the grid.
+
+```sh
+python -m cohort.release rc6 RC5 sst.mnmean.nc model_contract.json NEW_OUTPUT --trusted-manifest-sha256 RC5_PIN --contract-sha256 CONTRACT_PIN
+python -m cohort.release check NEW_OUTPUT REPEAT
+```
+
+Repeat the first command with a fresh output directory named `REPEAT` before running the second. The build compares all inherited rows and CSV bytes with RC5. The check repeats the comparison against the saved fingerprints, validates the new rows against the monthly series and admitted ages, and compares both builds. See `join.json` for coverage and equality checks.
+
+For each admitted Chilko full age with one freshwater winter in brood years 1952–2017, `sst_ersstv5` averages June through October of the smolt year equally. It requires all five months and a stable mask. Each monthly mean weights valid cells in `bc_seak_shelf` (51–58°N, 137–128°W) by cosine of latitude, halved at 58°N and again at 128°W. The regional reconstruction carries no inference about fish locations. [Huang et al. (2017)](https://doi.org/10.1175/JCLI-D-16-0836.1) describe the product.
+
+`ersst.json` records provenance, weights, monthly and summer means with both edge rules, and their differences over distinct comparison broods. Only the half-weight result enters exposures. The contract supplies only split IDs and the RC5 reference for that check. For a bundle, select `table = "exposures"` and `where = {variable = "sst_ersstv5", statistic = "mean", stage = "first_marine_summer", age = "1.2", region = "bc_seak_shelf"}`. The variable stays source-native pending semantic review.
