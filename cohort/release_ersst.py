@@ -175,10 +175,17 @@ def rights_statement():
 
 
 def check(out, manifest):
+    require(manifest['profile'] == PROFILE, 'expected RC6 profile')
     require(manifest['inputs']['sst.mnmean.nc'] == PIN and manifest['rights'][RIGHTS] == rights_statement(),
             'RC6 source pin or rights differ')
     tables = index.tables_at(out)
-    joined = audit(out, tables, manifest['join']['inherited'], rc.read_json(out/'ersst.json'))
+    # Recheck the predecessor's domains independently of the saved row fingerprints.
+    names, types, rows = tables['exposures']
+    pos = names.index('variable')
+    prior = dict(tables, exposures=(names, types, [r for r in rows if r[pos] != VARIABLE]))
+    previous, withheld = index.audit(out, prior, manifest['index_domain'], rc3.domain())
+    require(previous['ok'] and withheld == manifest['native_only'], 'RC6 inherited admission differs')
+    joined = previous | audit(out, tables, manifest['join']['inherited'], rc.read_json(out/'ersst.json'))
     require(joined == manifest['join'] == rc.read_json(out/'join.json'), 'RC6 join differs')
     require(index.counts(out, manifest) == manifest['counts'], 'RC6 counts differ')
     verify_package(out/'sdp', tables)
@@ -199,7 +206,12 @@ def build(prior, raw, contract, out, digest, contract_pin):
 
     old = verify()
     comparison_contract = rc.read_json(contract)
-    require(comparison_contract['release']['manifest_sha256'] == digest, 'comparison contract requires same RC5')
+    release = comparison_contract.get('release', {})
+    require(release.get('manifest_sha256') == digest, 'comparison contract requires same RC5')
+    require(comparison_contract.get('stock') == STOCK and comparison_contract.get('format') == 'model-input-bundle/1',
+            'comparison contract stock or format differs')
+    pins = {name: old['outputs'][name] for name in ('observations.parquet', 'exposures.parquet')}
+    require(release.get('tables') == pins, 'comparison contract table pins differ from RC5')
     broods = [b for part in ('search_train', 'search_validation', 'sealed_test') for b in comparison_contract['split'][part]]
     paths = summers(rc3.values(rc3.parquet(prior, 'observations')))
     with Dataset(raw) as grid:
@@ -222,7 +234,7 @@ def build(prior, raw, contract, out, digest, contract_pin):
         tables = index.tables_at(stage)
         rights = old['rights'] | {RIGHTS: rights_statement()}
         write_package(stage/'sdp', tables, rights, old['assumptions'], dataset=PROFILE)
-        joined = audit(stage, tables, before, evidence)
+        joined = old['join'] | audit(stage, tables, before, evidence)
         rc3.write_json(stage/'ersst.json', evidence)
         rc3.write_json(stage/'join.json', joined)
         manifest = {k: old[k] for k in ('use', 'keys', 'assumptions', 'assumption_evidence', 'questions',
@@ -234,5 +246,6 @@ def build(prior, raw, contract, out, digest, contract_pin):
                         outputs=rc.tree(stage))
         manifest['counts'] = index.counts(stage, manifest)
         rc3.write_json(stage/'manifest.json', manifest)
+        rc.check(stage)
         verify()
         stage.rename(out)
