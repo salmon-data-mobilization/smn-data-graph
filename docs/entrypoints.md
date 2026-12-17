@@ -24,6 +24,7 @@ One line per feature: the command to run and the document to read. Add a feature
 | Query a pinned local cohort release as RDF | `python -m cohort.rdf_view RELEASE NEW_VIEW.nq` | [release-rdf-view.md](release-rdf-view.md) |
 | Local scored-recipe release (RC3) | `python -m cohort.release rc3 VIEW PLAN NEW_OUTPUT`; `python -m cohort.release check OUTPUT [REPEAT]` | [release.md](release.md#scored-recipe-release-rc3) |
 | Extend basin-index windows over admitted full ages (RC4, offline) | `python -m cohort.release rc4 --help` | [exposure.md](exposure.md#extending-monthly-index-windows) |
+| Add Chilko first-summer ERSST v5 to pinned RC5 (RC6, offline) | `python -m cohort.release rc6 --help` | [exposure.md](exposure.md#chilko-coastal-sst-rc6) |
 | Derive a release from a named recipe measure and scoped inferences (offline) | `python -m cohort.release derive-mappings --help` | [release.md](release.md#mapping-only-derivation) |
 | Model-input bundle for a model runner (SDP plus model contract, local only) | `python -m cohort.bundle export RELEASE SPEC.toml NEW_BUNDLE`; `python -m cohort.bundle check BUNDLE [--release RELEASE]` | [release.md](release.md#model-input-bundle) |
 | Source intake replay (36 datasets) | `python specs/source-intake/replay.py --batch N --intake-dir DIR --store DB --build-date YYYY-MM-DD` (executor commit `b11d3bc`) | [source-intake/README.md](../specs/source-intake/README.md) |
