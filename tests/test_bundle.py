@@ -252,6 +252,69 @@ def test_flagged_broods_leave_the_split_and_keep_their_row(tmp_path):
             bundle.check(edited)
 
 
+SCENARIO = dict(name='scenario_count', given={'2004': 12, '2006': 3.5}, unit='fish', source='invented scenario note, item 1',
+                description='Invented scenario count.', assumption='Invented: the scenario count is treated as exact.')
+
+
+def with_given(**fields):
+    column = {k: v for k, v in {**SCENARIO, **fields}.items() if v is not None}
+    return [*tomllib.loads(SPEC.read_text(encoding='utf-8'))['variable'], column]
+
+
+def test_given_column_carries_the_specified_values_and_no_release_evidence(tmp_path):
+    release = invented_release(tmp_path / 'release')
+    out = export(tmp_path, release, variable=with_given())
+    contract = bundle.check(out, release)
+    assert bundle.check(out) == contract and contract['variables'][-1] == 'scenario_count'
+    # Each cell is the value that the specification gives for that brood year; every other year is missing.
+    cells = {int(r['by']): r['scenario_count'] for r in table(out / 'data/units.csv')}
+    assert {y: float(v) for y, v in cells.items() if v} == {int(y): v for y, v in SCENARIO['given'].items()} and len(cells) == len(YEARS)
+    row = next(r for r in table(out / 'metadata/column_dictionary.csv') if r['column_name'] == 'scenario_count')
+    assert (row['unit_label'], row['source'], row['assumption']) == (SCENARIO['unit'], SCENARIO['source'], SCENARIO['assumption'])
+    assert (row['evidence_status'], row['uncertainty'], row['release_terms']) == ('not_in_release', 'none stated in release', 'none')
+    assert row['column_description'].startswith('Invented scenario count. Given in the export specification for the brood years 2004, 2006;')
+    # It adds no release pin, hold, right or flag: those record release rows only.
+    plain = bundle.check(export(tmp_path, release, name='plain'))
+    assert all(contract[k] == plain[k] for k in ('release', 'holds', 'rights', 'source_flags', 'split', 'assumptions'))
+
+    # A bundle that has only given variables pins only the target's release table.
+    alone = bundle.check(export(tmp_path, release, name='alone', variable=with_given()[-1:]), release)
+    assert list(alone['release']['tables']) == ['observations.parquet']
+
+    edited = shutil.copytree(out, tmp_path / 'edited-values')
+    rows = table(edited / 'data/units.csv')
+    rows[3]['scenario_count'], rows[4]['scenario_count'] = '', '12.0'
+    rewrite(edited / 'data/units.csv', rows)
+    repin(edited)
+    with pytest.raises(ValueError, match='values differ from those that the recorded specification gives'):
+        bundle.check(edited)
+    for i, fields in enumerate((dict(source='another invented note'), dict(unit_label='kg'), dict(evidence_status='reproduced=2'))):
+        edited = shutil.copytree(out, tmp_path / f'edited-dictionary-{i}')
+        edit_dictionary(edited, 'scenario_count', **fields)
+        with pytest.raises(ValueError, match='a given column carries the unit and source'):
+            bundle.check(edited)
+
+
+@pytest.mark.parametrize('changes, error', [
+    ({'variable': with_given(given={'2011': 1})}, 'given maps brood years'),
+    ({'variable': with_given(given={'04': 1})}, 'given maps brood years'),
+    ({'variable': with_given(given={'2004': 'many'})}, 'given maps brood years'),
+    ({'variable': with_given(given={'2004': float('inf')})}, 'given maps brood years'),
+    ({'variable': with_given(given={})}, 'given maps brood years'),
+    ({'variable': with_given(unit=None)}, 'spec: a column has'),
+    ({'variable': with_given(source=None)}, 'spec: a column has'),
+    ({'variable': with_given(assumption=None)}, 'spec: a column has'),
+    ({'variable': with_given(table='observations')}, 'spec: a column has'),
+    ({'variable': with_given(source=' ')}, 'source must be one non-empty line'),
+    ({'variable': with_given(assumption='n/a')}, 'placeholder'),
+    ({'variable': with_given(name='smolts')}, 'repeated column name'),
+    ({'target': dict(SCENARIO, name='smolt_to_adult')}, 'the target is never given'),
+])
+def test_given_column_must_state_its_years_unit_source_and_assumption(tmp_path, changes, error):
+    with pytest.raises(ValueError, match=error):
+        bundle.check_spec(spec_file(tmp_path, **changes)[1])
+
+
 def edit_contract(folder, change):
     path = folder / bundle.CONTRACT
     contract = json.loads(path.read_text(encoding='utf-8'))
