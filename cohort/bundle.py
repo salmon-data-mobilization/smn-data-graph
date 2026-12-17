@@ -97,8 +97,8 @@ def check_spec(spec):
 
 
 def comparable(names):
-    """Names as a reader could match them to a column name: lower case, with every other character as an underscore."""
-    return {re.sub('[^a-z0-9]', '_', str(name).lower()) for name in names if name is not None}
+    """Names as a reader could match them to a column name: lower case, each run of other characters as one underscore, none at the ends."""
+    return {re.sub('[^a-z0-9]+', '_', str(name).lower()).strip('_') for name in names if name is not None}
 
 
 def groups(col):

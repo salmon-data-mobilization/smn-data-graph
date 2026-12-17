@@ -381,6 +381,10 @@ def test_check_rejects_a_descriptor_that_contradicts_the_metadata_tables(tmp_pat
     # A difference of case or punctuation does not make another name.
     ({'target__sum': [{'source_column': 'Recruits-A'}], 'variable': with_given(name='recruits_a')}, 'cannot take the name of a target component'),
     ({'target__per': [{'source_column': 'SMOLTS'}], 'variable': with_given(name='smolts')[-1:]}, 'cannot take the name of a target component'),
+    # Runs of punctuation, punctuation at the ends and outer spaces do not make another name either.
+    ({'variable': with_given(name='recruits__a')}, 'cannot take the name of a target component'),
+    ({'target__sum': [{'source_column': 'Recruits (A)'}], 'variable': with_given(name='recruits_a')}, 'cannot take the name of a target component'),
+    ({'target__per': [{'source_column': ' smolts '}], 'variable': with_given(name='smolts')[-1:]}, 'cannot take the name of a target component'),
     ({'variable': with_given(assumption='n/a')}, 'placeholder'),
     ({'variable': with_given(name='smolts')}, 'repeated column name'),
     ({'target': dict(SCENARIO, name='smolt_to_adult')}, 'the target is never given'),
