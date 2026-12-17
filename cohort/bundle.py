@@ -40,6 +40,7 @@ USE = ('Model-input bundle exported from a local cohort release. A technical exp
        'scientific approval or permission to redistribute. The holds in the model contract apply.')
 KEY = dict(source='export specification', evidence_status='not_applicable', uncertainty='none: exact key',
            assumption='none', release_assumptions='none', release_terms='none')
+NOT_A_COMPONENT = 'a given column cannot take the name of a target component; the components of the target come from release selectors'
 GIVEN = dict(evidence_status='not_in_release', uncertainty=NOT_STATED, release_assumptions='none', release_terms='none')
 
 
@@ -78,9 +79,8 @@ def check_spec(spec):
                     all(isinstance(k, str) and k.isdecimal() and str(int(k)) == k and years[0] <= int(k) <= years[1] and
                         type(v) in (int, float) and math.isfinite(v) for k, v in stated.items()),
                     f'spec: {name}: given maps brood years of the spec to finite numbers, and the target is never given')
-            components = {v for group in groups(spec['target']) for selector in group for v in selector.values()}
-            require(name not in components, f'spec: {name}: a given column cannot take the name of a target component; '
-                                            'the components of the target come from release selectors')
+            components = comparable(v for group in groups(spec['target']) for selector in group for v in selector.values())
+            require(not comparable([name]) & components, f'spec: {name}: {NOT_A_COMPONENT}')
         else:
             require(col['table'] in SOURCES, f'spec: {name}: table must be one of {SOURCES}')
             require(('where' in col) != ('sum' in col) and ('sum' in col or 'per' not in col), f'spec: {name}: give where, or sum with optional per')
@@ -94,6 +94,11 @@ def check_spec(spec):
         require(col.get('assumption', 'x').strip().lower() not in PLACEHOLDERS,
                 f'spec: {name}: the assumption is a placeholder; state the assumption, or leave it out when the release covers every value')
     return spec
+
+
+def comparable(names):
+    """Names as a reader could match them to a column name: lower case, with every other character as an underscore."""
+    return {re.sub('[^a-z0-9]', '_', str(name).lower()) for name in names if name is not None}
 
 
 def groups(col):
@@ -189,7 +194,7 @@ def release_terms(rows, manifest, label):
 
 def given_description(col):
     """The description of a given column. The package descriptor repeats it, so it names the evidence status as well."""
-    return ' '.join(filter(None, [col.get('description'), 'Given in the export specification for the brood years '
+    return ' '.join(filter(None, [col.get('description', '').strip(), 'Given in the export specification for the brood years '
                                   f"{', '.join(sorted(col['given'], key=int))}; missing in every other year. "
                                   f"Not a release value: evidence status {GIVEN['evidence_status']}."]))
 
@@ -251,7 +256,7 @@ def build_column(col, tables, years, manifest):
                 flags[flag].add(r['brood_year'])
     entry = dict(
         column_name=name, column_label=name.replace('_', ' '), column_role='measurement', value_type='number', required=False,
-        column_description=' '.join(filter(None, [col.get('description'), derivation])), unit_label=' per '.join(units),
+        column_description=' '.join(filter(None, [col.get('description', '').strip(), derivation])), unit_label=' per '.join(units),
         property_iri=terms.get('property_class', ''), constraint_iri=terms.get('constraint_value', ''),
         source='; '.join(sorted({r['source'] for r in used})),
         evidence_status=';'.join(f'{k}={n}' for k, n in sorted(Counter(r['evidence_status'] for r in used).items())),
@@ -284,6 +289,9 @@ def build(release, spec, folder, commit):
     rows, flags = {}, defaultdict(set)
     for col in columns:
         entry, values, used, flagged = build_column(col, tables, years, manifest)
+        if col is spec['target']:  # the first column: what the release calls the rows that its operands select
+            components = comparable(r.get(key) for r in used for key in ('source_column', 'variable'))
+        require('given' not in col or not comparable([col['name']]) & components, f"{col['name']}: {NOT_A_COMPONENT}")
         frame[col['name']] = pd.Series(values, dtype='float64')  # None becomes NaN: an empty CSV field
         dictionary.append(dict(**meta, **entry))
         rows.update((r['row_id'], r) for r in used)
@@ -365,7 +373,7 @@ def check_dictionary(dictionary, assumptions, given):
         require(row.get('value_type') == 'number', f'{name}: the dictionary must declare a number')
         if name in given:
             expected = dict(GIVEN, unit_label=given[name]['unit'].strip(), source=given[name]['source'].strip(),
-                            column_description=given_description(given[name]).strip())
+                            column_description=given_description(given[name]))
             require(all(row[k] == v for k, v in expected.items()),
                     f'{name}: a given column carries the unit, source and description of the recorded specification and no release evidence')
             continue

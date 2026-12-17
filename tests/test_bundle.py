@@ -378,6 +378,9 @@ def test_check_rejects_a_descriptor_that_contradicts_the_metadata_tables(tmp_pat
     # A component of the target comes from release selectors: a numerator operand, then the divisor.
     ({'variable': with_given(name='recruits_a')}, 'cannot take the name of a target component'),
     ({'variable': with_given(name='smolts')[-1:]}, 'cannot take the name of a target component'),
+    # A difference of case or punctuation does not make another name.
+    ({'target__sum': [{'source_column': 'Recruits-A'}], 'variable': with_given(name='recruits_a')}, 'cannot take the name of a target component'),
+    ({'target__per': [{'source_column': 'SMOLTS'}], 'variable': with_given(name='smolts')[-1:]}, 'cannot take the name of a target component'),
     ({'variable': with_given(assumption='n/a')}, 'placeholder'),
     ({'variable': with_given(name='smolts')}, 'repeated column name'),
     ({'target': dict(SCENARIO, name='smolt_to_adult')}, 'the target is never given'),
@@ -385,6 +388,51 @@ def test_check_rejects_a_descriptor_that_contradicts_the_metadata_tables(tmp_pat
 def test_given_column_must_state_its_years_unit_source_and_assumption(tmp_path, changes, error):
     with pytest.raises(ValueError, match=error):
         bundle.check_spec(spec_file(tmp_path, **changes)[1])
+
+
+INDEX_TARGET = dict(name='index_target', table='exposures', where={'statistic': 'mean', 'winter_ordinal': 1},
+                    assumption='Invented: the index is treated as exact.')
+
+
+@pytest.mark.parametrize('replace, changes', [
+    # The divisor is selected through another column: only the smolt rows are 'reproduced'.
+    (None, {'target__per': [{'evidence_status': 'reproduced'}], 'variable': with_given(name='smolts')[-1:]}),
+    # A numerator operand is selected through another column, and the release writes its name in another case.
+    ("CASE WHEN source_column = 'recruits_a' THEN 'Recruits-A' ELSE source_column END AS source_column, "
+     "CASE WHEN source_column = 'recruits_a' THEN 'two_read_agree' ELSE evidence_status END AS evidence_status",
+     {'target__sum': [{'evidence_status': 'two_read_agree'}, {'source_column': 'recruits_b'}], 'variable': with_given(name='recruits_a')}),
+    # An exposure row is named by its variable.
+    (None, {'target': INDEX_TARGET, 'variable': with_given(name='index_a')[-1:]}),
+])
+def test_given_column_cannot_take_the_name_of_a_release_row_that_the_target_selects(tmp_path, replace, changes):
+    release = invented_release(tmp_path / 'release')
+    if replace:
+        path = release / 'observations.parquet'
+        with duckdb.connect() as db:
+            db.sql(f"SELECT * REPLACE ({replace}) FROM read_parquet('{path}')").write_parquet(str(tmp_path / 'changed.parquet'))
+        shutil.move(tmp_path / 'changed.parquet', path)
+        pin_manifest(release)
+    _, spec = spec_file(tmp_path, **changes)
+    bundle.check_spec(spec)  # no selector names the component, so only the selected release rows can show it
+    with pytest.raises(ValueError, match='cannot take the name of a target component'):
+        bundle.build(release, spec, tmp_path / 'bundle', 'c' * 40)
+    assert not (tmp_path / 'bundle' / bundle.CONTRACT).exists()
+    # The same column under a name that no selected row has is accepted.
+    given = dict(spec['variable'][-1], name='scenario_count')
+    bundle.build(release, dict(spec, variable=[*spec['variable'][:-1], given]), tmp_path / 'other', 'c' * 40)
+    bundle.check(tmp_path / 'other', release)
+
+
+def test_description_with_outer_whitespace_exports_and_checks(tmp_path):
+    release = invented_release(tmp_path / 'release')
+    out = export(tmp_path, release, target__description='  Invented ratio.\t', variable__1__description=' Invented winter index. ')
+    bundle.check(out, release)
+    _, spec = spec_file(tmp_path, variable=with_given(description='\t Invented scenario count.  '))
+    bundle.build(release, spec, tmp_path / 'given', 'c' * 40)
+    bundle.check(tmp_path / 'given', release)
+    described = {r['column_name']: r['column_description'] for r in table(tmp_path / 'given/metadata/column_dictionary.csv')}
+    assert described['scenario_count'].startswith('Invented scenario count. Given in the export specification')
+    assert descriptor_field(tmp_path / 'given', 'scenario_count')['description'] == described['scenario_count']
 
 
 def edit_contract(folder, change):
