@@ -85,6 +85,11 @@ def test_a_commit_keeps_its_role_in_each_statement_of_one_store(result_file):
     assert found == wanted and len(wanted) == 2
 
 
+def test_approvers_with_different_recorded_names_stay_apart_in_one_store(result_file):
+    found, wanted = one_store(result_file, *(record(approved_by=name) for name in ('Ada Li', 'Ada-Li', 'ada li')))
+    assert found == wanted and len(wanted) == 3
+
+
 def without(*path):
     changed = copy.deepcopy(record())
     target = changed

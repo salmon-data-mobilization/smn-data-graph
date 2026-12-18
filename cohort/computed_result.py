@@ -77,10 +77,13 @@ def build(record, result_file):
         use(role, commit)
         graph.add(commit, 'dcterms:identifier', L(record['code_commits'][role]), g)
     # The record's claim that a person approved the text. It is not a review decision or a verification.
+    # The exact recorded name is the key: two spellings are two nodes, and this command merges no names.
+    approver = iri.agent('person', 'name-sha256', det.sha256_bytes(record['approved_by'].encode('utf-8')))
+    graph.add(approver, 'rdf:type', 'prov:Person', g)
+    graph.add(approver, 'foaf:name', L(record['approved_by']), g)
     approval = provenance.activity_node(
         graph, iri.activity('review', KIND, key), graph=g, label='Approval of the statement text',
-        date=record['approved_on'], used=[statement],
-        associated_with=[provenance.person_agent(graph, record['approved_by'], graph=g)])
+        date=record['approved_on'], used=[statement], associated_with=[approver])
     graph.add(approval, 'dcterms:type', iri.code('approval', 'statement-text'), g)
     return statement, graph
 
