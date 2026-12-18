@@ -54,23 +54,27 @@ def build(record, result_file):
     g = iri.named_graph(KIND, record['question'], 'provenance')
     statement, run = iri.ident(KIND, 'cohort', key), iri.activity('build', KIND, key)
 
-    def pin(role, node):
-        graph.add(node, 'dcterms:type', iri.code('pin-role', role), g)
-        return node
+    def use(role, node):
+        # The role belongs to this run's use of the pin. Another statement can use the same pin in another role.
+        usage = iri.ident('usage', 'cohort', f'{key}-{role}')
+        graph.add(run, 'prov:used', node, g)
+        graph.add(run, 'prov:qualifiedUsage', usage, g)
+        graph.add(usage, 'prov:entity', node, g)
+        graph.add(usage, 'prov:hadRole', iri.code('pin-role', role), g)
 
     graph.add(statement, 'dcterms:type', iri.code('statement-kind', KIND), g)
     graph.add(statement, 'dcterms:type', iri.code('claim-status', record['claim_status']), g)
     graph.add(statement, 'dcterms:subject', iri.ident('question', 'cohort', record['question']), g)
     graph.add(statement, 'dcterms:description', L(record['statement']), g)
     # The result file is the evidence. The computation used the other pinned files and the code.
-    graph.add(statement, 'prov:wasDerivedFrom', pin('result', f"urn:sha256:{record['result_sha256']}"), g)
+    graph.add(statement, 'prov:wasDerivedFrom', f"urn:sha256:{record['result_sha256']}", g)
     graph.add(statement, 'prov:wasGeneratedBy', run, g)
     graph.add(run, 'rdf:type', 'prov:Activity', g)
     for role in FILES[1:]:
-        graph.add(run, 'prov:used', pin(role, f"urn:sha256:{record[f'{role}_sha256']}"), g)
+        use(role, f"urn:sha256:{record[f'{role}_sha256']}")
     for role in CODE:
-        commit = pin(role, iri.ident('commit', 'git', record['code_commits'][role]))
-        graph.add(run, 'prov:used', commit, g)
+        commit = iri.ident('commit', 'git', record['code_commits'][role])
+        use(role, commit)
         graph.add(commit, 'dcterms:identifier', L(record['code_commits'][role]), g)
     # The record's claim that a person approved the text. It is not a review decision or a verification.
     approval = provenance.activity_node(

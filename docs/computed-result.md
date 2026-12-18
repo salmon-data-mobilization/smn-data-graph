@@ -29,7 +29,7 @@ One named graph for each question holds the statements about it. The key of the 
 | `question`, `statement` | `dct:subject` the question node; `dct:description` the text |
 | `result_sha256` | `prov:wasDerivedFrom` the file `urn:sha256:…`. This is the evidence |
 | The other file pins and `code_commits` | `prov:wasGeneratedBy` one activity, which `prov:used` each `urn:sha256:…` file and each commit node. A commit node has its commit as `dct:identifier` |
-| The role of each pin | `dct:type` code `pin-role/<name>` on the file or commit node, where the name is that of the record |
+| The role of each of those pins | A `prov:qualifiedUsage` node of that activity, with `prov:entity` the file or commit node and `prov:hadRole` the code `pin-role/<name>`, where the name is that of the record. The role belongs to that use, so a commit can have another role in another statement |
 | `approved_by`, `approved_on` | An activity with the `dct:type` code `approval/statement-text`. It `prov:used` the statement, and has `prov:wasAssociatedWith` the person and `dct:date` |
 
 ## Limits

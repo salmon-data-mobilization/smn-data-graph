@@ -9,17 +9,17 @@ from pyoxigraph import RdfFormat, Store
 
 from cohort.computed_result import CODE, FILES, build
 
+BASE = 'https://w3id.org/salmon-demo-corpus/'
 RESULT = b'{"invented": "result", "difference": -0.25}\n'
-ROLES = ('''
+QUERY = ('''
 PREFIX dct: <http://purl.org/dc/terms/>
 PREFIX prov: <http://www.w3.org/ns/prov#>
 PREFIX foaf: <http://xmlns.com/foaf/0.1/>
 PREFIX code: <https://w3id.org/salmon-demo-corpus/code/>
-SELECT ?question ?text ?role ?pin ?approver ?day WHERE {
+SELECT ?item ?question ?text ?result ?role ?pin ?approver ?day WHERE {
   ?item dct:type code:statement-kind\\/computed-result, code:claim-status\\/exploratory ;
-        dct:subject ?question ; dct:description ?text .
-  { ?item prov:wasDerivedFrom ?pin } UNION { ?item prov:wasGeneratedBy/prov:used ?pin }
-  ?pin dct:type ?role .
+        dct:subject ?question ; dct:description ?text ; prov:wasDerivedFrom ?result ; prov:wasGeneratedBy ?run .
+  ?run prov:used ?pin ; prov:qualifiedUsage [ prov:entity ?pin ; prov:hadRole ?role ] .
   ?approval prov:used ?item ; dct:type code:approval\\/statement-text ; dct:date ?day ;
             prov:wasAssociatedWith/foaf:name ?approver .
 }''')
@@ -42,24 +42,47 @@ def result_file(tmp_path):
     return path
 
 
+def read_back(*graphs):
+    """Load every graph into one store. For each statement, return what the query finds for it."""
+    store = Store()
+    for graph in graphs:
+        store.load(graph.nquads(), format=RdfFormat.N_QUADS)
+    found = {}
+    for row in store.query(QUERY, use_default_graph_as_union=True):
+        entry = found.setdefault(row['item'].value, dict(pins=set(), facts=set()))
+        entry['pins'].add((row['role'].value.removeprefix(BASE + 'code/pin-role/'), row['pin'].value))
+        entry['facts'].add(tuple(row[name].value for name in ('question', 'text', 'result', 'approver', 'day')))
+    return found
+
+
+def expected(made_up):
+    pins = {(role, f"urn:sha256:{made_up[f'{role}_sha256']}") for role in FILES[1:]}
+    pins |= {(role, f"{BASE}id/commit/git/{made_up['code_commits'][role]}") for role in CODE}
+    return dict(pins=pins, facts={(f"{BASE}id/question/cohort/{made_up['question']}", made_up['statement'],
+                                   f"urn:sha256:{made_up['result_sha256']}", made_up['approved_by'], made_up['approved_on'])})
+
+
 def test_statement_links_the_question_every_pin_and_the_approver(result_file):
     statement, graph = build(record(), result_file)
-    store = Store()
-    store.load(graph.nquads(), format=RdfFormat.N_QUADS)
-    rows = list(store.query(ROLES, use_default_graph_as_union=True))
-    pins = {row['role'].value.rsplit('/', 1)[1]: row['pin'].value for row in rows}
-    made_up = record()
-    assert pins == {
-        **{role: f"urn:sha256:{made_up[f'{role}_sha256']}" for role in FILES},
-        **{role: f"https://w3id.org/salmon-demo-corpus/id/commit/git/{made_up['code_commits'][role]}" for role in CODE}}
-    assert {(row['question'].value, row['text'].value, row['approver'].value, row['day'].value) for row in rows} == {
-        ('https://w3id.org/salmon-demo-corpus/id/question/cohort/toy-lantern-question', made_up['statement'],
-         'Ada Example', '2001-02-03')}
-    assert {quad.graph_name.value for quad in graph} == {
-        'https://w3id.org/salmon-demo-corpus/graph/computed-result/toy-lantern-question/provenance'}
+    assert read_back(graph) == {statement: expected(record())}
+    assert {quad.graph_name.value for quad in graph} == {BASE + 'graph/computed-result/toy-lantern-question/provenance'}
     assert graph.nquads() == build(record(), result_file)[1].nquads()
     assert statement != build(record(statement='Exploratory: another invented wording.'), result_file)[0]
     assert b'verified' not in graph.nquads().lower() and b'reviewStatus' not in graph.nquads()
+
+
+def one_store(result_file, *records):
+    built = [build(made_up, result_file) for made_up in records]
+    return read_back(*(graph for _, graph in built)), {statement: expected(made_up) for (statement, _), made_up
+                                                       in zip(built, records, strict=True)}
+
+
+def test_a_commit_keeps_its_role_in_each_statement_of_one_store(result_file):
+    shared = '4' * 40
+    found, wanted = one_store(result_file,
+                              record(code_commits=dict(bundle_exporter=shared, model_runner='2' * 40, members='3' * 40)),
+                              record(code_commits=dict(bundle_exporter='5' * 40, model_runner=shared, members='3' * 40)))
+    assert found == wanted and len(wanted) == 2
 
 
 def without(*path):
