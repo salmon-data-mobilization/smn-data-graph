@@ -5,6 +5,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -92,10 +93,14 @@ def build(record, result_file):
 
 def publish(data, output):
     """Write the complete file or nothing. An existing file is never replaced."""
-    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
-        ready = Path(tmp) / output.name
+    tmp = Path(tempfile.mkdtemp(dir=output.parent))
+    try:
+        ready = tmp / output.name
         ready.write_bytes(data)
         os.link(ready, output)  # atomic; fails when the output exists
+    finally:
+        # Best effort: after the link the file is published, so a cleanup error must not report a failure.
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def main():

@@ -2,13 +2,14 @@ import copy
 import errno
 import hashlib
 import json
+import os
 import subprocess
 import sys
 
 import pytest
 from pyoxigraph import RdfFormat, Store
 
-from cohort.computed_result import CODE, FILES, build
+from cohort.computed_result import CODE, FILES, build, publish
 
 BASE = 'https://w3id.org/salmon-demo-corpus/'
 RESULT = b'{"invented": "result", "difference": -0.25}\n'
@@ -150,3 +151,12 @@ def test_a_failed_write_leaves_no_file_and_does_not_block_a_retry(tmp_path, resu
     assert sorted(path.name for path in tmp_path.iterdir()) == ['record.json', 'result.json']
     assert subprocess.run(command, capture_output=True).returncode == 0
     assert output.read_bytes() == build(record(), result_file)[1].nquads()
+
+
+def test_a_cleanup_error_after_publication_does_not_fail_the_command(tmp_path, monkeypatch):
+    # Once the link exists the file is published; an error while removing the temporary folder must not report failure.
+    def refuse(*args, **kwargs):
+        raise OSError(errno.EMFILE, 'Too many open files')
+    monkeypatch.setattr(os, 'rmdir', refuse)
+    publish(b'complete', tmp_path / 'statement.nq')
+    assert (tmp_path / 'statement.nq').read_bytes() == b'complete'
