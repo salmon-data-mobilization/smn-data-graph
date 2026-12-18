@@ -1,4 +1,5 @@
 import copy
+import errno
 import hashlib
 import json
 import subprocess
@@ -135,3 +136,17 @@ def test_command_writes_a_new_file_and_never_replaces_one(tmp_path, result_file)
     source.write_text(json.dumps(record(claim_status='verified')), encoding='utf-8')
     refused = subprocess.run([*command[:-1], str(tmp_path / 'other.nq')], capture_output=True, text=True)
     assert refused.returncode == 1 and 'refused: claim_status' in refused.stderr and not (tmp_path / 'other.nq').exists()
+
+
+def test_a_failed_write_leaves_no_file_and_does_not_block_a_retry(tmp_path, result_file):
+    resource = pytest.importorskip('resource')
+    source, output = tmp_path / 'record.json', tmp_path / 'statement.nq'
+    source.write_text(json.dumps(record()), encoding='utf-8')
+    command = [sys.executable, '-B', '-m', 'cohort.computed_result', str(source), str(result_file), str(output)]
+    # The statement is longer than 128 bytes, so the write stops part of the way through.
+    limited = subprocess.run(command, capture_output=True, text=True,
+                             preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (128, 128)))
+    assert limited.returncode != 0 and f'Errno {errno.EFBIG}' in limited.stderr
+    assert sorted(path.name for path in tmp_path.iterdir()) == ['record.json', 'result.json']
+    assert subprocess.run(command, capture_output=True).returncode == 0
+    assert output.read_bytes() == build(record(), result_file)[1].nquads()

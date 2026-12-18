@@ -3,7 +3,9 @@
 import argparse
 import datetime
 import json
+import os
 import re
+import tempfile
 from pathlib import Path
 
 from salmongraph import iri, provenance
@@ -88,6 +90,14 @@ def build(record, result_file):
     return statement, graph
 
 
+def publish(data, output):
+    """Write the complete file or nothing. An existing file is never replaced."""
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        ready = Path(tmp) / output.name
+        ready.write_bytes(data)
+        os.link(ready, output)  # atomic; fails when the output exists
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('record', type=Path, help='JSON record of the statement and its pins')
@@ -98,8 +108,7 @@ def main():
         statement, graph = build(read_record(args.record.read_bytes()), args.result_file)
     except ValueError as error:
         raise SystemExit(f'refused: {error}') from None
-    with args.output.open('xb') as out:
-        out.write(graph.nquads())
+    publish(graph.nquads(), args.output)
     # The statement text stays in the file; print only where it went.
     print(json.dumps(dict(statement=statement, quads=len(graph), output=str(args.output)), sort_keys=True))
 

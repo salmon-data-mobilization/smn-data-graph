@@ -17,7 +17,7 @@
 | `release_manifest_sha256` | SHA-256 of `manifest.json` in the release |
 | `code_commits` | The 40-character commits `bundle_exporter`, `model_runner` and `members` |
 
-The command refuses a record that lacks a field, has an unknown field, has a malformed pin or names another claim status. It refuses a `RESULT_FILE` that does not have the recorded SHA-256, and it never replaces an existing output file. It does not open the bundle, the release or the code. To check those, run `python -m cohort.bundle check BUNDLE --release RELEASE`.
+The command refuses a record that lacks a field, has an unknown field, has a malformed pin or names another claim status. It refuses a `RESULT_FILE` that does not have the recorded SHA-256. It writes the complete output file or nothing, on a local filesystem, and it never replaces an existing file. It does not open the bundle, the release or the code. To check those, run `python -m cohort.bundle check BUNDLE --release RELEASE`.
 
 ## Statement
 
