@@ -1,6 +1,6 @@
 # Cohort evidence slice
 
-Run from the repository root. Use a fresh output directory under ignored `.cache/`. The example contains only invented numbers and check results. It returns one trend candidate: a reported zero.
+Run from the repository root. Use a fresh output directory under ignored `.cache/`. The example contains only invented numbers and check results. The tests expect one trend candidate from it: a reported zero.
 
 **Known fault (2026-12-22):** the `build` line stops with `FileNotFoundError`, because the example has no `evidence.jsonl`. The tests in the last line pass: they run the same example with its hash allowed.
 

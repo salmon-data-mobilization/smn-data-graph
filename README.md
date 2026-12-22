@@ -11,7 +11,7 @@ This repository joins published Pacific salmon datasets and keeps the source, th
 
 Releases, bundles and results stay local. The repository holds code, tests on invented data and documents; source data stay with their publishers.
 
-[docs/entrypoints.md](docs/entrypoints.md) lists every feature with its command and its document. None of them needs a model or an API key, except the [first corpus runner](#first-corpus-runner-october-2026). The [architecture decisions](docs/adr/) say why it works this way: start with [ADR-0003](docs/adr/0003-graph-shape-and-internal-approval.md).
+[docs/entrypoints.md](docs/entrypoints.md) lists every feature with its command and its document. The commands are deterministic and need no AI model or API key; only the [first corpus runner](#first-corpus-runner-october-2026) does. Approving a mapping also needs a recorded review by a second AI family ([ADR-0003](docs/adr/0003-graph-shape-and-internal-approval.md), decision 6). The [architecture decisions](docs/adr/) say why it works this way: start with ADR-0003.
 
 ## Read-only connected discovery
 
