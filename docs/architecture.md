@@ -12,7 +12,7 @@ ADR disagree, the ADR wins and this document has a bug. §19 says how to review 
 
 Status words used below:
 - **exists**: on `main` and working;
-- **staged**: being built for PICES (Wed 28 Oct 2026);
+- **staged**: planned in October 2026 for PICES (28 Oct 2026). A "staged" part was not all built; [entrypoints.md](entrypoints.md) lists what works now;
 - **planned**: after PICES;
 - **proposed**: needs a decision.
 
@@ -93,7 +93,7 @@ about 20 seconds.
 | DFO Salmon Ontology (`gcdfo:`) | DFO profile: methods, estimate types, CU and SMU concepts | dfo-pacific-science (shared with DFO) |
 | PSC Common Data Definitions | PSC profile: stock–recruit compound variables (PSC-CV-000035 to 000038), CTC stock schemes; reuses gcdfo methods | Pacific Salmon Commission (public GitLab) |
 | Salmon Knowledge Commons | Source-backed concept cards: the rules behind integration hazards (age notation, jacks, estimate types, EFS); claims; ontology-gap register | salmon-data-mobilization |
-| Salmon Science plugin | Agent front door: source adapters, term search, SDP review; gains a corpus-query skill (§13) | Br-Johnson/smn-sci-plgn |
+| Salmon Science plugin | Agent front door: source adapters, term search, SDP review; gains a corpus-query skill (§13) | salmon-data-mobilization/smn-sci-plgn |
 | tern | Sealed, prospective evaluation of predictive questions, once its Salmon Prize slices land; consumes dated corpus tables | Symecology-Institute |
 | KNB (DataONE), Zenodo, ODIS | Publication, DOIs, discovery (§14) | external |
 
@@ -586,7 +586,7 @@ with its sha256, the input pins, the tool versions and the review-status counts.
 ## 18. Open questions
 
 1. **Namespace.** smn sub-tree or a separate root (§6.2)?
-2. **Repository name and visibility** after the move to salmon-data-mobilization.
+2. **Repository name and visibility.** Settled: `salmon-data-mobilization/smn-data-graph`, public.
 3. **SDP vocabulary properties** (`sdpv:`). Which belong in smn, in smn-data-pkg,
    or in a corpus profile?
 4. **Method placement** (B-76): where the gcdfo method branches hang, and the

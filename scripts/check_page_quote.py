@@ -1,4 +1,4 @@
-"""Check a quotation against supplied page text; see docs/entrypoints.md."""
+"""Check a quotation against supplied page text; see docs/verification.md."""
 
 import json
 import sys
@@ -27,7 +27,7 @@ def main():
     try:
         result = check(json.load(sys.stdin.buffer))
     except (ValueError, RecursionError):
-        print("Invalid input: expected JSON with pages, page and quote; see docs/entrypoints.md.", file=sys.stderr)
+        print("Invalid input: expected JSON with pages, page and quote; see docs/verification.md.", file=sys.stderr)
         return 2
     print(json.dumps(result))
     return 0 if result["status"] == "on_cited_page" else 1

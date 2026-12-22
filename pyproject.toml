@@ -1,7 +1,7 @@
 [project]
 name = "salmon-demo-corpus"
 version = "0.1.0"
-description = "Agent-built corpus of interoperable Pacific salmon datasets for the PICES-2026 demo"
+description = "Environment of the first corpus runner and the legacy NuSEDS pipeline (October 2026)"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [

@@ -1,5 +1,7 @@
 # Agent instructions
 
+This repository joins published Pacific salmon datasets into traced local releases, exports model-input bundles from them, and records computed results. [README.md](README.md) gives the overview.
+
 ## Standing source-work authorization — 2026-10-26
 
 Brett authorizes branch publication, draft pull requests and relevant updates,

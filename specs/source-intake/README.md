@@ -37,7 +37,7 @@ first="$PWD/data/intake/2026-11-26"
 second="$PWD/data/intake/2026-11-26-batch2"
 third="$PWD/data/intake/2026-11-26-batch3"
 runtime="$PWD/.cache/source-intake-executor"
-git fetch origin codex/ohlberger-pws-intake
+git fetch origin tag archive/codex/ohlberger-pws-intake
 mkdir -p "$runtime/specs"
 git archive b11d3bcd8b46c87934d268668ead2a023c9e40b3 salmongraph pipelines pyproject.toml uv.lock .python-version README.md | tar -x -C "$runtime"
 cp specs/dfo_rs_productivity_parser.py specs/dfo_smu_cu_du_lookup_parser.py \
