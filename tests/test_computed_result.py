@@ -104,7 +104,7 @@ def without(*path):
 PINS = [(f'{role}_sha256',) for role in FILES] + [('code_commits', role) for role in CODE]
 
 
-@pytest.mark.parametrize('path', PINS + [('code_commits',), ('question',), ('statement',), ('approved_by',), ('approved_on',)])
+@pytest.mark.parametrize('path', PINS + [('code_commits',), ('claim_status',), ('question',), ('statement',), ('approved_by',), ('approved_on',)])
 def test_refuses_a_record_without_a_pin_or_a_field(result_file, path):
     with pytest.raises(ValueError, match='expected exactly'):
         build(without(*path), result_file)
@@ -113,16 +113,44 @@ def test_refuses_a_record_without_a_pin_or_a_field(result_file, path):
 @pytest.mark.parametrize('changes,message', [
     (dict(claim_status='verified'), 'only exploratory'), (dict(claim_status='confirmatory'), 'only exploratory'),
     (dict(claim_status=''), 'only exploratory'), (dict(bundle_contract_sha256=''), 'bundle_contract_sha256'),
-    (dict(release_manifest_sha256='C' * 64), 'release_manifest_sha256'), (dict(result_sha256='a' * 63), 'result_sha256'),
+    (dict(release_manifest_sha256='C' * 64), 'release_manifest_sha256'), (dict(result_sha256='a' * 63), 'result_sha256: expected'),
     (dict(result_sha256='a' * 64), 'result file differs'),
     (dict(code_commits=dict(bundle_exporter='1' * 40, model_runner='2' * 7, members='3' * 40)), 'code_commits.model_runner'),
     (dict(code_commits=dict(bundle_exporter='1' * 40, model_runner='2' * 40, members=None)), 'code_commits.members'),
+    (dict(code_commits=dict(bundle_exporter='A' * 40, model_runner='2' * 40, members='3' * 40)), 'code_commits.bundle_exporter'),
+    (dict(code_commits=dict(bundle_exporter='1' * 40, model_runner='2' * 40, members='3' * 40, other='4' * 40)), 'code_commits: expected exactly'),
+    (dict(approved_by=' Ada Example'), 'approved_by'), (dict(statement='An invented statement.\n'), 'statement'),
     (dict(approved_by=' '), 'approved_by'), (dict(statement=''), 'statement'), (dict(approved_on='2001-02-30'), 'not a calendar date'),
     (dict(approved_on='yesterday'), 'approved_on'), (dict(question='Toy Question'), 'question'), (dict(holds='none'), 'expected exactly'),
 ])
 def test_refuses_a_wrong_status_a_malformed_pin_or_another_result_file(result_file, changes, message):
     with pytest.raises(ValueError, match=message):
         build(record(**changes), result_file)
+
+
+def run_command(tmp_path, made_up, result_file):
+    source = tmp_path / 'record.json'
+    source.write_text(json.dumps(made_up), encoding='utf-8')
+    return subprocess.run([sys.executable, '-m', 'cohort.computed_result', str(source), str(result_file), str(tmp_path / 'statement.nq')],
+                          capture_output=True, text=True)
+
+
+@pytest.mark.parametrize('name', [os.devnull, 'a-folder', 'missing.json'])
+def test_command_refuses_a_result_that_is_not_a_regular_file(tmp_path, name):
+    # The null device reads as an empty file, so its hash alone would pass.
+    (tmp_path / 'a-folder').mkdir()
+    refused = run_command(tmp_path, record(result_sha256=hashlib.sha256(b'').hexdigest()), tmp_path / name)
+    assert refused.returncode == 1 and 'refused: the result file is missing or is not a regular file' in refused.stderr
+    assert not (tmp_path / 'statement.nq').exists()
+
+
+@pytest.mark.parametrize('made_up,message', [
+    (without('release_manifest_sha256'), 'expected exactly the fields'), (record(result_sha256='a' * 64), 'result file differs'),
+    (record(code_commits=dict(bundle_exporter='1' * 40, model_runner='2' * 7, members='3' * 40)), 'code_commits.model_runner')])
+def test_command_refuses_a_bad_pin_and_writes_nothing(tmp_path, result_file, made_up, message):
+    refused = run_command(tmp_path, made_up, result_file)
+    assert refused.returncode == 1 and refused.stderr.startswith('refused: ') and message in refused.stderr
+    assert not (tmp_path / 'statement.nq').exists()
 
 
 def test_command_writes_a_new_file_and_never_replaces_one(tmp_path, result_file):
