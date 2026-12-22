@@ -8,4 +8,4 @@ ADR-0001 D6 still applies to graph **assertions**. Its ledger, criticality floor
 
 **#4.** `smn-data-graph` owns the Python graph code. This supersedes the ADR-0001 D3 plan to move it into the SDKs. Stop the proposed `salmon-semantic` code repository; do not make a parallel R graph implementation. The Salmon Data Package and SDKs retain their exchange, projection and validation contracts. The domain ontology, DFO profile, PSC vocabulary and Knowledge Commons keep their own homes and authority. No namespace migration is implied.
 
-The [runnable slice](../entrypoints.md) is local and diagnostic. It does not replace legacy graph builds, merge feature branches, or make a model-input or public data release.
+The [runnable slice](../entrypoints.md) is local and diagnostic. It does not replace legacy graph builds, merge feature branches, or make a model-input or public data release. Update (2026-12-16): a separate command exports a [model-input bundle](../release.md#model-input-bundle) from a local release. The model runs in another program, and the bundle authorizes no public release.

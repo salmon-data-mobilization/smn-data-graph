@@ -31,7 +31,7 @@ them be addressed, with the decisions below, before PICES where possible.
 
 ## Decisions
 
-Update (2026-12-01): [ADR-0002](0002-cohort-evidence-and-graph-home.md) supersedes D3 for graph-code ownership and refines D6/D7 for cohort estimates. The October rulings below are retained for history; the assertion review contract remains active.
+Update (2026-12-01): [ADR-0002](0002-cohort-evidence-and-graph-home.md) supersedes D3 for graph-code ownership and refines D6/D7 for cohort estimates. The October rulings below are retained for history; the assertion review contract remains active. Update (2026-12-04): [ADR-0003](0003-graph-shape-and-internal-approval.md) decision 6 replaces the person gate of D6 for internal use of mappings and semantic joins.
 
 ### D1. Purpose
 

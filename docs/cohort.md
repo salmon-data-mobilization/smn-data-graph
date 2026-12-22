@@ -2,9 +2,11 @@
 
 Run from the repository root. Use a fresh output directory under ignored `.cache/`. The example contains only invented numbers and check results. It returns one trend candidate: a reported zero.
 
+**Known fault (2026-12-22):** the `build` line stops with `FileNotFoundError`, because the example has no `evidence.jsonl`. The tests in the last line pass: they run the same example with its hash allowed.
+
 ```sh
 uv venv --python 3.13 .cache/cohort-env
-uv pip install --python .cache/cohort-env/bin/python 'duckdb==2.0.0' './python[test]'
+uv pip install --python .cache/cohort-env/bin/python 'duckdb==2.0.0' './python[test]' 'netCDF4==1.7.5.1.post1' 'metasalmonpy @ https://github.com/salmon-data-mobilization/metasalmonpy/archive/fcc9a9ee13e72ae1fa73ebd9da6baff6f2710e34.tar.gz'
 example=tests/fixtures/cohort
 receipt_pin=4a1b394e7a9112b54aab5eeb3d973602740e5843982c8f7630bb607f54c66ddb
 rights_pin=845d44cf2157433adac9e1dd0fa8b651b56c9e1536993de95650f01993a02028
@@ -27,7 +29,7 @@ manifest_pin=$(shasum -a 256 .cache/cohort-example/manifest.json | cut -d' ' -f1
 
 **Selection.** Only reproduced, nonmissing cells with a named use and no held or unassessed inputs qualify. Evidence cannot clear a hold. Supply a separately trusted rights decision with `holds` by input digest: `[]` means assessed with no recorded hold; absent means unassessed. Each cell inherits all D1 manifest inputs and the check references for its use. Pins for both documents are over canonical `salmongraph.io.det.json_bytes`. Obtain current pins from the respective authorities, not from the input bundle. Retain the output manifest digest at trusted build time. To read, supply all three pins; absent pins give no candidates, mismatches are refused. Rebuild if the rights decision changes. Hashes bind bytes; they do not authenticate the issuer, authorize a model, check revocation online, or permit public release. Use immutable, access-controlled local inputs/outputs. Version 1 bundles lack independent rights provenance and must be rebuilt.
 
-**Existing paths.** `python/src/salmongraph` supplies the IRI layout, graph builder, deterministic output and separate D6 review contract ([library entrypoint](../python/README.md)). The source-intake executor used by [the intake replay](../specs/source-intake/README.md) lives at public commit `b11d3bc` (branch `codex/ohlberger-pws-intake`), not on `main`; it writes package and graph outputs, not this cohort table. The blind-loop branch owns check execution. Neither branch is merged or copied here. The legacy NuSEDS pipeline is unchanged.
+**Existing paths.** `python/src/salmongraph` supplies the IRI layout, graph builder, deterministic output and separate D6 review contract ([library entrypoint](../python/README.md)). The source-intake executor used by [the intake replay](../specs/source-intake/README.md) lives at public commit `b11d3bc` (tag `archive/codex/ohlberger-pws-intake`), not on `main`; it writes package and graph outputs, not this cohort table. The blind-loop branch owns check execution. Neither branch is merged or copied here. The legacy NuSEDS pipeline is unchanged.
 
 ## Direct SDP input
 
