@@ -51,6 +51,8 @@ def check(record):
 def build(record, result_file):
     """Return the statement IRI and its quads. The result file must be the one that the record pins."""
     check(record)
+    # A device or a pipe has no lasting bytes to pin: /dev/null hashes as an empty file.
+    require(Path(result_file).is_file(), 'the result file is missing or is not a regular file')
     require(det.sha256_file(result_file) == record['result_sha256'], 'the result file differs from result_sha256')
     key = det.sha256_bytes(det.json_bytes(record))[:32]
     graph = GraphBuilder()
