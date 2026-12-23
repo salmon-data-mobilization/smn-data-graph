@@ -12,6 +12,7 @@ ADR disagree, the ADR wins and this document has a bug. §19 says how to review 
 
 Status words used below:
 - **exists**: on `main` and working;
+- **removed**: existed in October 2026 and was deleted on 2026-12-23; the last copy is in commit [`8883571`](https://github.com/salmon-data-mobilization/smn-data-graph/tree/8883571);
 - **staged**: planned in October 2026 for PICES (28 Oct 2026). A "staged" part was not all built; [entrypoints.md](entrypoints.md) lists what works now;
 - **planned**: after PICES;
 - **proposed**: needs a decision.
@@ -54,10 +55,10 @@ The corpus has four jobs (ADR-0001 D9):
 
 | Item | State | Where |
 |---|---|---|
-| Agent harness on API credit | **exists** | `run_agent.py`, `corpus_auth.py`, `prompts/common.md` |
+| Agent harness on API credit | **removed** | `run_agent.py`, `corpus_auth.py`, `prompts/common.md` |
 | Shared library | **exists** | `pipelines/corpuslib.py`: base IRI, `ident()`, `fetch_source()`, `VocabIndex` (IRI guard over gcdfo and smn), `G` graph builder, `dcat_dataset()`, `run_queries()` |
 | PSF cleaned NuSEDS, end to end | **exists** | `pipelines/psf-nuseds-cleaned.py`; SDP validates with no structural or semantic issues; `graph/psf-nuseds-cleaned.trig`, 326,766 quads; store 329,727 quads with vocabularies; 7 competency queries in `queries/psf-nuseds-cleaned/`; report in `runs/20261023T015335Z-psf-nuseds-cleaned/` |
-| Corpus contract and four dataset prompts | **exists** (PR #1, #2) | `prompts/corpus-contract.md`; `prompts/{psc-fraser-sr,sasap-sockeye-brood,dfo-rs-productivity,salmonprize-sockeye-2025,corpus}.md` |
+| Corpus contract and four dataset prompts | **removed** (PR #1, #2) | `prompts/corpus-contract.md`; `prompts/{psc-fraser-sr,sasap-sockeye-brood,dfo-rs-productivity,salmonprize-sockeye-2025,corpus}.md` |
 | Cloud probe results (6 SDPs, 2 small graphs, EFS finding) | **exists outside this repo** | to be ported as dataset specs (§12.3) |
 | Combined corpus graph, SHACL, releases, serving | **staged** | §§7–14 |
 
@@ -508,7 +509,7 @@ SASAP sockeye brood tables, DFO recruits-per-spawner and Salmon Prize 2025.
 | Both, for agents | MCP server and plugin skill (`corpus-query`): `sparql(query)`, `sql(query)`, `describe(iri)`, `datasets()`, `review_queue()`; reviewed and full views selectable |
 
 **Example cross-dataset questions** (the CX1–CX6 queries in
-`prompts/corpus.md`):
+`prompts/corpus.md`, now removed):
 - every spawner or escapement measure from any source, with its semantics;
 - every abundance series for one stock, with agreement against the reference;
 - columns whose label says total escapement but whose decomposition says

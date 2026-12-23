@@ -11,7 +11,7 @@ This repository joins published Pacific salmon datasets and keeps the source, th
 
 Releases, bundles and results stay local. The repository holds code, tests on invented data and documents; source data stay with their publishers.
 
-[docs/entrypoints.md](docs/entrypoints.md) lists every feature with its command and its document. The commands are deterministic and need no AI model or API key; only the [first corpus runner](#first-corpus-runner-october-2026) does. Approving a mapping also needs a recorded review by a second AI family ([ADR-0003](docs/adr/0003-graph-shape-and-internal-approval.md), decision 6). The [architecture decisions](docs/adr/) say why it works this way: start with ADR-0003.
+[docs/entrypoints.md](docs/entrypoints.md) lists every feature with its command and its document. The commands are deterministic and need no AI model or API key. Approving a mapping also needs a recorded review by a second AI family ([ADR-0003](docs/adr/0003-graph-shape-and-internal-approval.md), decision 6). The [architecture decisions](docs/adr/) say why it works this way: start with ADR-0003.
 
 ## Read-only connected discovery
 
@@ -48,21 +48,3 @@ python -m pytest -q tests/test_starter_catalogue_evidence.py
 The Catalogue evidence workflow runs these checks for relevant pull requests
 and changes to main. It validates the prepared artifact; it does not fetch or
 reconfirm the live publishers' records or certify their scientific content.
-
-## First corpus runner (October 2026)
-
-**Old and optional.** The repository began as `salmon-demo-corpus`, the corpus for the PICES 2026 S12 demonstration of the salmon data integration toolkit. `run_agent.py`, `corpus_auth.py`, `smoke_test.py` and `prompts/` are its agent runner. They need macOS and an Anthropic Console API key, and nothing else in this repository uses them. For current work, start with [docs/cohort.md](docs/cohort.md).
-
-1. Store the Console API key in the macOS Keychain (one time):
-
-   ```bash
-   security add-generic-password -a "$USER" -s anthropic-salmon-corpus -w
-   ```
-
-2. Install dependencies: `uv sync`
-
-3. Check the connection: `uv run smoke_test.py` (spends at most about $0.50).
-   Then confirm the run on the Console Usage page.
-
-`corpus_auth.py` reads the key from the Keychain and clears any Claude session
-variables inherited from the shell, so a run never uses a session's account.
