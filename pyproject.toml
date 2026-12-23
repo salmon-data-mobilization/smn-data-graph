@@ -1,11 +1,10 @@
 [project]
 name = "salmon-demo-corpus"
 version = "0.1.0"
-description = "Environment of the first corpus runner and the legacy NuSEDS pipeline (October 2026)"
+description = "Environment of the legacy NuSEDS pipeline (October 2026)"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "claude-agent-sdk>=0.2.173",
     "duckdb>=2.0.0",
     "metasalmonpy[eml,verify]",
     "pyoxigraph>=0.5.13",
