@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Graph visualizer</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="page.css">
+<script type="module" src="page.js"></script>
+</head>
+<body>
+<header>
+  <a id="home" href="#">Graph overview</a>
+  <div id="find">
+    <input id="search" type="search" placeholder="Search a population, source or variable  ( / )" aria-label="Search the graph" autocomplete="off" spellcheck="false">
+    <ul id="hits" hidden></ul>
+  </div>
+  <label id="switch"><input id="values" type="checkbox" role="switch" autocomplete="off"> Show values</label>
+</header>
+<main>
+  <section id="stage" aria-label="Graph drawing">
+    <canvas id="canvas" tabindex="0" role="application" aria-label="Graph drawing. Arrow keys move between cards, Enter opens a card, plus and minus zoom, zero fits the drawing. The side panel holds the same content as text."></canvas>
+    <div id="zoom">
+      <button type="button" data-zoom="1.25" aria-label="Zoom in">+</button>
+      <button type="button" data-zoom="0.8" aria-label="Zoom out">−</button>
+      <button type="button" data-zoom="0">Fit</button>
+    </div>
+    <ul id="legend" aria-label="Colours">
+      <li class="source">Source</li><li class="row">Row</li><li class="result">Computed result</li><li class="meaning">Meaning</li><li class="caution">Status and cautions</li>
+    </ul>
+    <p id="said" role="status"></p>
+  </section>
+  <aside id="panel" tabindex="-1" aria-label="Details"></aside>
+</main>
+</body>
+</html>
