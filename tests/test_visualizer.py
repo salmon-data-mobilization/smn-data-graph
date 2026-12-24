@@ -183,8 +183,11 @@ def said(graph, values=False):
     return json.dumps([graph.start(), graph.rows([]), graph.search(FAKE), nodes, [graph.members(kind) for kind in graph.start()['kinds']]])
 
 
-def test_the_base_is_the_configured_one():
+def test_the_base_is_the_configured_one(monkeypatch):
     assert index.base() == config.current().base
+    monkeypatch.setenv('SALMONGRAPH_BASE', 'https://example.org/base')
+    with pytest.raises(ValueError, match='must end with /'):
+        index.base()
 
 
 @pytest.mark.parametrize('name, triples', [
@@ -243,6 +246,30 @@ def test_a_long_chain_keeps_every_caution_and_says_what_it_left_out(tmp_path, ma
     qualifies = {n for n, rows in graph.bits.items() if rows >> graph.places.index(row) & 1}
     assert qualifies <= drawn and not chain['unread']
     assert chain['cut'] == (many[0][1] == 'prov:hadPrimarySource')
+
+
+@pytest.mark.parametrize('datatype', ['token', 'integer'])
+def test_a_hold_that_is_not_plain_text_is_still_a_caution(tmp_path, datatype):
+    note, right = BASE + 'id/assessment/cohort/1', BASE + 'id/rights/cohort/1'
+    graph = write(tmp_path, (ROW, 'rdf:type', 'sosa:Observation'), (note, 'dct:subject', ROW), (note, 'dct:relation', right),
+                  (note, 'dct:accessRights', f'"{FAKE}"^^<{index.XSD}{datatype}>'), (right, 'dct:description', f'"{FAKE}"^^<{index.XSD}{datatype}>'))
+    chain = graph.node(number(graph, ROW))['chain']
+    assert by_kind(dict(chain=chain))['hold'] == {index.OTHER_HOLD}
+    assert [hold['rows'] for hold in graph.members('hold')['items']] == [1]
+    assert [node['literals'] for node in chain['nodes'] if node['kind'] == 'id/rights'] == [[dict(p='dct:description', hidden=True)]]
+    assert FAKE not in said(graph) and FAKE in said(graph, values=True)
+
+
+def test_every_link_says_whether_it_has_rows(tmp_path):
+    """The page opens a filter without rows as a node, because no row list exists for it."""
+    statement, status = BASE + 'id/computed-result/cohort/1', BASE + 'code/claim-status/exploratory'
+    graph = write(tmp_path, *ASSESSED, (statement, 'dct:type', BASE + 'code/statement-kind/computed-result'), (statement, 'dct:relation', status))
+    found = graph.node(number(graph, statement))
+    met = [*found['chain']['nodes'], *(item for group in found['groups'] for item in group['items'])]
+    assert {node['label'] for node in met} >= {'exploratory', 'computed-result'}
+    assert all(node.get('rows') == 0 for node in met if node['id'] != found['id'] and index.is_filter(node['kind']))
+    row = graph.node(number(graph, ROW))
+    assert {node['rows'] for node in row['chain']['nodes'] if node['kind'] in ('hold', 'id/system')} == {1}
 
 
 def test_the_chain_and_the_filters_stop_at_the_same_row(tmp_path):

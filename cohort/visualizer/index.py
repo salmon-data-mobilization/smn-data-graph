@@ -103,6 +103,7 @@ WORDS = {XSD + 'string', 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString'
 TYPES = {'smn:broodYear': {XSD + 'gYear'}, 'dct:temporal': {XSD + 'gYear'}, 'dct:date': {XSD + 'date'},
          'time:inXSDDate': {XSD + 'date'}}
 STRUCTURE = {'sosa:Observation', 'prov:Activity', 'prov:Person', 'prov:Plan'}
+OTHER_HOLD = 'a hold that is not plain text (hidden)'
 
 
 def is_filter(kind):
@@ -131,7 +132,10 @@ def curie(iri):
 
 def base():
     """The instance base of `salmongraph.config`, which this command does not need to have installed."""
-    return os.environ.get('SALMONGRAPH_BASE') or 'https://w3id.org/salmon-demo-corpus/'
+    found = os.environ.get('SALMONGRAPH_BASE') or 'https://w3id.org/salmon-demo-corpus/'
+    if not found.endswith('/'):
+        raise ValueError('SALMONGRAPH_BASE must end with /')
+    return found
 
 
 def kind_of(iri):
@@ -325,16 +329,19 @@ def build(files, output):
     text, facts = {}, []
     for s, p, value, datatype in sorted(literals):
         ok = shown(kinds[s], p, datatype)
-        if ok and (made := made_node(kinds[s], p)):
-            key = f'{made} {value}'  # no IRI has a space
+        # A hold is a caution also when its text is hidden.
+        if (ok or p == 'dct:accessRights') and (made := made_node(kinds[s], p)):
+            name = value if ok else OTHER_HOLD
+            key = f'{made} {name}'  # no IRI has a space
             if key not in ids:
                 ids[key] = len(names)
                 names.append(key)
                 kinds.append(made)
-                text[ids[key], 'rdfs:label'] = value
+                text[ids[key], 'rdfs:label'] = name
             links.add((s, p, ids[key]))
-            text.setdefault((s, p), value)
-            continue
+            if ok:
+                text.setdefault((s, p), value)
+                continue
         if ok:
             text.setdefault((s, p), value)
         facts.append((s, p, value, not ok))
@@ -342,7 +349,7 @@ def build(files, output):
 
     found = dict(chains(names, kinds, links))
     for s, g in graphs:
-        if s in found:
+        if s in found and is_filter(kinds[g]):
             found[s].append(g)
     order = []
     for row, tags in found.items():

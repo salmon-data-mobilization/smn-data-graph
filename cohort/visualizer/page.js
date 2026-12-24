@@ -12,7 +12,7 @@ const drawing = new Drawing($('canvas'), (card) => card.open?.(), (card) => { $(
 async function ask(path, fields = {}) {
   const reply = await fetch(`/api/${path}?${new URLSearchParams(fields)}`)
     .catch(() => { throw new Error('The visualizer does not answer. Start it again in the terminal, then reload this page.'); });
-  if (!reply.ok) throw new Error(reply.status === 404 ? 'This item is not in the graph that is open now.' : 'The server refused the request.');
+  if (!reply.ok) throw new Error(reply.status === 404 ? 'This item is not in the graph that is open now.' : 'The server refused the request. Open the address that the terminal shows, in a current browser.');
   return reply.json();
 }
 
@@ -201,7 +201,8 @@ async function node(id) {
       el('h3', { textContent: kindOf(kind).one }),
       el('ul', {}, some.filter((one) => one.kind === kind).map((one) => {
         const made = item({ ...one, rows: undefined }, () => openNode(one));
-        if (notes) made.append(...one.literals?.filter(({ p }) => p === 'dct:description').map(({ value }) => el('p', { className: 'note', textContent: value })) ?? []);
+        if (notes) made.append(...one.literals?.filter(({ p }) => p === 'dct:description')
+          .map(({ value, hidden }) => el('p', { className: hidden ? 'note hidden' : 'note', textContent: hidden ? 'This item has a text that is hidden.' : value })) ?? []);
         return made;
       }))]);
     fill($('panel'),

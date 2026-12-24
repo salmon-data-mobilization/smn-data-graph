@@ -51,8 +51,7 @@ class Graph:
         return self.local.db.execute(query, values).fetchall()
 
     def terms(self, ids):
-        ids = list(ids)
-        found = self.sql(f"SELECT id, kind, label FROM term WHERE id IN ({','.join('?' * len(ids))})", ids)
+        found = self.sql('SELECT id, kind, label FROM term WHERE id IN (SELECT value FROM json_each(?))', [json.dumps(list(ids))])
         return {n: dict(id=n, kind=kind, label=label) for n, kind, label in found}
 
     def start(self):
@@ -119,8 +118,8 @@ class Graph:
 
     def literals(self, ids, values):
         found = defaultdict(list)
-        for s, p, value, hidden in self.sql(
-                f"SELECT s, p, value, hidden FROM literal WHERE s IN ({','.join('?' * len(ids))}) ORDER BY s, p, value", ids):
+        for s, p, value, hidden in self.sql('''SELECT s, p, value, hidden FROM literal
+                WHERE s IN (SELECT value FROM json_each(?)) ORDER BY s, p, value''', [json.dumps(ids)]):
             found[s].append(dict(p=p, hidden=True) if hidden and not values else dict(p=p, value=value))
         return found
 
@@ -166,7 +165,7 @@ class Graph:
 
         def note(found):
             for _, other, kind, label in found:
-                terms.setdefault(other, dict(id=other, kind=kind, label=label))
+                terms.setdefault(other, dict(id=other, kind=kind, label=label, rows=self.count(other)))
             return [link for link, *_ in found]
 
         for link, _, _ in walk(n, lambda m: terms[m]['kind'], outward, qualifiers):
@@ -193,7 +192,7 @@ class Graph:
         here, there = ('s', 'o') if way == 'out' else ('o', 's')
         found = self.sql(f'''SELECT id, label FROM link JOIN term ON id = {there} WHERE {here} = ? AND p = ? AND kind = ?
             ORDER BY {there} LIMIT ? OFFSET ?''', [n, p, kind, PAGE, offset])
-        return dict(offset=offset, items=[dict(id=m, kind=kind, label=label) for m, label in found])
+        return dict(offset=offset, items=[dict(id=m, kind=kind, label=label, rows=self.count(m)) for m, label in found])
 
 
 def answer(graph, path, ask):
