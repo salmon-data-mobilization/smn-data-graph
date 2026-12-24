@@ -4,6 +4,7 @@ import argparse
 import json
 import random
 import resource
+import sys
 import tempfile
 import threading
 import time
@@ -12,6 +13,7 @@ from statistics import median
 
 from playwright.sync_api import sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cohort.visualizer.__main__ import cached
 from cohort.visualizer.server import serve
 
