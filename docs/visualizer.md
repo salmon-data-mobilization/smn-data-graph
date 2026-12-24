@@ -1,6 +1,6 @@
 # See and search a graph view
 
-`python -m cohort.visualizer VIEW.nq [MORE.nq ...]` serves a read-only page on this computer. Open the address that it prints. The files can be a [release view](release-rdf-view.md) and [computed-result statements](computed-result.md). Do not open the views of two releases together: read them one at a time.
+`python -m cohort.visualizer VIEW.nq [MORE.nq ...]` serves a read-only page on this computer. It needs `pyoxigraph` only. Open the address that it prints. The files can be a [release view](release-rdf-view.md) and [computed-result statements](computed-result.md). Do not open the views of two releases together: read them one at a time.
 
 The first start builds a cache in `~/.cache/smn-graph-visualizer` (`--cache` changes the folder). Later starts of the same files use it again. The cache holds the values, and only its owner can read it. Delete the folder to remove it.
 
