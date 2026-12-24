@@ -1,18 +1,19 @@
 """Answer the page from the cache, on this computer only. See docs/visualizer.md."""
 
 import json
+import re
 import sqlite3
 import threading
 from collections import defaultdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs
 
-from cohort.visualizer.index import (COLUMNS, KINDS, PER_ROW, QUALIFIES, SATELLITES, STRUCTURE, curie, describe,
-                                     is_filter)
+from cohort.visualizer.index import COLUMNS, KINDS, PER_ROW, STRUCTURE, curie, describe, is_filter, walk
 
 PAGE = 50
-CHAIN_LIMIT = 150  # nodes drawn in one evidence chain
+CHAIN_LIMIT = 150  # nodes drawn in one evidence chain, besides its cautions, which are all drawn
+WALK_LIMIT = 5000  # nodes that one request enters
 NEAR_LIMIT = 8  # incoming nodes drawn one by one; a larger group is drawn as one count
 FILES = {'/': ('page.html', 'text/html'), '/page.js': ('page.js', 'text/javascript'), '/drawing.js': ('drawing.js', 'text/javascript'),
          '/page.css': ('page.css', 'text/css')}
@@ -56,7 +57,7 @@ class Graph:
 
     def start(self):
         order = {kind: place for place, kind in enumerate(KINDS)}
-        kinds = [kind for kind, in self.sql('SELECT DISTINCT kind FROM term')]
+        kinds = {*KINDS} | {kind for kind, in self.sql('SELECT DISTINCT kind FROM term')}
         return self.overview | dict(columns=COLUMNS, describe={
             kind: [*describe(kind), is_filter(kind)] for kind in sorted(kinds, key=lambda kind: (order.get(kind, len(order)), kind))})
 
@@ -64,15 +65,16 @@ class Graph:
         words = text.casefold().split()
         if not words:
             return []
+        # A pasted identifier can name any node, also one that the text search does not hold.
+        exact = [dict(id=n, kind=kind, label=label, rows=self.count(n)) for n, kind, label in self.sql(
+            'SELECT id, kind, label FROM term WHERE iri = ?', [text.strip().removeprefix('<').removesuffix('>')])]
         hits = []
         for label, everything, n, kind, shown in self.searched:
             if all(word in everything for word in words):
                 in_label = all(word in label for word in words)
                 hits.append((not in_label, not label.startswith(words[0]), -self.count(n), kind != 'id/computed-result', shown, n, kind))
-        if not hits:  # a pasted identifier can name any node
-            hits = [(0, 0, -self.count(n), 0, label, n, kind) for n, kind, label in self.sql(
-                'SELECT id, kind, label FROM term WHERE iri = ?', [text.strip().strip('<>')])]
-        return [dict(id=n, kind=kind, label=label, rows=-rows) for _, _, rows, _, label, n, kind in sorted(hits)[:limit]]
+        found = [dict(id=n, kind=kind, label=label, rows=-rows) for _, _, rows, _, label, n, kind in sorted(hits)[:limit]]
+        return exact + [hit for hit in found if hit not in exact]
 
     def count(self, n):
         return self.bits[n].bit_count() if n in self.bits else 0
@@ -134,46 +136,58 @@ class Graph:
         for group in groups:
             if group['count'] <= NEAR_LIMIT:
                 group['items'] = self.linked(n, group['way'], group['p'], group['kind'])['items']
-        nodes, edges, cut = self.chain(n, groups)
+        nodes, edges, cut, unread = self.chain(n, groups)
         literals = self.literals(list(nodes), values)
         for m, item in nodes.items():
             item['literals'] = literals.get(m, [])
         stated = self.sql('SELECT label FROM stated JOIN term ON id = g WHERE s = ? ORDER BY label', [n])
         return dict(id=n, iri=iri, kind=kind, label=label, rows=self.count(n), literals=literals.get(n, []), groups=groups,
-                    graphs=[g for g, in stated], chain=dict(nodes=list(nodes.values()), edges=edges, cut=cut))
+                    graphs=[g for g, in stated], chain=dict(nodes=list(nodes.values()), edges=edges, cut=cut, unread=unread))
 
     def chain(self, n, groups):
-        """Follow every link outwards, and back only to the nodes that qualify a node on the chain."""
-        seen, edges, todo, cut = {n}, set(), [n], False
-        while todo:
-            m = todo.pop(0)
-            if self.kind(m) == 'graph':
-                continue  # it links to every row; the page lists those
-            steps = [(m, p, o, o) for p, o in self.sql('SELECT p, o FROM link WHERE s = ? LIMIT ?', [m, CHAIN_LIMIT])]
-            if not is_filter(self.kind(m)):  # nodes that many rows share have no qualifiers of their own
-                steps += [(s, p, m, s) for s, p, kind in self.sql(
-                    'SELECT s, p, kind FROM link JOIN term ON id = s WHERE o = ? LIMIT ?', [m, CHAIN_LIMIT])
-                    if kind in SATELLITES and p in QUALIFIES]
-            for s, p, o, other in steps:
-                if other in self.structure:
-                    continue
-                if other not in seen:
-                    if len(seen) >= CHAIN_LIMIT:
-                        cut = True
-                        continue
-                    seen.add(other)
-                    todo.append(other)
-                edges.add((s, p, o))
-        nodes = self.terms(seen)
-        for group in groups:  # the direct neighbours that point to this node
-            if group['way'] == 'in' and group['kind'] not in SATELLITES:
-                for item in group.get('items', []):
-                    nodes.setdefault(item['id'], dict(item))
-                    edges.add((item['id'], group['p'], n))
-        return nodes, sorted(edges), cut
+        """The part of one evidence chain to draw: every caution, then as many other nodes as the limit allows.
 
-    def kind(self, n):
-        return self.names[n][0] if n in self.names else self.sql('SELECT kind FROM term WHERE id = ?', [n])[0][0]
+        `cut` is true when a node of the chain is not in the answer, and `unread` when the chain was too long to read, so that
+        a caution can also be missing.
+        """
+        terms, links, entered = self.terms([n]), [], 0
+
+        def outward(m):
+            nonlocal entered
+            entered += 1
+            if entered > WALK_LIMIT:
+                return []
+            found = self.sql('SELECT p, id, kind, label FROM link JOIN term ON id = o WHERE s = ?', [m])
+            return note([((m, p, o), o, kind, label) for p, o, kind, label in found if o not in self.structure])
+
+        def qualifiers(m):
+            found = self.sql('SELECT p, id, kind, label FROM qualifier JOIN term ON id = s WHERE o = ?', [m])
+            return note([((s, p, m), s, kind, label) for p, s, kind, label in found])
+
+        def note(found):
+            for _, other, kind, label in found:
+                terms.setdefault(other, dict(id=other, kind=kind, label=label))
+            return [link for link, *_ in found]
+
+        for link, _, _ in walk(n, lambda m: terms[m]['kind'], outward, qualifiers):
+            links.append(link)
+        met = defaultdict(int)
+        others = []
+        for place, item in enumerate(terms.values()):
+            if item['id'] != n and describe(item['kind'])[2] != 'caution':
+                others.append((met[item['kind']], place, item['id']))
+                met[item['kind']] += 1
+        # One node of each kind comes before the second of any kind, so many source cells cannot push out the population.
+        left_out = {m for *_, m in sorted(others)[CHAIN_LIMIT - 1:]}
+        nodes = {m: item for m, item in terms.items() if m not in left_out}
+        edges = {(s, p, o) for s, p, o in links if s in nodes and o in nodes}
+        for group in groups:  # the direct neighbours that point to this node, and are not on its chain
+            if group['way'] == 'in':
+                for item in group.get('items', []):
+                    nodes.setdefault(item['id'], item | dict(aside=True))
+                    edges.add((item['id'], group['p'], n))
+        unread = entered > WALK_LIMIT
+        return nodes, sorted(edges), unread or bool(left_out), unread
 
     def linked(self, n, way, p, kind, offset=0):
         here, there = ('s', 'o') if way == 'out' else ('o', 's')
@@ -201,6 +215,19 @@ def answer(graph, path, ask):
     raise KeyError(path)
 
 
+def allowed(headers, data, start):
+    """Whether this program's own page sent the request. A browser states where a request comes from, and a page cannot change it.
+
+    Any link can open the start page, which holds no data. Only that page gets the data.
+    """
+    hosts, origin, site = headers.get_all('Host', []), headers.get('Origin'), headers.get('Sec-Fetch-Site')
+    if len(hosts) != 1 or not re.fullmatch(r'(127\.0\.0\.1|localhost)(:[0-9]{1,5})?', hosts[0]):
+        return False  # a web page elsewhere can point its own name at 127.0.0.1
+    if origin not in (None, f'http://{hosts[0]}'):
+        return False
+    return site == 'same-origin' if data else start or site in (None, 'none', 'same-origin')
+
+
 def serve(cache, port):
     """Return a server that is bound to the loopback address. The caller runs it."""
     graph = Graph(cache)
@@ -209,16 +236,15 @@ def serve(cache, port):
         protocol_version = 'HTTP/1.1'
 
         def do_GET(self):
-            # A web page elsewhere can point its own name at 127.0.0.1. Its requests carry that name.
-            if urlsplit('//' + self.headers.get('Host', '')).hostname not in ('127.0.0.1', 'localhost'):
-                return self.reply(403, b'{"error": "use 127.0.0.1"}')
-            url = urlsplit(self.path)
-            if url.path in FILES:
-                name, kind = FILES[url.path]
+            path, _, fields = self.path.partition('?')
+            if not allowed(self.headers, path.startswith('/api/'), path == '/'):
+                return self.reply(403, b'{"error": "only the page on 127.0.0.1 gets an answer here"}')
+            if path in FILES:
+                name, kind = FILES[path]
                 return self.reply(200, (Path(__file__).parent / name).read_bytes(), kind)
-            query = parse_qs(url.query)
+            query = parse_qs(fields)
             try:
-                body = answer(graph, url.path, lambda name: query.get(name, [''])[0])
+                body = answer(graph, path, lambda name: query.get(name, [''])[0])
             except (KeyError, ValueError, OverflowError):
                 return self.reply(404, b'{"error": "not found"}')
             self.reply(200, json.dumps(body, ensure_ascii=False, separators=(',', ':')).encode())

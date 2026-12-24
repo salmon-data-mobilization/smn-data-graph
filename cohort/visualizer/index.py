@@ -5,7 +5,7 @@ import os
 import re
 import sqlite3
 import tempfile
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -75,19 +75,33 @@ KINDS = {
     'code/claim-status': ('Claim status', 'Claim statuses', 'caution', 6),
     'code/approval': ('Approval kind', 'Approval kinds', 'caution', 6),
 }
-# These qualify the node that they point to, so an evidence chain follows them backwards.
+# These qualify the node that they point to, so an evidence chain follows them backwards through these predicates.
 SATELLITES = {'id/assessment', 'id/age-field', 'id/age-assignment', 'activity/review'}
 QUALIFIES = ('dct:subject', 'dct:isPartOf', 'prov:used')
 # One or more nodes for each row: listed page by page, never searched by text or used as a filter.
 PER_ROW = {*ROWS, *SATELLITES, 'id/source-location', 'id/interval', 'id/inference', 'id/association'}
 FILTERS = {'id/system', 'id/region', 'id/variable', 'id/estimand', 'id/source', 'id/rights', 'brood-year', 'age', 'hold',
            'dataset', 'graph', 'term'}
-# A literal is shown only if it is listed here. Every other literal can be a measurement, so the page hides it.
-SHOWN = {'rdfs:label', 'foaf:name', 'skos:prefLabel', 'dct:title', 'dct:identifier', 'dct:date', 'dct:temporal',
-         'smn:broodYear', 'time:inXSDDate', 'dcat:version', 'dct:accessRights'}
-# These literals become nodes, because many rows share them.
-AS_NODE = {('dct:accessRights', 'id/assessment'): 'hold', ('smn:broodYear', 'observation'): 'brood-year',
-           ('rdf:value', 'id/age-field'): 'age'}
+# The literals that the page may show, by the kind of their node. Every other literal can be a measurement, so the page
+# hides it, and no label, search, filter or order uses it. A row and a computed result show almost nothing of their own.
+SHOWN = {
+    'observation': {'smn:broodYear', 'dct:temporal'},
+    'id/source': {'dct:identifier', 'dcat:version'},
+    'id/source-location': {'dct:identifier', 'dct:description'},
+    'id/rights': {'dct:identifier', 'dct:description'},
+    'id/estimand': {'rdfs:label'},
+    'id/commit': {'dct:identifier'},
+    'id/date': {'time:inXSDDate'},
+    'id/age-field': {'rdf:value'},
+    'activity/review': {'rdfs:label', 'dct:date'},
+    'agent/person': {'foaf:name'},
+}
+CODE_SHOWN = {'rdfs:label', 'dct:description'}
+XSD = 'http://www.w3.org/2001/XMLSchema#'
+WORDS = {XSD + 'string', 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString'}
+# A shown literal is text, except these. A number in any other place is hidden.
+TYPES = {'smn:broodYear': {XSD + 'gYear'}, 'dct:temporal': {XSD + 'gYear'}, 'dct:date': {XSD + 'date'},
+         'time:inXSDDate': {XSD + 'date'}}
 STRUCTURE = {'sosa:Observation', 'prov:Activity', 'prov:Person', 'prov:Plan'}
 
 
@@ -104,7 +118,8 @@ def describe(kind):
     if kind in KINDS:
         return KINDS[kind]
     name = kind.rsplit('/', 1)[-1].replace('-', ' ').capitalize()
-    return name, name, 'meaning', 5 if kind.startswith('code/') else 4
+    # A code of an unknown scheme can be a warning, so it is listed with the cautions.
+    return (name, name, 'caution', 6) if kind.startswith('code/') else (name, name, 'meaning', 4)
 
 
 def curie(iri):
@@ -114,21 +129,85 @@ def curie(iri):
     return iri
 
 
+def base():
+    """The instance base of `salmongraph.config`, which this command does not need to have installed."""
+    return os.environ.get('SALMONGRAPH_BASE') or 'https://w3id.org/salmon-demo-corpus/'
+
+
 def kind_of(iri):
-    """The kind that the IRI layout of this repository states, else None."""
-    if iri.startswith('urn:sha256:'):
+    """The kind that the IRI layout of this repository states directly under its base, else None."""
+    if re.fullmatch('urn:sha256:[0-9a-f]{64}', iri):
         return 'file'
-    if found := re.search('/(id|code|activity|agent)/([^/]+)/.', iri):
-        return f'{found[1]}/{found[2]}'
-    if found := re.search('/(obs|graph|dataset)/.', iri):
-        return {'obs': 'native-row'}.get(found[1], found[1])
-    return None
+    if not iri.startswith(base()):
+        return None
+    top, *rest = iri[len(base()):].split('/')
+    if top in ('id', 'code', 'activity', 'agent') and len(rest) > 1:
+        return f'{top}/{rest[0]}'
+    return {'obs': 'native-row', 'graph': 'graph', 'dataset': 'dataset'}.get(top) if rest else None
 
 
-def shown(kind, predicate):
-    if predicate == 'dct:description':
-        return kind in ('id/source-location', 'id/rights') or kind.startswith('code/')
-    return predicate in SHOWN or (predicate == 'rdf:value' and kind == 'id/age-field')
+def kinds_of(names, links, literals):
+    """The kind of each term. What makes a node a row or a computed result comes before every other sign."""
+    types, measured, results, parts = defaultdict(list), set(), set(), set()
+    for s, p, o in links:
+        if p == 'rdf:type':
+            types[s].append(names[o])
+        elif p == 'dct:type' and names[o] == base() + 'code/statement-kind/computed-result':
+            results.add(s)
+    for s, p, *_ in literals:
+        if p == 'sosa:hasSimpleResult':
+            measured.add(s)
+    kinds = []
+    for n, name in enumerate(names):
+        kind = kind_of(name)
+        if n in measured or any(curie(one) == 'sosa:Observation' for one in types[n]):
+            kind = 'observation'
+        elif n in results:
+            kind = 'id/computed-result'
+        elif kind is None:
+            named = min((one for one in types[n] if curie(one) not in STRUCTURE), default=None)
+            kind = 'type/' + re.split('[/#:]', named.rstrip('/#:'))[-1] if named else 'term'
+        kinds.append(kind)
+    # Only an age field of a row holds an age. Its look-alike can hold a measurement.
+    for s, p, o in links:
+        if p == 'dct:isPartOf' and kinds[o] in ROWS:
+            parts.add(s)
+    return ['term' if kind == 'id/age-field' and n not in parts else kind for n, kind in enumerate(kinds)]
+
+
+def shown(kind, predicate, datatype):
+    if predicate == 'dct:accessRights':  # a hold is a caution wherever it is stated
+        return datatype in WORDS
+    if (kind, predicate) == ('id/source-location', 'dct:identifier') and datatype == XSD + 'integer':
+        return True  # the number of the source record
+    allowed = CODE_SHOWN if kind.startswith('code/') else SHOWN.get(kind, ())
+    return predicate in allowed and datatype in TYPES.get(predicate, WORDS)
+
+
+def made_node(kind, predicate):
+    """The kind of node that a shown literal becomes, because many rows share it."""
+    return {'dct:accessRights': 'hold', 'smn:broodYear': 'brood-year'}.get(predicate) or (
+        'age' if (kind, predicate) == ('id/age-field', 'rdf:value') else None)
+
+
+def walk(start, kinds, outward, qualifiers):
+    """Yield (link, neighbour, is a qualifier) along one evidence chain. The filters and the drawn chain both use this rule.
+
+    The chain follows every link outwards, and comes back only to the nodes that qualify a node on it, which it visits first.
+    It names another row or a named graph, but does not enter it: that row has its own source and its own cautions.
+    """
+    seen, todo = {start}, deque([start])
+    while todo:
+        n = todo.popleft()
+        if kinds(n) == 'graph' or (kinds(n) in ROWS and n != start):
+            continue
+        for back, found in ((True, qualifiers(n)), (False, outward(n))):
+            for link in found:
+                other = link[0] if back else link[2]
+                yield link, other, back
+                if other not in seen:
+                    seen.add(other)
+                    (todo.appendleft if back else todo.append)(other)
 
 
 def read(files):
@@ -152,7 +231,9 @@ def read(files):
                 if isinstance(quad.graph_name, NamedNode):
                     graphs.add((s, number(quad.graph_name.value)))
                 if isinstance(o, Literal):
-                    literals.add((s, p, o.value))
+                    literals.add((s, p, o.value, o.datatype.value))
+                elif p == 'sosa:hasSimpleResult':  # a result that is not a literal is still a result
+                    literals.add((s, p, str(o), ''))
                 else:
                     links.add((s, p, term(o)))
         except SyntaxError as error:
@@ -180,7 +261,7 @@ def label_all(names, kinds, links, text):
 
     def label(n):
         kind, get = kinds[n], lambda p: text.get((n, p))
-        named = get('rdfs:label') or get('foaf:name') or get('skos:prefLabel') or get('dct:title')
+        named = get('rdfs:label') or get('foaf:name')
         match kind:
             case 'file':
                 return names[n].removeprefix('urn:sha256:')[:12]
@@ -222,53 +303,39 @@ def label_all(names, kinds, links, text):
 
 
 def chains(names, kinds, links):
-    """For each row, every filter node on its evidence chain. Another row on the chain is not entered."""
-    after = defaultdict(list)
-    for s, p, o in links:
-        if is_structure(names, p, o):
-            continue
-        after[s].append(o)
-        if kinds[s] in SATELLITES and p in QUALIFIES:
-            after[o].append(s)
+    """For each row, every filter node on its evidence chain."""
+    outward, qualifiers = defaultdict(list), defaultdict(list)
+    for link in links:
+        s, p, o = link
+        if not is_structure(names, p, o):
+            outward[s].append(link)
+            if kinds[s] in SATELLITES and p in QUALIFIES:
+                qualifiers[o].append(link)
     for row, kind in enumerate(kinds):
         if kind in ROWS:
-            seen, todo = {row}, [row]
-            while todo:
-                for n in after[todo.pop()]:
-                    if n not in seen and kinds[n] not in ROWS:
-                        seen.add(n)
-                        todo.append(n)
-            yield row, [n for n in seen if is_filter(kinds[n])]
+            met = {n for _, n, _ in walk(row, kinds.__getitem__, outward.__getitem__, qualifiers.__getitem__)}
+            yield row, [n for n in met if is_filter(kinds[n])]
 
 
 def build(files, output):
     """Write the complete cache file or nothing."""
     ids, links, literals, graphs = read(files)
     names = list(ids)
-    typed = {s: names[o] for s, p, o in sorted(links, reverse=True) if p == 'rdf:type'}
-    kinds = []
-    for n, name in enumerate(names):
-        kind = kind_of(name)
-        if curie(typed.get(n, '')) == 'sosa:Observation':
-            kind = 'observation'
-        elif kind is None:
-            kind = 'type/' + re.split('[/#]', typed[n])[-1] if n in typed else 'term'
-        kinds.append(kind)
-    text = {}
-    facts = []
-    for s, p, value in sorted(literals):
-        if made := AS_NODE.get((p, kinds[s])):
-            key = f'{made}:{value}'
+    kinds = kinds_of(names, links, literals)
+    text, facts = {}, []
+    for s, p, value, datatype in sorted(literals):
+        ok = shown(kinds[s], p, datatype)
+        if ok and (made := made_node(kinds[s], p)):
+            key = f'{made} {value}'  # no IRI has a space
             if key not in ids:
                 ids[key] = len(names)
                 names.append(key)
                 kinds.append(made)
                 text[ids[key], 'rdfs:label'] = value
             links.add((s, p, ids[key]))
-            if made == 'age':
-                text.setdefault((s, p), value)
+            text.setdefault((s, p), value)
             continue
-        if ok := shown(kinds[s], p):
+        if ok:
             text.setdefault((s, p), value)
         facts.append((s, p, value, not ok))
     labels, follow = label_all(names, kinds, links, text)
@@ -312,12 +379,14 @@ def build(files, output):
             CREATE TABLE term(id INTEGER PRIMARY KEY, iri TEXT, kind TEXT, label TEXT);
             CREATE TABLE link(s INTEGER, p TEXT, o INTEGER, PRIMARY KEY(s, p, o)) WITHOUT ROWID;
             CREATE TABLE literal(s INTEGER, p TEXT, value TEXT, hidden INTEGER);
+            CREATE TABLE qualifier(o INTEGER, s INTEGER, p TEXT, PRIMARY KEY(o, s, p)) WITHOUT ROWID;
             CREATE TABLE stated(s INTEGER, g INTEGER, PRIMARY KEY(s, g)) WITHOUT ROWID;
             CREATE TABLE bits(id INTEGER PRIMARY KEY, rows BLOB);
             CREATE TABLE place(position INTEGER PRIMARY KEY, id INTEGER);
             CREATE TABLE overview(json TEXT);''')
         db.executemany('INSERT INTO term VALUES(?,?,?,?)', zip(range(len(names)), names, kinds, labels, strict=True))
         db.executemany('INSERT INTO link VALUES(?,?,?)', sorted(links))
+        db.executemany('INSERT INTO qualifier VALUES(?,?,?)', sorted((o, s, p) for s, p, o in links if kinds[s] in SATELLITES and p in QUALIFIES))
         db.executemany('INSERT INTO literal VALUES(?,?,?,?)', facts)
         db.executemany('INSERT INTO stated VALUES(?,?)', sorted(graphs))
         db.executemany('INSERT INTO bits VALUES(?,?)', bits.items())

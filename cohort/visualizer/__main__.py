@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import os
+import sqlite3
 import time
 from pathlib import Path
 
@@ -17,7 +18,7 @@ def digest(path):
 
 def cached(files, folder):
     """The cache of exactly these files and this indexer. It is built when it does not exist."""
-    view = hashlib.sha256(' '.join(f'{path.name}:{digest(path)}' for path in files).encode()).hexdigest()[:16]
+    view = hashlib.sha256(' '.join([index.base(), *(f'{path.name}:{digest(path)}' for path in files)]).encode()).hexdigest()[:16]
     cache = folder / f'{view}-{digest(Path(index.__file__))[:8]}.sqlite'
     if not cache.exists():
         print('Building the cache. This is necessary once for each set of files.', flush=True)
@@ -26,7 +27,7 @@ def cached(files, folder):
         print(f'Built in {time.perf_counter() - start:.0f} s, {cache.stat().st_size / 1e6:.0f} MB: {cache}', flush=True)
         for old in folder.glob(f'{view}-*.sqlite'):  # the same files, from an earlier indexer
             if old != cache:
-                old.unlink()
+                old.unlink(missing_ok=True)  # another start can remove it first
     return cache
 
 
@@ -39,7 +40,7 @@ def main():
     args = cli.parse_args()
     try:
         server = serve(cached(args.view, args.cache), args.port)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, sqlite3.Error) as error:
         raise SystemExit(f'refused: {error}') from None
     print(f'Open http://127.0.0.1:{server.server_port}/ in a browser on this computer. Press Ctrl+C to stop.', flush=True)
     try:
