@@ -57,10 +57,15 @@ function pages(total, load, make = (node) => item(node), first = null) {
     return old;
   };
   more.onclick = async () => {
-    const old = add((await load(shown)).items);
-    list.children[old]?.querySelector('button').focus();
+    more.disabled = true; // a second click must not load the same page again
+    try {
+      const old = add((await load(shown)).items);
+      list.children[old]?.querySelector('button').focus();
+    } catch { more.textContent = 'The visualizer does not answer. Try again'; }
+    more.disabled = false;
   };
-  if (first) add(first); else load(0).then(({ items }) => add(items));
+  more.hidden = true;
+  if (first) add(first); else load(0).then(({ items }) => add(items)).catch(() => {});
   return el('div', {}, list, more);
 }
 
@@ -162,9 +167,9 @@ const values = () => ($('values').checked ? '1' : '0');
 
 function measured(node, unit) {
   if (!(node.kind in MEASURED)) return null;
-  const found = node.literals.find(({ p }) => p === MEASURED[node.kind]);
-  if (!found) return 'No value in the source';
-  return found.hidden ? 'Value hidden' : [found.value, node.kind === 'observation' ? unit : null].filter(Boolean).join(' ');
+  const found = node.literals.filter(({ p }) => p === MEASURED[node.kind]);
+  if (!found.length) return 'No value in the source';
+  return found.some(({ hidden }) => hidden) ? 'Value hidden' : found.map(({ value }) => (node.kind === 'observation' && unit ? `${value} ${unit}` : value)).join(' or ');
 }
 
 const literal = ({ p, value, hidden }) => el('p', { className: 'note' }, el('span', { className: 'quiet', textContent: `${p}  ` }),
@@ -174,7 +179,7 @@ const texts = (node) => el('div', {}, node.literals.map(literal));
 async function node(id) {
   const found = await ask('node', { id, values: values() });
   return () => {
-    const { nodes, edges, cut } = found.chain;
+    const { nodes, edges, cut, unread } = found.chain;
     const units = nodes.filter(({ kind }) => kind === 'code/release-unit');
     const unit = units.length === 1 ? units[0].label : null; // a chain that reaches another row can have two
     const cards = nodes.map((one) => card(one.id, one.kind, one.id === found.id && one.kind === 'observation' ? measured(one, unit) : kindOf(one.kind).one, one.label,
@@ -188,8 +193,10 @@ async function node(id) {
     drawing.show(start.columns, sortCards(cards), lines);
     const value = measured(found, unit);
     const others = nodes.filter((one) => one.id !== found.id);
-    const cautions = others.filter(({ kind }) => kindOf(kind).role === 'caution' && kindOf(kind).filter && kind !== 'code/intended-use');
+    const cautions = others.filter(({ kind, aside }) => !aside && kindOf(kind).role === 'caution' && kindOf(kind).filter && kind !== 'code/intended-use');
     const chain = others.filter((one) => !cautions.includes(one));
+    const rowsToo = others.some(({ kind, aside }) => !aside && kindOf(kind).role === 'row');
+    const holds = cautions.some(({ kind }) => kind === 'hold');
     const listed = (some, notes) => [...new Set(some.map(({ kind }) => kind))].sort((a, b) => order(a) - order(b)).map((kind) => [
       el('h3', { textContent: kindOf(kind).one }),
       el('ul', {}, some.filter((one) => one.kind === kind).map((one) => {
@@ -202,10 +209,12 @@ async function node(id) {
       el('h1', { textContent: found.label }),
       value ? el('p', { className: value === 'Value hidden' ? 'hidden' : 'value', textContent: value }) : null,
       el('div', {}, found.literals.filter(({ p }) => !value || p !== MEASURED[found.kind]).map(literal)),
-      cautions.length ? el('section', { className: 'cautions' }, el('h2', { textContent: 'Holds, rights, pending assertions and status' }),
-        found.kind === 'id/computed-result' ? el('p', { textContent: 'The statement names no holds of its own. The holds of the bundle that it pins still apply.' }) : null, listed(cautions.sort((a, b) => kindOf(b.kind).column - kindOf(a.kind).column), true)) : null,
+      cautions.length || rowsToo || unread ? el('section', { className: 'cautions' }, el('h2', { textContent: 'Holds, rights, pending assertions and status' }),
+        unread ? el('p', { textContent: 'This chain is too long to read completely. It can have more cautions than this list.' }) : null,
+        rowsToo ? el('p', { textContent: 'This chain names another row. Open that row to see its own source, holds and rights.' }) : null,
+        found.kind === 'id/computed-result' && !holds ? el('p', { textContent: 'The statement names no holds of its own. The holds of the bundle that it pins still apply.' }) : null, listed(cautions.sort((a, b) => kindOf(b.kind).column - kindOf(a.kind).column), true)) : null,
       chain.length ? el('h2', { textContent: 'Evidence chain' }) : null,
-      cut ? el('p', { className: 'quiet', textContent: `Only the first ${count(nodes.length)} nodes are drawn.` }) : null,
+      cut ? el('p', { className: 'quiet', textContent: 'This chain has more nodes than are shown here. “Links” lists every link of this node.' }) : null,
       start.columns.map((name, column) => {
         const here = chain.filter(({ kind }) => kindOf(kind).column === column);
         return here.length ? listed(here) : [];
@@ -229,7 +238,7 @@ const identity = (found) => el('section', {}, el('h2', { textContent: 'Identifie
 
 // --- Page --------------------------------------------------------------------------------------------------------
 
-async function show(keep = false) {
+async function show(place = 0) {
   const mine = ++turn;
   const [, name, value] = /^#(\w+)=(.*)$/.exec(location.hash) ?? [];
   try {
@@ -238,16 +247,24 @@ async function show(keep = false) {
       : name === 'rows' ? await rows(value.split(',').filter(Boolean).map(Number))
         : name === 'node' ? await node(Number(value)) : overview;
     if (mine !== turn) return; // a newer request replaced this one
-    const place = $('panel').scrollTop;
+    $('said').textContent = '';
     draw();
-    $('panel').scrollTop = keep ? place : 0;
+    $('panel').scrollTop = place;
     document.title = `${$('panel').querySelector('h1').textContent} · Graph visualizer`;
     document.documentElement.dataset.view = mine;
   } catch (error) {
     if (mine !== turn) return;
+    forget();
     fill($('panel'), el('h1', { textContent: 'Nothing to show' }),
       el('p', { textContent: error.message }));
   }
+}
+
+/** Remove every text that can hold a value, before the next answer comes and also when none comes. */
+function forget() {
+  drawing.clear();
+  $('said').textContent = '';
+  $('panel').replaceChildren();
 }
 
 let typed;
@@ -277,9 +294,13 @@ document.addEventListener('keydown', (event) => {
   if (event.key === '/' && document.activeElement !== $('search') && !event.ctrlKey && !event.metaKey) { event.preventDefault(); $('search').focus(); $('search').select(); }
 });
 for (const button of document.querySelectorAll('[data-zoom]')) button.onclick = () => drawing.zoom(Number(button.dataset.zoom));
-$('values').onchange = () => show(true);
+$('values').onchange = () => {
+  const place = $('panel').scrollTop;
+  if (!$('values').checked) forget();
+  show(place);
+};
 // A reload or a page from the browser's memory must not start with values on.
 $('values').checked = false;
-addEventListener('pageshow', (event) => { if (event.persisted) { $('values').checked = false; show(); } });
+addEventListener('pageshow', (event) => { if (event.persisted) { $('values').checked = false; forget(); show(); } });
 addEventListener('hashchange', () => show());
 show();

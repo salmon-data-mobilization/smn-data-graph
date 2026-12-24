@@ -30,11 +30,16 @@ export class Drawing {
     this.#cards = cards;
     this.#lines = lines.map((line) => ({ ...line, a: byKey.get(line.from), b: byKey.get(line.to) })).filter(({ a, b }) => a && b);
     this.#heads = used.map((column, i) => ({ x: i * (WIDTH + BETWEEN), text: columns[column] }));
-    this.#size = [used.length * (WIDTH + BETWEEN) - BETWEEN, HEAD + tallest];
+    this.#size = [Math.max(1, used.length) * (WIDTH + BETWEEN) - BETWEEN, HEAD + tallest];
     this.#over = null;
+    this.#canvas.title = '';
+    this.#canvas.classList.remove('over');
     this.#at = cards.find((card) => card.focus) ?? null;
     this.fit();
   }
+
+  /** Remove the drawing now, not at the next frame. */
+  clear() { this.show([], [], []); this.#draw(); }
 
   select(key) { this.#at = this.#cards.find((card) => card.key === key) ?? null; this.#ask(); }
 
