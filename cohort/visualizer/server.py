@@ -68,11 +68,11 @@ class Graph:
         for label, everything, n, kind, shown in self.searched:
             if all(word in everything for word in words):
                 in_label = all(word in label for word in words)
-                hits.append((not in_label, not label.startswith(words[0]), -self.count(n), shown, n, kind))
+                hits.append((not in_label, not label.startswith(words[0]), -self.count(n), kind != 'id/computed-result', shown, n, kind))
         if not hits:  # a pasted identifier can name any node
-            hits = [(0, 0, -self.count(n), label, n, kind) for n, kind, label in self.sql(
+            hits = [(0, 0, -self.count(n), 0, label, n, kind) for n, kind, label in self.sql(
                 'SELECT id, kind, label FROM term WHERE iri = ?', [text.strip().strip('<>')])]
-        return [dict(id=n, kind=kind, label=label, rows=-rows) for _, _, rows, label, n, kind in sorted(hits)[:limit]]
+        return [dict(id=n, kind=kind, label=label, rows=-rows) for _, _, rows, _, label, n, kind in sorted(hits)[:limit]]
 
     def count(self, n):
         return self.bits[n].bit_count() if n in self.bits else 0
@@ -235,7 +235,6 @@ def serve(cache, port):
         def log_message(self, *_):
             pass  # a search text or a node is nobody's log line
 
-    class Server(ThreadingHTTPServer):
-        daemon_threads = True
-
-    return Server(('127.0.0.1', port), Handler)
+    server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    server.graph = graph
+    return server

@@ -284,12 +284,12 @@ def build(files, output):
         subject = by_kind.get('id/system') if place != by_kind.get('id/system') else None
         what = by_kind.get('id/estimand') or by_kind.get('code/window-variable')
         year, age = by_kind.get('brood-year'), by_kind.get('age')
-        # A row that reports the same cohort twice still has two labels when its cells or windows differ.
+        # Two rows about one cohort differ by their source cell or time window.
         where = follow(row, ('prov:hadPrimarySource', 'id/source-location')) or follow(row, ('sosa:phenomenonTime', 'id/interval'))
         parts = [place, subject, what, by_kind.get('code/window-statistic'), year and f'brood {year}', age and f'age {age}', where]
         labels[row] = ' · '.join(filter(None, parts)) or 'Row ' + names[row].rsplit('/', 1)[-1]
-        # Rows sort by what they describe. The order never depends on a value.
-        order.append((place or '', what or '', year or '', age or '', names[row], row))
+        # Rows sort by what they describe, and rows that name no place come last. The order never depends on a value.
+        order.append((not place, place or '', what or '', year or '', age or '', names[row], row))
     order = [entry[-1] for entry in sorted(order)]
     bits = defaultdict(lambda: bytearray((len(order) + 7) // 8))
     for place, row in enumerate(order):

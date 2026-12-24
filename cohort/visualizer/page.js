@@ -175,7 +175,8 @@ async function node(id) {
   const found = await ask('node', { id, values: values() });
   return () => {
     const { nodes, edges, cut } = found.chain;
-    const unit = nodes.find(({ kind }) => kind === 'code/release-unit')?.label;
+    const units = nodes.filter(({ kind }) => kind === 'code/release-unit');
+    const unit = units.length === 1 ? units[0].label : null; // a chain that reaches another row can have two
     const cards = nodes.map((one) => card(one.id, one.kind, one.id === found.id && one.kind === 'observation' ? measured(one, unit) : kindOf(one.kind).one, one.label,
       { focus: one.id === found.id, muted: one.label === 'none', open: one.id === found.id ? null : () => openNode(one) }));
     const lines = edges.map(([from, text, to]) => ({ from, to, text, width: 1.5 }));
@@ -201,7 +202,8 @@ async function node(id) {
       el('h1', { textContent: found.label }),
       value ? el('p', { className: value === 'Value hidden' ? 'hidden' : 'value', textContent: value }) : null,
       el('div', {}, found.literals.filter(({ p }) => !value || p !== MEASURED[found.kind]).map(literal)),
-      cautions.length ? el('section', { className: 'cautions' }, el('h2', { textContent: 'Holds, rights, pending assertions and status' }), listed(cautions.sort((a, b) => kindOf(b.kind).column - kindOf(a.kind).column), true)) : null,
+      cautions.length ? el('section', { className: 'cautions' }, el('h2', { textContent: 'Holds, rights, pending assertions and status' }),
+        found.kind === 'id/computed-result' ? el('p', { textContent: 'The statement names no holds of its own. The holds of the bundle that it pins still apply.' }) : null, listed(cautions.sort((a, b) => kindOf(b.kind).column - kindOf(a.kind).column), true)) : null,
       chain.length ? el('h2', { textContent: 'Evidence chain' }) : null,
       cut ? el('p', { className: 'quiet', textContent: `Only the first ${count(nodes.length)} nodes are drawn.` }) : null,
       start.columns.map((name, column) => {

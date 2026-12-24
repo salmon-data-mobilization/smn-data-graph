@@ -81,12 +81,13 @@ def test_search_finds_hubs_and_a_pasted_identifier(ask):
         'outmigrants · smolt · fish', 'outmigrants · juvenile · fish', 'outmigrants · smolt · bundles'}
     hit, = ask('search?q=' + OBS.replace('%', '%25'))
     assert hit['kind'] == 'observation'
+    assert ask('search?q=lantern')[0]['kind'] == 'id/computed-result'
     assert ask('search?q=') == ask('search?q=no-such-name') == []
 
 
 def test_filters_divide_the_rows(ask):
     system, juvenile = find(ask, 'test/system'), find(ask, 'stage/juvenile')
-    assert {row['kind'] for row in ask('rows?filters=')['items']} == {'observation', 'native-row'}
+    assert [row['kind'] for row in ask('rows?filters=')['items']] == ['observation'] * 5 + ['native-row']
     group = ask(f'rows?filters={system}')  # the view states no population for the native-only row
     assert group['total'] == 5 and {row['kind'] for row in group['items']} == {'observation'}
     assert {hold['label']: hold['rows'] for hold in group['facets']['hold']} == {'care': 2, 'local-only': 2, 'no-rehost': 2, 'none': 1}
