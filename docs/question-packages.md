@@ -1,0 +1,90 @@
+# Question packages
+
+A question goes in. A Salmon Data Package comes out, with the rows that answer the question and a trace from each number to its source cell. If the sources cannot answer the question, the program refuses and says why. The build is deterministic and uses no AI model. [ADR-0004](adr/0004-question-packages-first.md) says why new work starts here.
+
+A package is local. The program has no publish step, and a package gives no permission to redistribute. A verdict says that the meaning of a column fits the question. It does not say that an estimate is good enough for a use.
+
+```sh
+python -m question_package check WORKSPACE [QUESTION] --trusted-holds-sha256 DIGEST
+python -m question_package build WORKSPACE QUESTION NEW_PACKAGE --trusted-holds-sha256 DIGEST
+```
+
+`check` lists every fault in a workspace. With a question it also prints each record with its verdict, the reasons, its digest and its review state. `build` runs the same checks first and then writes the package to a new folder. Neither command prints a source value. The exit status is 0 for success, 1 for a fault and 2 for a refusal.
+
+The program reads the salmon vocabularies (smn and gcdfo) from their `main` branches and records the commits in the package. `--vocabulary snapshot` uses the pinned copies in `competency/snapshots/` and needs no network.
+
+## Work on a new question
+
+1. Write the question file. Say for each part of the meaning which values you accept. Use `"any"` only if you mean it, and add `"?"` to a list if you accept rows whose source does not state it.
+2. Find the sources that could answer it. Write one meaning record for each column that you need, and one for the nearest column that must **not** answer it. Do not describe other columns: `check` refuses a record that no question needs.
+3. Copy the exact words of the publisher for each part of the meaning. If the publisher does not state it, write `"?"`. Do not work out a meaning from the numbers.
+4. Name each table in `holds.toml`, with the rows that must stay closed, or with a sentence that says why no row is closed.
+5. Run `check`, then `build`.
+6. Get a review of the records by a model of another family, and record it in `reviews.csv` ([ADR-0003](adr/0003-graph-shape-and-internal-approval.md), decision 6). Until then the package calls them proposed.
+7. Give the package to a person who knows the fish. The `README.md` in the package is written for that person. No study uses a package before that.
+
+## Workspace
+
+The workspace is a private folder. [`tests/fixtures/question_package/`](../tests/fixtures/question_package/) is a complete example with invented data.
+
+| File | Holds |
+|---|---|
+| `workspace.toml` | Creator and contact of the packages |
+| `sources.toml` | For each source: title, publisher, citation, address, licence, redistribution, the table files and the publisher's documents |
+| `holds.toml` | The gate: every table that a record may read, with its SHA-256 and the rows that stay closed |
+| `records/<source>.toml` | Meaning records |
+| `relations.toml` | Optional rules that say which two records count the same fish |
+| `questions/<question>.toml` | One question, with the records that must answer it and the ones that must not |
+| `reviews.csv` | Optional: reviews of records, rules and joins, and the reading of a package by a person |
+
+### Meaning record
+
+A record says what one column means, for all rows or for the rows of one condition (`where`). `means` gives every part of the meaning that applies to the property: stage, level, sex, adjustment, origin, scale, how the number was made, maturity, statistic, year basis, unit, and for some properties length type or fishery. [`question_package/meanings.toml`](../question_package/meanings.toml) lists the permitted values, their shared terms, and in `[applies]` which parts belong to which property. If a question needs a value or a unit factor that this file does not have, add it there: two units without a factor are a fault, never a factor of 1. Four forms are possible:
+
+- a value of the list;
+- `"?"`: the source does not state it;
+- `"!words"`: the source states something that the list does not have;
+- `"=COLUMN"`: it varies by row, and `codes` translates each printed code.
+
+`level` says what kind of group a row is about: a stream, a stock, a Conservation Unit, an area or a region. Rows of different levels often count the same fish.
+
+A spawner count takes the year basis `spawning`, `return` or `survey`, never `brood`. The shared term for brood year means the year in which the *parents* of the counted fish spawned.
+
+### Holds
+
+A hold is a condition on the columns of the source table, not on the names that a record gives them. It closes the full row, except the columns in `open_columns`. It states the exact number of rows that it closes, so a spelling error stops the program. A condition that cannot be decided, because a cell is blank, closes the row.
+
+Closed cells are removed before any text of a record runs. Only their number appears in a package. A source file can have columns without a name. They stay in the file, but no hold, record or key can read them.
+
+The operator gives the SHA-256 of the approved `holds.toml` on the command line. Keep this digest outside the workspace, with the name of the person who approved it. A deleted or changed hold then stops the program. The digest finds a change. It cannot stop an operator who approves a wrong file.
+
+Before you open a column, think about what it gives together with others. For fish with a fixed life of two years, catch plus spawners gives the recruits.
+
+### Question
+
+A question can also say `overlap = "mark"` (keep the parts beside their total and mark them) and can join two of its tables by authority, population, species and year. `[expect]` names at least one record that must answer the question and the nearest one that must not, with the parts of the meaning that must stop it. A build that breaks an expectation stops. This is the competency test for the records of the question.
+
+### Reviews
+
+A row in `reviews.csv` is bound to a digest, so a change to a record sends it back to "changed after review". `check WORKSPACE QUESTION` prints the digest of each record. The reading of a package is bound to `data_review_sha256` in its `build.json`: after the row is added, build the package again, and its first line names the reader and the date.
+
+## What a package contains
+
+`data/` has one table for each need of the question, and the joined table `units` if there is a join. Each row has the number as printed, the number in the unit of the question, and the source table, column and record. The header of a source file counts as record 1. Other columns say what the source does not state, which other record also counts these fish, and which other record prints the same numbers.
+
+`README.md` is the reading sheet. `reproducibility/provenance/` holds the question, the records, the sources with their digests, the decision for each record, what is left out and why, the years and copies for each population, the build record and a small graph of links (`links.nq`) without numbers.
+
+A number column gets a shared term only if the term says all that the numbers mean. If "female" or "effective" has no shared term, the cell stays blank and the description names the nearest term with a warning. The same applies if the term states a limit that the numbers do not have: a count with jacks does not get a term that says "adult".
+
+If two sources print the same numbers under different meanings, both are left out and a person must decide. The program does not say which one is wrong.
+
+## What the program cannot find
+
+- A valid but wrong meaning, if no second source prints the same numbers.
+- A printed zero that means "not surveyed", if no other column shows it.
+- Something that the source does not mention, for example the age of the fish or a change of method.
+- An open table that repeats closed numbers.
+- A quote that is exact but leaves out an exception that stands elsewhere.
+- Two sources that count the same fish, if no rule says so and the numbers differ.
+
+The person who reads the package is the control for these.

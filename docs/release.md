@@ -1,5 +1,7 @@
 # Local descriptive cohort release
 
+The releases RC1 to RC6 are frozen. The commands on this page repeat them for the studies that use them; new work starts from a question ([ADR-0004](adr/0004-question-packages-first.md), [question packages](question-packages.md)).
+
 ## Guarded Chilko pilot
 
 `python -m cohort.chilko_guard RC2 --trusted-manifest-sha256 DIGEST < REQUEST.json` answers one local descriptive request. The operator supplies the release directory and a manifest digest obtained from the trusted release record after validation and local-use assessment. Never take either from an agent or compute the expected digest from the candidate release at request time. A digest binds bytes; it does not authenticate the publisher, authorize a recipient, or check for policy changes. Reassess if the release or permissions change. The pilot has no model service, network tool or public export. Its stdout includes local data and citations; do not forward it to a hosted model or shared logs.
