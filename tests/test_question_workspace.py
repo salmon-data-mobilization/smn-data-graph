@@ -231,7 +231,8 @@ def test_new_edition_of_a_table_is_no_document_if_its_source_has_a_fault(tmp_pat
     assert 'the quote' not in result.text
 
 
-@pytest.mark.parametrize('fault', ['tables is a text', 'no folder', 'the key is table', 'the source is a text'])
+@pytest.mark.parametrize('fault', ['tables is a text', 'no folder', 'the key is table', 'the source is a text',
+                                   'no such source', 'another table'])
 def test_no_quote_is_tested_while_a_source_has_a_fault(tmp_path, fault):
     """The fault hid which file is a table. The quote test then told a right guess about a closed row from a wrong
     one."""
@@ -256,13 +257,33 @@ def test_no_quote_is_tested_while_a_source_has_a_fault(tmp_path, fault):
             del data['alpha']['folder']
         elif fault == 'the key is table':
             data['alpha']['table'] = data['alpha'].pop('tables')
-        else:
+        elif fault == 'the source is a text':
             data['alpha'] = 'sources/alpha/t.csv'
+        elif fault == 'no such source':
+            del data['alpha']
+        else:
+            data['alpha']['tables'] = {'other': data['alpha']['tables']['t'] | {'file': 'words.txt'}}
         write_toml(workspace.path('sources.toml'), data)
         result = workspace.check()
-        assert_fault(result, "source 'alpha'")
+        assert_fault(result, 'alpha')
         texts.append(result.text)
     assert texts[0] == texts[1]
+
+
+@pytest.mark.parametrize('fault', ['title', 'document', 'table'])
+def test_quote_is_tested_only_if_sources_tables_and_documents_have_no_fault(tmp_path, fault):
+    guess = record()
+    guess['evidence'][0]['says'] = 'words that are not there'
+    made = {'a': source([['Bear', 1990, 41]], guess), 'b': source([['Elk', 1990, 43]])}
+    workspace = make_workspace(tmp_path, made, [question('all', [need()], ['a/count'])])
+    assert_fault(workspace.check(), 'the quote is not in the document')
+    if fault == 'title':
+        workspace.edit('sources.toml', 'Table of b', ' ')
+    else:
+        file = workspace.path('sources/b/' + {'document': 'words.txt', 'table': 't.csv'}[fault])
+        file.write_text(file.read_text(encoding='utf-8') + 'Elk,1991,44\n', encoding='utf-8')
+    result = workspace.check()
+    assert result.code == 1 and 'the quote' not in result.text
 
 
 @pytest.mark.parametrize('file', ['holds.toml', 'workspace.toml', 'records/river-office.toml', 'questions/{question}'])

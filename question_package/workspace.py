@@ -79,6 +79,7 @@ def load(path, trusted, vocabulary='main'):
     check_terms(ws.meanings, ws.vocabulary)
     ws.attempt(known_files, ws)
     ws.package = ws.attempt(load_package, ws)
+    before = len(ws.faults)
     broken = load_sources(ws)
     for (source, name), pin in sorted(ws.pins.items()):
         if source not in broken:
@@ -86,6 +87,7 @@ def load(path, trusted, vocabulary='main'):
     for source, entry in sorted(ws.sources.items()):
         for name in sorted(entry['documents']):
             ws.attempt(document, ws, source, name)
+    faulty = len(ws.faults) > before
     for file in sorted((ws.path / 'records').glob('*.toml')):
         if file.stem not in broken:
             ws.attempt(load_record_file, ws, file)
@@ -97,8 +99,8 @@ def load(path, trusted, vocabulary='main'):
         for record in ws.records.values():
             ws.attempt(read_rows, ws, record, db)
             # A source with a fault may not say which files are its tables. A quote test on such a table would answer
-            # guesses about its cells, so no quote is tested before all sources are repaired.
-            if not broken:
+            # guesses about its cells, so no quote is tested before all sources, tables and documents are repaired.
+            if not faulty:
                 ws.attempt(check_evidence, ws, record)
     finally:
         db.close()

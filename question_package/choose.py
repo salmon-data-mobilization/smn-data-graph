@@ -331,6 +331,7 @@ def rows_of(ws, need, record):
     d['record'], d['source'], d['authority'] = record['id'], record['source'], record['authority']
     d['unit'], d['printed_unit'] = unit, means['unit']
     d['row_id'] = [f'{record["id"]}#{n}' for n in d['source_record']]
+    d['cell'] = [(info['table'].id, record['column'], n) for n in d['source_record']]
     for facet in ws.meanings['applies'][need['property']]:
         d[f'm_{facet}'] = d[f'facet_{facet}'] if facet in info['by_row'] else means[facet]
     free = d['group'] == ''
@@ -417,19 +418,21 @@ def apply_overlap(ws, question, d):
     return d
 
 
-def same_cells(ws, used):
-    """For each used row whose source cell stands in another used row too: the records of the other rows.
+def same_cells(d):
+    """For each used row whose source cell stands in another row too, used or contradicted: the records of the others.
 
-    Two records can read one column, with another year for each number. The number test compares equal years only.
+    Two records can read one column, with another year for each number. The number test compares equal years only, so
+    it can take a number out under one year and leave it in under the other year.
     """
     cells, found = {}, {}
-    for i, name, n in zip(used.index, used['record'], used['source_record'], strict=True):
-        record = ws.records[name]
-        cells.setdefault((record['_']['table'].id, record['column'], n), {})[i] = name
+    d = d[d['group'].isin(['used', 'contradicted'])]
+    for i, cell, name, group in zip(d.index, d['cell'], d['record'], d['group'], strict=True):
+        cells.setdefault(cell, []).append((i, name, group))
     for rows in cells.values():
-        for i, name in rows.items():
-            if len(rows) > 1:
-                found[i] = {f'{other} (the same cells, with another year)' for other in rows.values() if other != name}
+        for i, name, group in rows:
+            if group == 'used':
+                found[i] = {f'{other} (the same cells{", left out as contradicted" * (its != "used")})'
+                            for _, other, its in rows if other != name}
     return found
 
 
@@ -460,7 +463,7 @@ def select_need(ws, question, need, records):
         d.loc[d['why'] != '', 'group'] = 'contradicted'
         d = apply_overlap(ws, question, d)
         d.loc[d['group'] == '', 'group'] = 'used'
-        same = same_cells(ws, d[d['group'] == 'used'])
+        same = same_cells(d)
         d['copies'] = [{*twins['names'].get(k, ()), *same.get(i, ())} for i, k in zip(d.index, keys, strict=True)]
         d['same_numbers_as'] = ['; '.join(sorted(copies)) or NO_COPY for copies in d['copies']]
         near |= {name for k, group in zip(keys, d['group'], strict=True) if group == 'used'
@@ -502,8 +505,8 @@ def join_rows(question, left, right):
                 f'{where}: a left row has more than one right row from one source')
         for j in found:
             taken[j] += 1
-            require(left.at[i, 'row_id'] != right.at[j, 'row_id'],
-                    f'{where}: one row of a source answers both needs, so it would be its own partner: let the two '
+            require(left.at[i, 'cell'] != right.at[j, 'cell'],
+                    f'{where}: one number of a source answers both needs, so it would be its own partner: let the two '
                     'needs accept different values')
             bases = (left.at[i, 'm_year_basis'], right.at[j, 'm_year_basis'])
             require('?' not in bases, f'{where}: the source does not state the year basis of a row of a pair, so '

@@ -73,7 +73,7 @@ TEXT = dict(
     '"not known": a key of an overlap rule is blank. A row of the other record that it could meet can then say none. '
     'A record in another table of the package is not named here: see the overlap rules in README.md.',
     same_numbers_as='Other series that print the same numbers. "The same cells" are the same column of the source, '
-    f'read by two records with another year for each number. "{NO_COPY}" does not show that the evidence is '
+    f'read by two records that differ only in the year or its basis. "{NO_COPY}" does not show that the evidence is '
     f'independent. The words also stand where the test could not run: see "not testable" in populations.csv. '
     'A year in which a series has two rows with the same key is not compared. '
     'Only years in which both numbers are above 20 are counted.',
@@ -303,7 +303,7 @@ def write_sdp(ws, result, tables, folder):
                 require(not table[column].astype('string').str.len().gt(LONGEST_CELL).any(),
                         f'{name}: a cell of {column} is longer than 100,000 characters')
     used = used_sources(ws, result)
-    quoted = [ws.sources[ws.records[name]['source']] for name in shown_records(result)]  # records.json has their words
+    quoted = [ws.sources[ws.records[name]['source']] for name in named_records(result)]  # the package has their words
     licences = {source['license'] for source in quoted}
     confirmed = all(source['redistribution'] == 'confirmed' for source in quoted)
     licence = next(iter(licences)) if confirmed and len(licences) == 1 and licences <= set(SDK_LICENCES) else ''
@@ -344,6 +344,11 @@ def shown_records(result):
     return sorted({d['record'] for d in decisions if d['verdict'] != 'refused'}
                   | {record for d in decisions for record, _ in d.get('against', [])}
                   | {item['record'] for item in result['question']['expect'].get('refuse', [])})
+
+
+def named_records(result):
+    """The records of records.json, and those that the package names as a copy: sources.csv says who they are."""
+    return sorted({*shown_records(result)}.union(*(found['near'] for found in result['needs'].values())))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -408,7 +413,8 @@ def populations(ws, result):
                 need=name, record=record, population='' if blank(population) else population, species=shown(species),
                 first_year=int(part['year'].min()), last_year=int(part['year'].max()), years=part['year'].nunique(),
                 copies_found=('; '.join(copies) or (NO_COPY if series & tested else 'not testable'))
-                + (f'; not testable: {", ".join(blind)}' if 0 < len(blind) < len(series) else ''),
+                + (f'; not testable: {", ".join(blind)}' if 0 < len(blind) < len(series) else
+                   '; not testable' if blind and copies else ''),
                 changes_between_years=changes_between_years(part, facets_of(ws, found))))
     return sorted(out, key=lambda row: [str(row[key]) for key in ('need', 'record', 'population', 'species')])
 
@@ -515,7 +521,7 @@ def write_provenance(ws, result, tables, folder):
         records.append(dict(public(ws.records[name]), sha256=digest, review=state))
     det.write_json(out / 'records.json', records)
     rows, used = [], {ws.records[d['record']]['_']['table'] for d in decisions if d.get('used')}
-    for table in sorted({ws.records[name]['_']['table'] for name in shown_records(result)},
+    for table in sorted({ws.records[name]['_']['table'] for name in named_records(result)},
                         key=lambda t: (t.source, t.name)):
         source = ws.sources[table.source]
         documents = '; '.join(f'{entry["file"]} {entry["sha256"]}' for _, entry in sorted(source['documents'].items()))
@@ -635,8 +641,9 @@ def two_tables(ws, result, rule):
             both = {key for key in mine & others if None not in key}
             if both - own:
                 meet.append(part)
-            dark = {key for key in (mine | others) - both if any(map(unknown_key, rule['on'], key))}
-            if mine and others and not own and dark:
+            rest = mine - own
+            dark = {key for key in (rest | others) - both if any(map(unknown_key, rule['on'], key))}
+            if rest and others and dark:
                 unknown.append(part)
         if meet:
             out.append(f' Table {one} has rows of {" and ".join(meet)}, and table {other} has rows of {whole} for the '
@@ -684,7 +691,8 @@ def table_sheet(ws, found, table):
     twins = int(table['same_numbers_as'].ne(NO_COPY).sum())
     if twins:
         out.append(f'{twins} rows are in a series that another series repeats, in full or in part. Do not count them '
-                   'as independent evidence. See populations.csv for the years that agree.')
+                   'as independent evidence. See populations.csv for the years that agree, or for the record that '
+                   'reads the same cells.')
     out += ['', 'Sources used (the first 12; all are in decisions.csv):']
     reviews = {d['record']: d['review'] for d in found['decisions']}
     for record, part in list(used.groupby('record'))[:12]:

@@ -1473,6 +1473,23 @@ def test_blank_key_between_two_tables_is_in_the_sheet(tmp_path, silent):
                          'in table all_gear, have a blank key of this rule. For them the program cannot tell.')
 
 
+@pytest.mark.parametrize('more', [False, True])
+def test_total_of_another_stock_does_not_hide_a_blank_key_between_two_tables(tmp_path, more):
+    """One total of Elk in the table of the part took the sentence about Bear away."""
+    rows = [['Bear', 1990, 'wild', '', 10], ['', 1990, 'farm', 100, ''], *([['Elk', 1980, 'wild', 90, '']] * more),
+            ['Hart', 1991, 'none', 200, 20]]  # the rule must meet a row, or it stops the program
+    codes = {'sex': {'wild': 'female', 'farm': 'male', 'none': 'both'}}
+    records = [record(name, base=CATCH, column=name, fishery=fishery, sex='=kind', codes=codes)
+               for name, fishery in (('total', 'all'), ('sport', 'sport'))]
+    made = {'book': source(rows, *records, columns=('pop', 'year', 'kind', 'total', 'sport'))}
+    needs = [need('wild', base=CATCH, sex='female'), need('farm', base=CATCH, sex='male')]
+    ask = question('catch', needs, ['book/total', 'book/sport'])
+    package = assert_passes(make_workspace(tmp_path, made, [ask], [rule('sport', 'total')]).build('catch')).package
+    line, = rule_lines(package)
+    assert line.endswith(': total has sport. Some rows of book/sport in table wild, or of book/total in table farm, '
+                         'have a blank key of this rule. For them the program cannot tell.')
+
+
 def test_two_numbers_of_one_row_without_a_species_meet_between_two_tables(tmp_path):
     """The source does not say which species the row is about, but it is one row, so both numbers are about it."""
     records = [record(name, base=CATCH, column=name, fishery=fishery, keys={'species': 'fish'})
@@ -1687,8 +1704,17 @@ def test_join_of_a_row_with_itself_is_a_fault(tmp_path):
                                                           'assumption': 'The two counts are of one stock.'})
     workspace = make_workspace(tmp_path, made, [ask])
     result = workspace.build('share')
-    assert_fault(result, 'join', 'one row of a source answers both needs')
+    assert_fault(result, 'join', 'one number of a source answers both needs')
     assert not result.package.folder.exists()
+
+
+def test_join_of_a_number_with_itself_under_two_records_is_a_fault(tmp_path):
+    """One record had the year basis brood and the other spawning, which a join takes as the same year."""
+    made = {'river': source(series('Bear', numbers(500, 3)), record('a', RECRUITS),
+                            record('b', RECRUITS, year_basis='spawning'))}
+    needs = [need('one', RECRUITS, year_basis='brood'), need('two', RECRUITS, year_basis='spawning')]
+    ask = question('share', needs, ['river/a'], join={'left': 'one', 'right': 'two', 'assumption': 'One stock.'})
+    assert_fault(make_workspace(tmp_path, made, [ask]).build('share'), 'one number of a source answers both needs')
 
 
 def test_blank_key_gives_no_partner_in_a_join(tmp_path):

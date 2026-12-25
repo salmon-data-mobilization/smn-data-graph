@@ -666,10 +666,54 @@ def test_two_records_of_one_cell_name_each_other(tmp_path):
     names = {'river/by-brood': 'river/by-return', 'river/by-return': 'river/by-brood'}
     assert {(row['record'], row['population'], row['same_numbers_as']) for row in package.table('fish')} == {
         ('river/by-brood', 'Elk', 'no copy found')} | {
-        (one, 'Bear', f'{other} (the same cells, with another year)') for one, other in names.items()}
-    assert package.population('river/by-brood', 'Bear')[7] == 'river/by-return (the same cells, with another year)'
+        (one, 'Bear', f'{other} (the same cells)') for one, other in names.items()}
+    assert package.population('river/by-brood', 'Bear')[7] == 'river/by-return (the same cells)'
     assert '24 rows are in a series that another series repeats' in package.readme
-    assert 'read by two records with another year' in package.column('fish', 'same_numbers_as')['column_description']
+    assert 'two records that differ only in the year' in package.column('fish', 'same_numbers_as')['column_description']
+
+
+def test_series_that_nobody_can_test_says_so_beside_the_record_of_the_same_cells(tmp_path):
+    """With one record the cell was `not testable`. A second record on the column took these words away."""
+    rows = [['Bear', 1990 + step, 1994 + step, value] for step, value in enumerate(numbers(500, 3))]
+    records = [record('by-brood', RECRUITS, keys={'year': 'brood'}),
+               record('by-return', RECRUITS, keys={'year': 'back'}, year_basis='return')]
+    made = {'river': source(rows, *records, columns=('pop', 'brood', 'back', 'n'))}
+    ask = question('young', [need(base=RECRUITS)], ['river/by-brood', 'river/by-return'])
+    package = assert_passes(make_workspace(tmp_path, made, [ask]).build('young')).package
+    assert package.population('river/by-brood', 'Bear')[7] == 'river/by-return (the same cells); not testable'
+
+
+def test_number_that_is_contradicted_under_one_year_says_so_under_the_other_year(tmp_path):
+    """The number test took twelve numbers out by brood year. By return year they stayed, with `no copy found`."""
+    rows = [['Bear', 1990 + step, 1994 + step, value] for step, value in enumerate(numbers(500))]
+    records = [record('by-brood', RECRUITS, keys={'year': 'brood'}, sex='female'),
+               record('by-return', RECRUITS, keys={'year': 'back'}, year_basis='return', sex='female')]
+    made = {'river': source(rows, *records, columns=('pop', 'brood', 'back', 'n')),
+            'digest': source(series('Bear Lake', numbers(500)), record(base=RECRUITS))}
+    ask = question('young', [need(base=RECRUITS)], ['river/by-return'])
+    package = assert_passes(make_workspace(tmp_path, made, [ask]).build('young')).package
+    assert package.counts('river/by-brood') == package.counts('digest/count') == {'contradicted': 12}
+    words = 'river/by-brood (the same cells, left out as contradicted)'
+    assert {row['same_numbers_as'] for row in package.table('fish')} == {words}
+    assert package.population('river/by-return', 'Bear')[7] == words
+    assert '12 rows are in a series that another series repeats' in package.readme
+
+
+@pytest.mark.parametrize('years', [6, 4])
+def test_sources_csv_says_who_a_named_copy_is(tmp_path, years):
+    """The package printed a population name of a source with all rights reserved, and said CC-BY-4.0."""
+    free = {'license': 'CC-BY-4.0', 'redistribution': 'confirmed'}
+    same = numbers(1000)
+    sources = {'a': source(series('Bear', same), **free),
+               'b': source(series('Bear Lake', [*same[:years], *numbers(9999, 12 - years)]), record(base=RECRUITS),
+                           license='All rights reserved')}
+    asks = [question('all', [need()], ['a/count']), question('other', [need(base=RECRUITS)], ['b/count'])]
+    package = assert_passes(make_workspace(tmp_path, sources, asks).build('all')).package
+    named = any(b'b/count' in content for content in package.files().values())
+    assert named == (years == 6)
+    assert [row['source'] for row in package.provenance('sources.csv')] == ['a', 'b'][:1 + named]
+    assert package.metadata('dataset')[0]['license'] == ('' if named else 'CC-BY-4.0')
+    assert [one['id'] for one in package.provenance_json('records.json')] == ['a/count']
 
 
 def test_record_with_rows_in_another_table_has_no_row_in_this_table(tmp_path):
@@ -855,7 +899,7 @@ def test_reading_sheet_has_each_count_in_the_line_that_says_what_it_counts(packa
     for line in (
             '## Table spawners: 68 rows',
             '50 rows are in a series that another series repeats, in full or in part. Do not count them as independent '
-            'evidence. See populations.csv for the years that agree.',
+            'evidence. See populations.csv for the years that agree, or for the record that reads the same cells.',
             '- field-survey/counts (proposed): 5 rows, 3 populations, 1990 to 1992, 1 zero values. One row: one value '
             'for this stock and year',
             'Not stated by the source: made_by: 63 rows; origin: 44 rows; adjustment: 5 rows; maturity: 5 rows; scale: '
