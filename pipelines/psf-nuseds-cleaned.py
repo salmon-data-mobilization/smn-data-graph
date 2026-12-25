@@ -919,7 +919,9 @@ def stage_graph() -> dict:
     dsd = f"{qbds}/structure"
     g.add(qbds, "rdf:type", "qb:DataSet", CB)
     g.add(qbds, "rdfs:label", L("Sum of MAX_ESTIMATE by CU, species, year and estimate classification (PSF cleaned NuSEDS)", lang="en"), CB)
-    g.add(qbds, "rdfs:comment", L("Sum of stream-level MAX_ESTIMATE; not infilled, not expanded; not the PSE CU-level abundance series.", lang="en"), CB)
+    g.add(qbds, "rdfs:comment", L("Sum of stream-level MAX_ESTIMATE; not infilled, not expanded; not the PSE CU-level abundance series. "
+                                  "A value of 0 is the number in the source; for the same streams the source can also say that fish were present or that a stream was not inspected. "
+                                  "A year in which a Conservation Unit has no observation is not a zero: the source gives no number for it.", lang="en"), CB)
     g.add(qbds, "qb:structure", dsd, CB)
     g.add(qbds, "prov:wasDerivedFrom", f"{DS}/table/{CUBE_T}", CB)
     g.add(qbds, "dcterms:license", LICENCE, CB)
