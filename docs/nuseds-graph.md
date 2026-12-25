@@ -42,7 +42,11 @@ SELECT DISTINCT ?unit WHERE {
 
 **A test compares the graph with the saved results.** `python -m pytest -q competency/test_published_graph.py` runs each saved query again and compares the rows with the saved CSV file. It loads the committed graph and the two ontology files above, which it downloads from the addresses in the graph and checks against the recorded SHA-256. It prints the number of queries and rows that it compared. The [Competency register workflow](../.github/workflows/competency.yml) runs it on every pull request; [competency.md](competency.md) gives the environment.
 
-The test ignores the order of rows and of the parts that ` | ` joins in one cell, because SPARQL leaves the order of tied rows and of joined parts open. It finds a deleted observation, but not a changed yearly value: no saved query reads `def:largestEstimate`.
+The test ignores the order of rows and of the parts that ` | ` joins in one cell, because SPARQL leaves the order of tied rows and of joined parts open. It finds a deleted observation and a changed yearly value: `08-largest-estimate-by-decade.rq` adds the yearly values of each decade. Two changes in one decade that cancel each other stay hidden.
+
+**Another test looks up the terms, without the network.** Each smn and gcdfo address in the graph must be declared, and not retired, in the two committed ontology files that [`class-hierarchy.json`](../competency/snapshots/class-hierarchy.json) names. The label of each mapped code in the [mapping files](../packages/psf-nuseds-cleaned/metadata/semantic/) must be the label in those files too. The committed files can be older than the files of the build, so the test does not see a term that was retired between the two.
+
+**A name does not make an exact match.** Where a NuSEDS code has the same name as its broader gcdfo term, the build only lists the pair in [`exact-match-candidates.csv`](../packages/psf-nuseds-cleaned/review/exact-match-candidates.csv); the mapping stays `skos:broadMatch` until a review accepts more.
 
 **Its addresses are provisional.** IRIs under `https://w3id.org/salmon-demo-corpus/` identify things in the graph. They do not open in a browser.
 
