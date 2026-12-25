@@ -316269,27 +316269,27 @@ corpus:graph\/psf-nuseds-cleaned\/mappings {
 	corpus:code\/psf-nuseds-cleaned\/species-qualified a skos:ConceptScheme ;
 		rdfs:label "SPECIES_QUALIFIED codes" .
 	corpus:code\/psf-nuseds-cleaned\/species\/chinook a skos:Concept ;
-		skos:exactMatch obo:NCBITaxon_74940 ;
+		rdfs:seeAlso obo:NCBITaxon_74940 ;
 		skos:inScheme corpus:code\/psf-nuseds-cleaned\/species ;
 		skos:notation "Chinook" ;
 		skos:prefLabel "Chinook" .
 	corpus:code\/psf-nuseds-cleaned\/species\/chum a skos:Concept ;
-		skos:exactMatch obo:NCBITaxon_8018 ;
+		rdfs:seeAlso obo:NCBITaxon_8018 ;
 		skos:inScheme corpus:code\/psf-nuseds-cleaned\/species ;
 		skos:notation "Chum" ;
 		skos:prefLabel "Chum" .
 	corpus:code\/psf-nuseds-cleaned\/species\/coho a skos:Concept ;
-		skos:exactMatch obo:NCBITaxon_8019 ;
+		rdfs:seeAlso obo:NCBITaxon_8019 ;
 		skos:inScheme corpus:code\/psf-nuseds-cleaned\/species ;
 		skos:notation "Coho" ;
 		skos:prefLabel "Coho" .
 	corpus:code\/psf-nuseds-cleaned\/species\/pink a skos:Concept ;
-		skos:exactMatch obo:NCBITaxon_8017 ;
+		rdfs:seeAlso obo:NCBITaxon_8017 ;
 		skos:inScheme corpus:code\/psf-nuseds-cleaned\/species ;
 		skos:notation "Pink" ;
 		skos:prefLabel "Pink" .
 	corpus:code\/psf-nuseds-cleaned\/species\/sockeye a skos:Concept ;
-		skos:exactMatch obo:NCBITaxon_8023 ;
+		rdfs:seeAlso obo:NCBITaxon_8023 ;
 		skos:inScheme corpus:code\/psf-nuseds-cleaned\/species ;
 		skos:notation "Sockeye" ;
 		skos:prefLabel "Sockeye" .
@@ -317381,43 +317381,43 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 	id:gap\/psf-nuseds-cleaned\/variable-weighted-pct-spawn dcterms:type "measurement variable" ;
 		a def:SemanticGap ;
 		rdfs:label "variable: Weighted percent spawn"@en .
-	id:variable\/psf-nuseds-cleaned\/cu_year_largest_estimates\/largest_estimate a iop:Variable ;
+	id:variable\/psf-nuseds-cleaned\/cu_year_largest_estimates\/largest_estimate dcterms:type smn:ObservedRateOrAbundance ;
+		a iop:Variable ;
 		rdfs:label "Sum over stream sites of the largest NuSEDS estimate (spawners or total return) (largest_estimate)"@en ;
-		skos:broadMatch smn:ObservedRateOrAbundance ;
 		iop:hasObjectOfInterest smn:SalmonGroup ;
 		iop:hasProperty smn:Abundance ;
 		iop:hasStatisticalModifier smn:TotalStatisticalModifier ;
 		def:hasGap id:gap\/psf-nuseds-cleaned\/constraint-mixed-count-scope-spawners-removals-or-total-return-to-river .
-	id:variable\/psf-nuseds-cleaned\/nuseds_cuid_streamid\/MAX_ESTIMATE a iop:Variable ;
+	id:variable\/psf-nuseds-cleaned\/nuseds_cuid_streamid\/MAX_ESTIMATE dcterms:type smn:ObservedRateOrAbundance ;
+		a iop:Variable ;
 		rdfs:label "Maximum estimate (MAX_ESTIMATE)"@en ;
-		skos:broadMatch smn:ObservedRateOrAbundance ;
 		iop:hasObjectOfInterest smn:SalmonGroup ;
 		iop:hasProperty smn:Abundance ;
 		def:hasGap id:gap\/psf-nuseds-cleaned\/constraint-mixed-count-scope-spawners-removals-or-total-return-to-river , id:gap\/psf-nuseds-cleaned\/statistical-modifier-maximum-across-alternative-nuseds-count-fields .
-	id:variable\/psf-nuseds-cleaned\/nuseds_cuid_streamid\/NATURAL_ADULT_SPAWNERS a iop:Variable ;
+	id:variable\/psf-nuseds-cleaned\/nuseds_cuid_streamid\/NATURAL_ADULT_SPAWNERS dcterms:type gcdfo:SpawnerAbundance ;
+		a iop:Variable ;
 		rdfs:label "Natural adult spawners (NATURAL_ADULT_SPAWNERS)"@en ;
-		skos:broadMatch gcdfo:SpawnerAbundance ;
 		iop:hasConstraint smn:SpawnerStageContext ;
 		iop:hasObjectOfInterest smn:SalmonGroup ;
 		iop:hasProperty smn:Abundance ;
 		def:hasGap id:gap\/psf-nuseds-cleaned\/constraint-adult-not-a-jack-maturity-class , id:gap\/psf-nuseds-cleaned\/constraint-natural-in-river-spawning-excludes-broodstock-removals .
-	id:variable\/psf-nuseds-cleaned\/nuseds_cuid_streamid\/NATURAL_JACK_SPAWNERS a iop:Variable ;
+	id:variable\/psf-nuseds-cleaned\/nuseds_cuid_streamid\/NATURAL_JACK_SPAWNERS dcterms:type gcdfo:SpawnerAbundance ;
+		a iop:Variable ;
 		rdfs:label "Natural jack spawners (NATURAL_JACK_SPAWNERS)"@en ;
-		skos:broadMatch gcdfo:SpawnerAbundance ;
 		iop:hasConstraint smn:SpawnerStageContext ;
 		iop:hasObjectOfInterest smn:SalmonGroup ;
 		iop:hasProperty smn:Abundance ;
 		def:hasGap id:gap\/psf-nuseds-cleaned\/constraint-jack-precocious-male-maturity-class , id:gap\/psf-nuseds-cleaned\/constraint-natural-in-river-spawning-excludes-broodstock-removals .
-	id:variable\/psf-nuseds-cleaned\/nuseds_cuid_streamid\/NATURAL_SPAWNERS_TOTAL a iop:Variable ;
+	id:variable\/psf-nuseds-cleaned\/nuseds_cuid_streamid\/NATURAL_SPAWNERS_TOTAL dcterms:type gcdfo:SpawnerAbundance ;
+		a iop:Variable ;
 		rdfs:label "Natural spawners total (NATURAL_SPAWNERS_TOTAL)"@en ;
-		skos:broadMatch gcdfo:SpawnerAbundance ;
 		iop:hasConstraint smn:SpawnerStageContext ;
 		iop:hasObjectOfInterest smn:SalmonGroup ;
 		iop:hasProperty smn:Abundance ;
 		def:hasGap id:gap\/psf-nuseds-cleaned\/constraint-natural-in-river-spawning-excludes-broodstock-removals .
-	id:variable\/psf-nuseds-cleaned\/nuseds_cuid_streamid\/Spawners a iop:Variable ;
+	id:variable\/psf-nuseds-cleaned\/nuseds_cuid_streamid\/Spawners dcterms:type gcdfo:SpawnerAbundance ;
+		a iop:Variable ;
 		rdfs:label "Spawners (PSF) (Spawners)"@en ;
-		skos:broadMatch gcdfo:SpawnerAbundance ;
 		iop:hasConstraint smn:SpawnerStageContext ;
 		iop:hasObjectOfInterest smn:SalmonGroup ;
 		iop:hasProperty smn:Abundance ;
@@ -317431,7 +317431,7 @@ corpus:graph\/psf-nuseds-cleaned\/provenance {
 	corpus:activity\/psf-nuseds-cleaned\/build a prov:Activity ;
 		rdfs:comment "Ontology files used: {\"gcdfo\": {\"url\": \"https://raw.githubusercontent.com/dfo-pacific-science/dfo-salmon-ontology/9c05ffab76e89102b155fc48ab00ff8f34338ef1/ontology/dfo-salmon.ttl\", \"path\": \"data/raw/_vocab/gcdfo.ttl\", \"sha256\": \"e7ffcad08fd4043078bfa8ed02fcd72d114b9e0519d14e7f4edbada0a02d721a\"}, \"smn\": {\"url\": \"https://raw.githubusercontent.com/salmon-data-mobilization/salmon-domain-ontology/df2ff25246f8f18b90f1c975f063e5aace570faa/salmon-domain-ontology.ttl\", \"path\": \"data/raw/_vocab/smn.ttl\", \"sha256\": \"c5234232049b747bb4e7059f98fca711270c4db00f111e24d139cf5a41ba84c6\"}}" ;
 		rdfs:label "salmon-demo-corpus pipeline build of psf-nuseds-cleaned" ;
-		prov:endedAtTime "2026-12-25T14:12:20Z"^^xsd:dateTime ;
+		prov:endedAtTime "2026-12-25T14:22:04Z"^^xsd:dateTime ;
 		prov:used <https://api-proxy.edh-cde.dfo-mpo.gc.ca/catalogue/records/c48669a3-045b-400d-b730-48aafe8c5ee6/attachments/Census%20Sites_SEN_Definitions.csv> , <https://api-proxy.edh-cde.dfo-mpo.gc.ca/catalogue/records/c48669a3-045b-400d-b730-48aafe8c5ee6/attachments/Data_Dictionary_NuSEDS_EN.csv> , <https://doi.org/10.5281/zenodo.19959144> , <https://w3id.org/gcdfo/salmon> , corpus:distribution\/psf-nuseds-cleaned\/source-csv , <https://w3id.org/smn> ;
 		prov:wasAssociatedWith corpus:agent\/software\/metasalmonpy-0.6.1 .
 	corpus:agent\/software\/metasalmonpy-0.6.1 a prov:SoftwareAgent ;
