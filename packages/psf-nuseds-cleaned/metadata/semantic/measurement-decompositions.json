@@ -7,7 +7,7 @@
   },
   "provenance": {
     "generated_by": "metasalmonpy.write_sdp_measurement_decompositions",
-    "metasalmonpy_version": "0.6.1",
+    "metasalmonpy_version": "0.6.3",
     "semantic_profile": "Ordered SDP semantic profile with I-ADOPT-informed roles; not native I-ADOPT conformance."
   }
 }
