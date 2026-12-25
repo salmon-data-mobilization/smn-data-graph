@@ -30,7 +30,7 @@ LONGEST_CELL = 100_000
 SDK_LICENCES = ('CC-BY-4.0', 'Open Government Licence - Canada', 'MIT')
 OWN_TERMS = 'Each source has its own terms: see reproducibility/provenance/sources.csv.'
 NOT_READ = 'The first line of README.md says if a person has read this package.'
-NO_TERM = 'No shared term states this meaning.'
+NO_TERM = 'No term of the closed list states this meaning.'  # the vocabularies can have one
 NO_MEASURE = 'The closed list has no shared term for this property and stage.'  # the vocabularies can have one
 POPULATION = ['record', 'population', 'species']  # one population of one record: a row of populations.csv
 DICTIONARY = ('dataset_id', 'table_id', 'column_name', 'column_label', 'column_description', 'column_role',
@@ -109,7 +109,13 @@ def build(ws, result, target):
 
 
 def shown(value):
-    """A facet value as a package cell: a value of the closed list, or one of two fixed words."""
+    """A facet value as a package cell: a value of the closed list, or one of three fixed words.
+
+    A bare `!` is a printed code that the record does not translate. Only a row that is left out can have one, and
+    the program does not know if the closed list has its meaning.
+    """
+    if value == '!':
+        return 'no_code_in_the_record'
     return 'not_stated' if value == '?' else 'stated_outside_the_list' if value.startswith('!') else value
 
 
@@ -215,7 +221,8 @@ def value_terms(ws, found):
     fits = measure and not parts and all(v == says[f] if f in says else m[f].get(v, {}).get('all')
                                          for f in {*LIMITS, *says} & values.keys() for v in values[f])
     if not fits:
-        nearest = f' The nearest term, {measure["term"]}, does not mean the same: do not join on it.' if measure else ''
+        nearest = (f' The nearest term of the list, {measure["term"]}, does not mean the same: do not join on it.'
+                   if measure else '')
         listed = any(x['property'] == need['property'] and x['stage'] in values['stage'] for x in m['measure'])
         text = f'{NO_TERM if listed else NO_MEASURE} It is: {text}{nearest}'
         return dict(cells, column_role='attribute', column_description=text)
@@ -686,12 +693,16 @@ def reading_sheet(ws, result, tables, review_digest, left):
              for rule in rules_of(ws, result)]
     out += ['', '## Overlap rules that name these records', '', *(rules or ['- none'])]
     contradicted = any(found['rows']['group'].eq('contradicted').any() for found in result['needs'].values())
+    parts = Counter(record for found in result['needs'].values() if len(found['used'])
+                    for record in found['used'].loc[found['used']['whole_in_doubt'], 'record'])
     out += [
         '',
         '## What a person must check',
         '',
         *(['- Two sources print the same numbers with different meanings. Decide which meaning is right, or leave '
            'both out: see left_out.csv.'] if contradicted else []),
+        *([f'- An overlap rule puts rows of the table inside a series that is left out for this cause: {top(parts)}. '
+           'These rows are not left out: decide for them also.'] if parts else []),
         '- Is the level right for the question?',
         '- Is the meaning of each source right? Read records.json.',
         '- Which one source will the study use for each population?',

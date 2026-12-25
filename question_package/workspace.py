@@ -378,8 +378,9 @@ def parse_rows(ws, record, rows, left):
     rows.loc[left, 'group'] = 'left out by the record'
     repeats = int(rows[rows['group'] == ''].duplicated(KEY, keep=False).sum())
     require(not repeats or not record['row'].lower().startswith('one value for this'),
-            f'{where}: {repeats} rows repeat the key of population, species, year and part, so row must say what one '
-            f'row is')
+            f'{where}: {repeats} rows repeat the key of population, species, year and part, but row begins with "one '
+            f'value for this": give keys a part that tells these rows apart, or begin row with other words that say '
+            f'what one row is')
     return rows
 
 
@@ -508,6 +509,8 @@ def digest_of(ws, kind, name, thing):
     if kind == 'join':
         sides = (thing['left'], thing['right'])
         thing = dict(join=thing, needs=[need for need in ws.questions[name]['need'] if need['name'] in sides])
+    else:  # the order of the parts and of the keys says nothing, as in the id of the rule
+        thing = thing | dict(part=sorted(thing['part']), on=sorted(thing['on']))
     return sha256_bytes(det.json_bytes(thing))
 
 

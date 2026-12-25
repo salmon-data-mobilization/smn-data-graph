@@ -93,6 +93,8 @@ def examine(ws):
         for need, records in needs_of(ws, q):
             fits = {r['id'] for r in records if 'none' not in q['expect'] and not judge(ws, need, r)}
             accepted |= fits or {record['id'] for record in records}  # a refusal needs the reason of each record
+            # A record that the question names in `use` is needed, so `check` prints why it does not fit.
+            accepted |= {record['id'] for record in records if record['id'] in q['expect']['use']}
         for item in q['expect'].get('refuse', []):
             expected.add(item['record'])
             if refuse_need(ws, q, item) is None:
@@ -104,8 +106,11 @@ def examine(ws):
             in_rule |= {*rule['part'], rule['whole']}
         for part in rule['part']:
             if not rule_keys(ws, rule, part) & rule_keys(ws, rule, rule['whole']):
-                ws.faults.append(f"relations.toml: rule {n + 1}: '{part}' and '{rule['whole']}' share no row with the "
-                                 f'same {", ".join(rule["on"])}')
+                sides = [f"'{name}'" + (f' [{rule[key]}]' if key in rule else '')
+                         for name, key in ((part, 'population'), (rule['whole'], 'whole_population'))]
+                ws.faults.append(f'relations.toml: rule {n + 1}: {sides[0]} and {sides[1]} share no row with the '
+                                 f'same {", ".join(rule["on"])}. A row that a record leaves out, or that has no number '
+                                 'or no year, does not count')
     for name in sorted(set(ws.records) - accepted - expected - in_rule):
         ws.faults.append(f'{ws.records[name]["_"]["where"]}: no question needs this record')
 
@@ -310,12 +315,17 @@ def apply_overlap(ws, question, d):
     Because nothing is removed while the rules are read, the order of the rules has no effect.
     """
     d['also_counted_in'] = [[] for _ in range(len(d))]
-    selected = d[d['group'] == '']
+    d['whole_in_doubt'] = False
+    selected, doubted = d[d['group'] == ''], d[d['group'] == 'contradicted']
     # Rows of a key whose parts are larger than the whole; rows inside a whole; for each whole the rows of each record
     # that are its parts under any rule, because two parts with two names need two rules.
     too_small, inside, added = set(), [], {}
     for rule, name in [(rule, name) for rule in ws.rules for name in rule['part']]:
         whole, part = (named_rows(rule, one, selected[selected['record'] == one]) for one in (rule['whole'], name))
+        # A part stays if the number test takes its whole out. The reading sheet counts these rows.
+        doubt = by_key(named_rows(rule, rule['whole'], doubted[doubted['record'] == rule['whole']]), rule['on'])
+        inside_doubt = [i for key, rows in by_key(part, rule['on']).items() if key in doubt for i in rows]
+        d.loc[inside_doubt, 'whole_in_doubt'] = True
         if not len(whole) or not len(part):
             continue
         wholes, met = by_key(whole, rule['on']), set()
@@ -331,7 +341,7 @@ def apply_overlap(ws, question, d):
                 for i in wholes[key]:
                     d.at[i, 'also_counted_in'].append(name)
             else:
-                inside.append((rows, wholes[key]))
+                inside.append((rule['whole'], name, rows, wholes[key]))
         both = pd.concat([whole, part])
         for column in rule['on']:
             # A species that no row states is no gap: the rows then meet by the other keys.
@@ -340,10 +350,18 @@ def apply_overlap(ws, question, d):
                 if i not in met:
                     d.at[i, 'also_counted_in'].append(f'not known: blank {column}')
     for (_, *whole), rows in added.items():
-        if d.loc[sorted(rows), 'value'].sum() > d.loc[whole, 'value'].sum() * (1 + TOLERANCE):
+        # In decimal numbers: as floats, 200 * 1.005 is less than 201, and exactly 0.5% more counted as too much.
+        parts, total = (sum(Decimal(str(v)) for v in d.loc[at, 'value']) for at in (sorted(rows), whole))
+        if parts > total * (1 + Decimal(str(TOLERANCE))):
             too_small |= {*rows, *whole}
     # A part goes out only if its whole stays: a whole that one part disproves is no reason to lose the other parts.
-    d.loc[[i for rows, whole in inside if not too_small & {*whole} for i in rows], 'group'] = 'inside a whole'
+    out = too_small | {i for _, _, rows, whole in inside if not too_small & {*whole} for i in rows}
+    # If only some rows of the whole go out, the part stays beside the others, and each side names the other.
+    for whole_name, name, rows, whole in inside:
+        rows, rest = ([i for i in side if i not in out] for side in (rows, whole))
+        for i, other in [(i, whole_name) for i in rows if rest] + [(i, name) for i in rest if rows]:
+            d.at[i, 'also_counted_in'].append(other)
+    d.loc[sorted(out), 'group'] = 'inside a whole'
     d.loc[sorted(too_small), 'group'] = 'parts larger than their whole'
     d['also_counted_in'] = ['; '.join(sorted(set(marks))) or 'none' for marks in d['also_counted_in']]
     return d

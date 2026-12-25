@@ -724,7 +724,7 @@ def test_repeated_key_needs_words_that_say_what_a_row_is(tmp_path, row, code):
     result = workspace.check()
     assert result.code == code, result.text
     if code:
-        assert_fault(result, 'alpha', 'count', 'row')
+        assert_fault(result, 'alpha', 'count', '2 rows repeat', 'begins with', 'one value for this', 'part')
 
 
 def test_record_that_no_question_needs_is_a_fault(workspace):
@@ -1105,6 +1105,21 @@ def test_check_prints_the_digest_and_the_state_of_a_join_and_of_a_rule_of_the_qu
     assert f'- {rule.removeprefix("within: ")[:-1]} (approved for internal use): ' in sheets[1]
     text = assert_passes(workspace.check('effective-females')).out
     assert 'join:' not in text and 'within:' not in text
+
+
+def test_digest_of_a_rule_does_not_follow_the_order_of_its_parts_and_keys(workspace):
+    """The id of a rule sorts its parts, and the digest did not: an approved rule was "changed after review"."""
+    start = 'within: catch-book/commercial+catch-book/sport in catch-book/total:'
+    digest, _ = line_of(workspace, 'harvest', start)
+    write_csv(workspace.path('reviews.csv'), [review(digest, kind='within', id=start[8:-1], test='harvest')])
+    workspace.edit('relations.toml', 'part = ["catch-book/commercial", "catch-book/sport"]',
+                   'part = ["catch-book/sport", "catch-book/commercial"]')
+    workspace.edit('relations.toml', 'on = ["population", "species", "year"]', 'on = ["year", "species", "population"]')
+    now, line = line_of(workspace, 'harvest', start)
+    assert now == digest and line.endswith('; approved for internal use')
+    workspace.edit('relations.toml', 'The total adds the two fisheries.', 'The total adds two fisheries.')
+    now, line = line_of(workspace, 'harvest', start)
+    assert now != digest and line.endswith('; changed after review')
 
 
 @pytest.mark.parametrize('old, new, changed', [

@@ -5,6 +5,7 @@ numbers, so that no case can change another one.
 """
 
 import json
+from collections import Counter
 from decimal import Decimal
 
 import pytest
@@ -191,6 +192,21 @@ def test_question_with_none_shows_every_record_also_if_a_row_decides(tmp_path):
     result = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all'))
     assert 'a/count: accepted, but no row is used: other species 2' in result.text
     assert 'b/count: refused: species' in result.text
+
+
+def test_record_in_use_that_does_not_fit_shows_its_reason(tmp_path):
+    """`check` said that no question needs the record, although the question names it, and gave no reason."""
+    sources = {'a': source(series('P', numbers(5001))),
+               'b': source(series('Q', numbers(7001)), record(origin='natural'))}
+    ask = question('all', [need(origin='all')], ['a/count', 'b/count'])
+    workspace = make_workspace(tmp_path / 'named', sources, [ask])
+    line, = [line for line in assert_passes(workspace.check('all')).out.splitlines() if 'fish: b/count' in line]
+    assert 'refused: origin: needs all, source says natural' in line
+    assert_fault(workspace.build('all'), 'expect', 'b/count', 'gives no row')
+    other = {**sources, 'c': source(series('R', numbers(8001)), record(origin='hatchery'))}
+    result = make_workspace(tmp_path / 'not-named', other, [ask]).check()
+    assert_fault(result, 'records/c.toml', 'no question needs this record')
+    assert 'records/b.toml' not in result.text
 
 
 # --- Step 2: rows and counts ------------------------------------------------------------------------------------------
@@ -614,6 +630,32 @@ def test_refusal_names_only_the_other_side_of_the_rows_of_the_question(tmp_path)
     assert line.endswith('; same numbers with another meaning: b/count (sex)'), line
 
 
+@pytest.mark.parametrize('overlap', [{}, {'overlap': 'mark'}])
+def test_parts_of_a_contradicted_whole_stay_and_the_package_counts_them(tmp_path, overlap):
+    """The catch of the North Arm is in the catch of the Lake, whose numbers have two meanings. The Bay is no such
+    whole, and one year of its arm is in the package. The package said nothing about the rows of the North Arm."""
+    lake, arm, bay = numbers(9001), numbers(3001), numbers(2001)
+    rows = [*[[name, 1990 + n, value, ''] for name, start in (('Lake', lake), ('Bay', bay))
+              for n, value in enumerate(start)],
+            *[[name, 1990 + n, '', value // 2] for name, start in (('North Arm', arm), ('Bay Arm', bay))
+              for n, value in enumerate(start)], ['Bay Arm', 2010, '', 99]]
+    made = source(rows, record('total', base=CATCH, column='total'), record('part', base=CATCH, column='part'),
+                  columns=('pop', 'year', 'total', 'part'))
+    rules = [rule('part', 'total', 'species', 'year', population=arm_name, whole_population=whole_name)
+             for arm_name, whole_name in (('North Arm', 'Lake'), ('Bay Arm', 'Bay'))]
+    for origin in ('natural', 'all'):
+        sources = {'book': made, 'twin': source(series('Lake', lake), record(base=CATCH, origin=origin))}
+        ask = question('catch', [need(base=CATCH)], ['book/total'], **overlap)
+        package = assert_passes(make_workspace(tmp_path / origin, sources, [ask], rules).build('catch')).package
+        lines = [line for line in package.readme.splitlines() if line.startswith('- An overlap rule puts rows')]
+        if origin == 'all':
+            assert not lines
+        else:
+            assert len(lines) == 1 and 'left out for this cause: book/part: 12 rows. ' in lines[0]
+            assert ('part', 'North Arm', '1990') in kept(package) and ('total', 'Lake', '1990') not in kept(package)
+        assert 'whole_in_doubt' not in package.table('fish')[0]
+
+
 def test_way_out_of_a_contradiction_keeps_the_other_rows(tmp_path):
     """The manual says what to do if both sources are right: leave out the shared years of one population."""
     twin = numbers(5001, 20)
@@ -876,9 +918,71 @@ def test_other_parts_stay_if_one_part_is_larger_than_the_whole(tmp_path):
                          use=['book/total', 'book/small'])
         package = assert_passes(workspace.build('catch')).package
         assert kept(package) == [('small', 'P', '1990'), ('total', 'P', '1991')]
+        assert 'also_counted_in' not in package.table('fish')[0], 'no row of the whole of 1990 is in the package'
         assert package.counts('book/small') == {'inside': 1, 'used': 1}
         assert package.counts('book/middle') == {'larger': 1, 'inside': 1}
         assert package.counts('book/total') == {'larger': 1, 'used': 1}
+
+
+def test_part_beside_the_rest_of_its_whole_names_it(tmp_path):
+    """The whole of the sport catch is the two totals of the year. In 1990 the troll catch takes one of them out: the
+    sport catch stayed beside the other one, and both said `none`."""
+    rows = [['P', 1990, 'E', 100, 150, ''], ['P', 1990, 'W', 300, 60, ''], ['P', 1990, '', '', '', 40],
+            ['P', 1991, 'E', 100, 50, ''], ['P', 1991, 'W', 300, 60, ''], ['P', 1991, '', '', '', 45]]
+    by_region = {'keys': {'region': 'place'}, 'row': 'the catch of one stock in one region and year'}
+    records = [record('total', base=CATCH, column='total', **by_region),
+               record('troll', base=CATCH, column='troll', **by_region), record('sport', base=CATCH, column='sport')]
+    made = source(rows, *records, columns=('pop', 'year', 'place', 'total', 'troll', 'sport'))
+    rules = [rule('troll', 'total', 'population', 'species', 'region', 'year'), rule('sport', 'total')]
+    ask = question('catch', [need(base=CATCH)], ['book/total', 'book/sport'])
+    for number, order in enumerate((1, -1)):
+        workspace = make_workspace(tmp_path / str(number), {'book': made}, [ask], rules[::order])
+        package = assert_passes(workspace.build('catch')).package
+        marks = {(row['record'], row['year'], row['region']): row.get('also_counted_in')
+                 for row in package.table('fish')}
+        assert marks == {('book/sport', '1990', ''): 'book/total', ('book/total', '1990', 'W'): 'book/sport',
+                         ('book/total', '1991', 'E'): 'none', ('book/total', '1991', 'W'): 'none'}
+        assert package.counts('book/sport') == {'missing': 4, 'inside': 1, 'used': 1}
+        assert package.counts('book/total') == {'missing': 2, 'larger': 1, 'used': 3}
+
+
+def test_rest_of_a_whole_does_not_name_a_part_that_another_whole_takes_out(tmp_path):
+    """The sport catch of 1990 is inside the catch of all anglers, so no row of it is in the package."""
+    rows = [['P', 1990, 'E', 100, 150, '', ''], ['P', 1990, 'W', 300, 60, '', ''], ['P', 1990, '', '', '', 40, 70]]
+    by_region = {'keys': {'region': 'place'}, 'row': 'the catch of one stock in one region and year'}
+    records = [record('total', base=CATCH, column='total', **by_region),
+               record('troll', base=CATCH, column='troll', **by_region), record('sport', base=CATCH, column='sport'),
+               record('anglers', base=CATCH, column='anglers')]
+    made = source(rows, *records, columns=('pop', 'year', 'place', 'total', 'troll', 'sport', 'anglers'))
+    rules = [rule('troll', 'total', 'population', 'species', 'region', 'year'), rule('sport', 'total'),
+             rule('sport', 'anglers'), rule('anglers', 'total')]
+    ask = question('catch', [need(base=CATCH)], ['book/total', 'book/anglers'])
+    package = assert_passes(make_workspace(tmp_path, {'book': made}, [ask], rules).build('catch')).package
+    marks = {(row['record'], row['region']): row.get('also_counted_in') for row in package.table('fish')}
+    assert marks == {('book/anglers', ''): 'book/total', ('book/total', 'W'): 'book/anglers'}
+    assert package.counts('book/sport') == {'missing': 2, 'inside': 1}
+
+
+def test_rule_without_a_year_marks_the_part_beside_the_years_of_its_whole_that_stay(tmp_path):
+    """The whole of `small` is all years of the total. One year of the total goes out, and no row had a mark."""
+    rows = [['P', 1990 + n, 1000 + n, 600 + n if n else 1200, 300 + n] for n in range(5)]
+    rules = [rule('middle', 'total'), rule('small', 'total', 'population', 'species')]
+    package = assert_passes(book(tmp_path, rows, rules, use=['book/total', 'book/small']).build('catch')).package
+    marks = Counter((row['record'], row.get('also_counted_in')) for row in package.table('fish'))
+    assert marks == {('book/small', 'book/total'): 5, ('book/total', 'book/small'): 4}
+    assert package.counts('book/total') == {'larger': 1, 'used': 4}
+
+
+@pytest.mark.parametrize('whole, part, larger', [
+    (200, 201, False), (1000, 1005, False), ('20.0', '20.1', False), ('0.3', '0.3015', False),
+    (200, 202, True), ('20.0', '20.2', True)])
+def test_part_that_is_larger_by_exactly_half_a_percent_is_not_too_large(tmp_path, whole, part, larger):
+    """As binary numbers, 200 * 1.005 is less than 201, so the whole went out with its part."""
+    workspace = book(tmp_path, [['P', 1990, whole, part], ['Q', 1990, 500, 100]], [rule('middle', 'total')],
+                     names=('total', 'middle'))
+    package = assert_passes(workspace.build('catch')).package
+    assert package.counts('book/total') == ({'larger': 1, 'used': 1} if larger else {'used': 2})
+    assert package.counts('book/middle') == ({'larger': 1, 'inside': 1} if larger else {'inside': 2})
 
 
 def test_blank_key_never_matches(tmp_path):
@@ -1023,7 +1127,22 @@ def test_population_of_the_whole_that_has_no_row_is_a_fault(tmp_path):
     rows = [['Lake', 1991, 100, ''], ['North Arm', 1991, '', 31]]
     within = rule('part', 'total', 'species', 'year', population='North Arm', whole_population='Lak')
     workspace = book(tmp_path, rows, [within], names=('total', 'part'), use=['book/total', 'book/part'])
-    assert_fault(workspace.check(), 'relations.toml', 'rule 1', 'share no row')
+    assert_fault(workspace.check(), 'relations.toml', 'rule 1', "'book/part' [North Arm]", "'book/total' [Lak]",
+                 'share no row', 'that a record leaves out')
+
+
+@pytest.mark.parametrize('sibling', [True, False])
+def test_two_splits_of_one_whole_need_a_rule_between_them(tmp_path, sibling):
+    """Gear and zone both add up to the total, which is blank in 1991. The manual gives the rule."""
+    rows = [['P', 1990, 100, 60, 70], ['P', 1991, '', 61, 71]]
+    rules = [rule('gear', 'total'), rule('zone', 'total'), *([rule('zone', 'gear', partly=True)] if sibling else [])]
+    workspace = book(tmp_path, rows, rules, names=('total', 'gear', 'zone'),
+                     use=['book/total', 'book/gear', 'book/zone'])
+    package = assert_passes(workspace.build('catch')).package
+    assert kept(package) == [('gear', 'P', '1991'), ('total', 'P', '1990'), ('zone', 'P', '1991')]
+    marks = {row['record']: row.get('also_counted_in', 'none') for row in package.table('fish')}
+    assert marks == {'book/total': 'none', 'book/gear': 'book/zone' if sibling else 'none',
+                     'book/zone': 'book/gear' if sibling else 'none'}
 
 
 # --- Step 5: join -----------------------------------------------------------------------------------------------------
@@ -1197,7 +1316,7 @@ def test_value_has_a_shared_term_if_the_term_says_all_limits(terms, name, term, 
     assert column['entity_iri'] and column['unit_iri'] and column['unit_label']
     assert stage in column['constraint_iri'] and basis in column['constraint_iri']
     assert column['statistical_modifier_iri'] == SMN + 'TotalStatisticalModifier'
-    assert not column['column_description'].startswith('No shared term')
+    assert not column['column_description'].startswith('No term of the closed list')
 
 
 @pytest.mark.parametrize('name, missing', [(name, case[1]) for name, case in NO_TERM.items()] + [
@@ -1211,8 +1330,9 @@ def test_value_has_no_shared_term_if_a_limit_is_missing(terms, name, missing):
     assert column['column_role'] == 'attribute'
     assert [column[cell] for cell in TERM_CELLS] == [''] * 6
     text = column['column_description']
-    assert text.startswith('No shared term states this meaning.')
+    assert text.startswith('No term of the closed list states this meaning.')
     assert missing in text and 'does not mean the same: do not join on it' in text
+    assert 'The nearest term of the list, ' in text and 'No shared term' not in text, 'the vocabularies can have one'
     assert ('CatchAbundance' if 'catch' in name or name == 'sport' else 'SpawnerAbundance') in text
     assert column['unit_label'] and column['unit_iri']
 
@@ -1263,7 +1383,7 @@ def test_two_stages_in_one_column_do_not_say_that_the_list_lacks_a_term(tmp_path
     ask = question('all', [need(stage=['spawner', 'run'])], ['a/count', 'b/count'])
     package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
     column = package.column('fish', 'value')
-    assert column['column_description'].startswith('No shared term states this meaning. It is: ')
+    assert column['column_description'].startswith('No term of the closed list states this meaning. It is: ')
     assert 'The closed list has no shared term' not in package.readme
     assert [column[cell] for cell in TERM_CELLS] == [''] * 6
     # The list has no term for a length at any stage, and the program knows only its own list.

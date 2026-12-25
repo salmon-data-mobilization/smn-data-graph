@@ -17,7 +17,7 @@ The program reads the salmon vocabularies (smn and gcdfo) from their `main` bran
 
 ## Work on a new question
 
-1. Write the question file. Say for each part of the meaning which values you accept. Use `"any"` only if you mean it, and add `"?"` to a list if you accept rows whose source does not state it.
+1. Write the question file. Say for each part of the meaning which values you accept. Use `"any"` only if you mean it, and add `"?"` to a list if you accept rows whose source does not state it. `unit` and `species` do not take `"?"`: rows whose source states no species answer only a question with `species = "any"`.
 2. Find the sources that could answer it. Write one meaning record for each column that you need, and one for the nearest column that must **not** answer it. Do not describe other columns: `check` refuses a record that no question needs.
 3. Copy the exact words of the publisher for each part of the meaning. If the publisher does not state it, write `"?"`. Do not work out a meaning from the numbers.
 4. Name each table in `holds.toml`, with the rows that must stay closed, or with a sentence that says why no row is closed.
@@ -48,13 +48,15 @@ A record says what one column means, for all rows or for the rows of one conditi
 - `"!words"`: the source states something that the list does not have, in words that you choose;
 - `"=COLUMN"`: it varies by row, and `codes` translates each printed code.
 
-A part that has no sense for a stage, for example the maturity of smolts, is `"?"` in the record and `"any"` in the question. If a catch includes fish that were released alive, no value of `stage` fits: write `"!caught, kept or released"`.
+A part that has no sense for a stage, for example the maturity of smolts, is `"?"` in the record and `"any"` in the question. If a catch includes fish that were released alive, no value of `stage` fits: write `"!caught, kept or released"`. Only `"any"` in a question accepts `"!words"`, and `stage` cannot be `"any"`, so no question can use this record: name it under `refuse` with `stage`.
 
 `level` says what kind of group a row is about: a stream, a stock, a Conservation Unit, an area or a region. Rows of different levels often count the same fish.
 
 A spawner count takes the year basis `spawning`, `return` or `survey`, never `brood`. The shared term for brood year means the year in which the *parents* of the counted fish spawned.
 
 `keys` says where the population, year and species of a row stand, and if you want them the region, the part (for example an age class) and a flag. A key is the name of a column, `"=words"` for a fixed text, `"?"` if the source does not state it, or `"sql:EXPRESSION"`, for example `"sql:left(Season, 4)"`. An expression can use only the functions in `FUNCTIONS` of [`question_package/sources.py`](../question_package/sources.py), and it cannot calculate. A row without a year is never used, and the package counts it.
+
+`row` says in one sentence what one row of the record is, and the reading sheet prints it. If two rows have the same population, species, year and part, give `keys` a `part` that tells them apart. If nothing tells them apart, do not begin `row` with "one value for this": write for example "one visit to the stock", and the reading sheet counts the rows that repeat.
 
 `where` picks the rows that the record is about. The package does not count the other rows, so compare the number of rows with the source. `leave_out` takes out rows that a person should not use, with a sentence `why`, and the package counts them. For both, text is compared as text: `Bear` is not `BEAR`. If a cell that a condition reads is blank, `where` stops the program and `leave_out` keeps the row. Write `coalesce` or `is null` to say what a blank cell means.
 
@@ -83,7 +85,8 @@ Before you open a column, think about what it gives together with others. For fi
 A rule in `relations.toml` says that the fish of one record (`part`) are also counted in another (`whole`), and on which keys the rows meet. Without a mark, the program keeps the whole and leaves the part out. If a part has another name than its whole, `population` names the part and `whole_population` the whole, and `on` does not have `population`.
 
 - Rules are not chained. If A is in B and B is in C, also write that A is in C. If not, a year without B shows A and C with no mark.
-- If the parts of one record, under all rules that meet the same rows of this whole, add up to more than the whole (by more than 0.5%), one of the numbers is wrong, or two of these parts count the same fish (an area and a piece of it, or a split by gear and a split by area). In the second case, give one of them a record of its own with `where`, and a rule for each of its wholes. The whole and these parts are left out as "parts larger than their whole", also with `overlap = "mark"`. A rule with `partly = true` does not test this.
+- If the parts of one record, under all rules that meet the same rows of this whole, add up to more than the whole (by more than 0.5%), one of the numbers is wrong, or two of these parts count the same fish (an area and a piece of it, or a split by gear and a split by area). In the second case, give one of them a record of its own with `where`, and a rule for each of its wholes. The whole and these parts are left out as "parts larger than their whole", also with `overlap = "mark"`. If only some of the rows of a whole go out in this way, another part of this whole stays beside the other rows, and both sides are marked. A rule with `partly = true` does not test this.
+- For two splits of one whole (by gear and by area), also write a rule with `partly = true` that puts one split in the other. If not, a year without the whole shows both splits with no mark, and with `overlap = "mark"` no split names the other.
 - The program does not compare the year bases of a rule. If one record has the brood year and the other the return year, leave `year` out of `on` and write `partly = true`: without it, the program compares the sums of all years, and leaves out all years of the part.
 - A whole is one record. If a source divides the total over several records, use `partly = true`, which keeps both sides and marks them. If not, the part is compared with only a piece of its whole, and good rows are left out.
 
@@ -100,7 +103,7 @@ kind,id,sha256,test,test_output_sha256,author_family,reviewer,reviewer_family,ve
 record,river-office/recruits,DIGEST,recruits-per-spawner,SHA-256 OF THE OUTPUT OF check BEFORE THIS ROW,claude,gpt-x,gpt,accept,2030-01-02
 ```
 
-`kind` is `record`, `within` (an overlap rule), `join` or `package` (the reading by a person, with `person` as `reviewer_family`), and `verdict` is `accept` or `reject`. A row is bound to a digest, so a change to a record sends it back to "changed after review". `check WORKSPACE QUESTION` prints the digest of each record, rule and join. A review of a join also covers the two needs that it joins. A review of an overlap rule covers the rule only: each record has its own review. The state is shown and stops nothing: a rejected record is still used, and the package says "rejected".
+`kind` is `record`, `within` (an overlap rule), `join` or `package` (the reading by a person, with `person` as `reviewer_family`), and `verdict` is `accept` or `reject`. A row is bound to a digest, so a change to a record sends it back to "changed after review". `check WORKSPACE QUESTION` prints the digest of each record, rule and join. A review of a join also covers the two needs that it joins. A review of an overlap rule covers the rule only: each record has its own review. The order of the parts and of the keys of a rule changes no digest. The state is shown and stops nothing: a rejected record is still used, and the package says "rejected".
 
 The reading of a package is bound to `data_review_sha256` in its `build.json`, which covers the data, the question and the records that gave rows. After the row is added, build the package again, and its first line names the reader and the date.
 
@@ -114,7 +117,7 @@ A number column gets a shared term only if the term says all that the numbers me
 
 ### The number test
 
-If two sources print the same numbers for one species under different meanings, both are left out and a person must decide. The program does not say which one is wrong. This test is for abundance, catch and recruits. Only years in which both numbers are above 20 count, also in the counts that the package prints. The test needs:
+If two sources print the same numbers for one species under different meanings, both are left out and a person must decide. The program does not say which one is wrong. The rows that an overlap rule puts inside such a series stay in the package, and the reading sheet counts them: decide for them also. This test is for abundance, catch and recruits. Only years in which both numbers are above 20 count, also in the counts that the package prints. The test needs:
 
 - ten or more equal years with another meaning, and nine of ten of the shared years equal (equal is a difference of 0.5% or less);
 - five different numbers, and three that are not multiples of 50. A series that cannot pass this is "not testable" in `populations.csv`: nobody has compared it.
@@ -130,7 +133,7 @@ The test does not compare the scale, the level or how the numbers were made. The
 
 In these cases the rows stay, and the package names the other source if five or more years, and at least half of the shared years, are equal. A smaller part gives "no copy found", and so do equal years with fewer than five different numbers, or with fewer than three that are not multiples of 50. Rows of two species are never compared.
 
-All fish and natural-origin fish, or all catch and the catch of one fishery, stay a contradiction, although both can be right for a stock without hatchery fish or a place with one fishery. If a person finds that both are right, take the shared years of this population out of the record of one source with `leave_out`.
+All fish and natural-origin fish, or all catch and the catch of one fishery, stay a contradiction, although both can be right for a stock without hatchery fish or a place with one fishery. If a person finds that both are right, take the shared years of this population out of the record of one source with `leave_out`. Choose a record that is not the whole of an overlap rule: the parts of a whole that you take out come back into the package, beside the other source and with no mark. If you must take the whole out, write a rule that puts its parts for this population in the record of the other source. Delete an overlap rule that names only the rows that you take out: a rule that meets no row stops the program.
 
 ## What the program cannot find
 
