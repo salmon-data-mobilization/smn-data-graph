@@ -416,14 +416,16 @@ def check_evidence(ws, record):
     require(not missing, f'{where}: no quote for the stated facets: {", ".join(missing)}')
 
 
+def apart_from_year(record):
+    """All that says which cells a record reads and what they mean, without the year key and the year basis."""
+    means = {k: v for k, v in record['means'].items() if k != 'year_basis'}
+    keys = {k: v for k, v in record['keys'].items() if k != 'year'}
+    return (record['_']['table'].id, record['column'], means, keys, record['codes'], record.get('where'),
+            record.get('leave_out'))
+
+
 def one_meaning_for_a_cell(ws):
     """Two records on one column must not share a row, unless they differ only in the year key and the year basis."""
-
-    def rest(record):
-        means = {k: v for k, v in record['means'].items() if k != 'year_basis'}
-        keys = {k: v for k, v in record['keys'].items() if k != 'year'}
-        return means, keys, record['codes'], record.get('where'), record.get('leave_out')
-
     faults, ready = [], [r for r in ws.records.values() if 'rows' in r['_']]
     for n, a in enumerate(ready):
         for b in ready[n + 1 :]:
@@ -432,7 +434,7 @@ def one_meaning_for_a_cell(ws):
             used = [set(r['_']['rows'].loc[r['_']['rows']['group'] != 'left out by the record', 'source_record'])
                     for r in (a, b)]
             years = [(r['keys']['year'], r['means']['year_basis']) for r in (a, b)]
-            only_year = rest(a) == rest(b) and years[0] != years[1]
+            only_year = apart_from_year(a) == apart_from_year(b) and years[0] != years[1]
             if used[0] & used[1] and not only_year:
                 faults.append(f"records '{a['id']}' and '{b['id']}' give {len(used[0] & used[1])} cells two meanings")
     require(not faults, '\n'.join(faults))

@@ -499,6 +499,82 @@ def test_only_a_strong_copy_is_a_contradiction(tmp_path, same, other, out):
     assert package.counts('a/count') == package.counts('b/count') == {group: same + other}
 
 
+def test_row_of_a_contradicted_series_that_is_out_for_another_cause_keeps_that_cause(tmp_path):
+    """A blank cell was listed in left_out.csv as `contradicted`, and `value missing` was not there."""
+    values = numbers(5001)
+    sources = {'a': source([*series('P', values), ['P', 2010, '']]),
+               'b': source(series('Q', values), record(sex='female')), 'free': source([['R', 1990, 77]])}
+    workspace = make_workspace(tmp_path, sources, [question('all', [need()], ['free/count'])])
+    package = assert_passes(workspace.build('all')).package
+    assert package.counts('a/count') == {'missing': 1, 'contradicted': 12}
+    assert total(package.left_out('a/count', 'contradicted')) == 12
+    missing, = package.left_out('a/count', 'missing')
+    assert (missing['rows'], missing['years']) == ('1', '2010')
+
+
+@pytest.mark.parametrize('exact, rounded', [('aa', 'zz'), ('zz', 'aa')])
+def test_names_of_the_sources_do_not_change_the_number_test(tmp_path, exact, rounded):
+    """A copy that is rounded to 50 was found only if the exact source came first in the order of the names."""
+    values = numbers(20001)
+    sources = {exact: source(series('P', values)), 'free': source([['R', 1990, 77]]),
+               rounded: source(series('Q', [round(value / 50) * 50 for value in values]), record(sex='female'))}
+    workspace = make_workspace(tmp_path, sources, [question('all', [need()], ['free/count'])])
+    package = assert_passes(workspace.build('all')).package
+    assert package.counts('aa/count') == package.counts('zz/count') == {'contradicted': 12}
+
+
+@pytest.mark.parametrize('silent', [{'sex': '?'}, {'sex': '!seen from the air'},
+                                    {'sex': '=s', 'codes': {'sex': {'U': '?'}}}])
+def test_column_that_does_not_state_the_facet_explains_no_contradiction(tmp_path, silent):
+    """A second column with the same numbers and sex `?` switched the contradiction of female and both off."""
+    rows = [['P', 1990 + step, 'U', value, value] for step, value in enumerate(numbers(5001))]
+    two = [record('total', column='n'), record('silent', column='m', **silent)]
+    sources = {'aa': source(series('P', numbers(5001)), record(sex='female')),
+               'bb': source(rows, *two, columns=('pop', 'year', 's', 'n', 'm'))}
+    workspace = make_workspace(tmp_path, sources, [question('all', [need()], ['bb/silent'])])
+    package = assert_passes(workspace.build('all')).package
+    assert package.counts('aa/count') == package.counts('bb/total') == {'contradicted': 12}
+    assert package.counts('bb/silent') == {'used': 12}
+
+
+def test_catch_year_and_calendar_year_of_a_catch_are_the_same_year(tmp_path):
+    """The shared term for the catch year says that it is the calendar year in which the fish were caught."""
+    values = numbers(5001)
+    sources = {'aa': source(series('P', values), record(base=CATCH)),
+               'bb': source(series('Q', values), record(base=CATCH, year_basis='calendar'))}
+    workspace = make_workspace(tmp_path, sources, [question('all', [need(base=CATCH)], ['aa/count', 'bb/count'])])
+    package = assert_passes(workspace.build('all')).package
+    assert package.counts('aa/count') == package.counts('bb/count') == {'used': 12}
+
+
+def test_contradiction_is_explained_by_other_rows_of_the_same_column(tmp_path):
+    """A long table, with total and commercial catch as rows of one column, was refused where two columns passed."""
+    values = numbers(5001)
+    long = [[stock, year, kind, value] for stock, year, value in series('P', values) for kind in ('all', 'sold')]
+    kinds = [record('total', base=CATCH, where='"kind" = \'all\''),
+             record('commercial', base=CATCH, where='"kind" = \'sold\'', fishery='commercial')]
+    sources = {'aa': source(series('P', values), record(base=CATCH)),
+               'bb': source(long, *kinds, columns=('pop', 'year', 'kind', 'n'))}
+    ask = question('all', [need(base=CATCH)], ['aa/count', 'bb/total', 'bb/commercial'])
+    package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
+    for name in ('aa/count', 'bb/total', 'bb/commercial'):
+        assert package.counts(name) == {'used': 12}
+
+
+def test_same_cells_under_another_year_explain_no_contradiction(tmp_path):
+    """Two records that differ only in the year read one column, so the second is no other place with the numbers."""
+    values = numbers(5001)
+    rows = [[stock, year, year, value] for stock, year, value in series('P', values)]
+    years = [record('by-brood', base=RECRUITS, keys={'year': 'brood'}),
+             record('by-return', base=RECRUITS, keys={'year': 'back'}, year_basis='return')]
+    sources = {'aa': source(series('P', values), record(base=RECRUITS)),
+               'bb': source(rows, *years, columns=('pop', 'brood', 'back', 'n'))}
+    ask = question('all', [need(base=RECRUITS)], ['bb/by-brood'])
+    package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
+    assert package.counts('aa/count') == package.counts('bb/by-return') == {'contradicted': 12}
+    assert package.counts('bb/by-brood') == {'used': 12}
+
+
 # --- Step 4: overlap --------------------------------------------------------------------------------------------------
 
 def rule(part, whole, *on, **more):

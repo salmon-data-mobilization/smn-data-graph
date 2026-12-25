@@ -12,7 +12,7 @@ import pandas as pd
 from question_package import sources
 from question_package.sources import blank
 from question_package.terms import FACETS, factor, require
-from question_package.workspace import record_digest, review_state, translate
+from question_package.workspace import apart_from_year, record_digest, review_state, translate
 
 GROUPS = (
     'left out by the record', 'value missing', 'no year', 'other species', 'facet not accepted', 'contradicted',
@@ -20,8 +20,11 @@ GROUPS = (
 )
 TESTED = ('abundance', 'catch', 'recruits')
 DIFFER = ('property', 'stage', 'sex', 'adjustment', 'origin', 'maturity', 'fishery', 'statistic', 'unit', 'year_basis')
-RIVER = ('spawner', 'run', 'returning_adult')  # fish in the river: nothing was removed between these stages
-RIVER_YEARS = ('spawning', 'return', 'survey', 'calendar')  # for fish in the river these are the same year
+# These stages are not compared with each other. Two correct sources can print the same number for them, where no
+# fishery and no loss lies between them.
+RIVER = ('spawner', 'run', 'returning_adult')
+# The same year for fish that spawn in the year in which they come back. This is not true for summer steelhead.
+RIVER_YEARS = ('spawning', 'return', 'survey', 'calendar')
 SERIES = ['record', 'population', 'part', 'species']
 TOLERANCE = 0.005
 NO_COPY = 'no copy found'
@@ -158,6 +161,8 @@ def differing(a, b):
             continue
         if facet == 'year_basis' and river and x in RIVER_YEARS and y in RIVER_YEARS:
             continue
+        if facet == 'year_basis' and a['stage'] == b['stage'] == 'catch' and {x, y} == {'catch', 'calendar'}:
+            continue  # the catch year is the calendar year in which the fish were caught
         if facet == 'maturity' and {x, y} == {'all', 'adults'}:
             continue
         if facet == 'adjustment' and {x, y} == {'none', 'effective'} and a.get('sex') == b.get('sex'):
@@ -195,12 +200,15 @@ def number_test(ws):
         values = dict(s=data['s'], sp=data['species'], y=data['year'].astype('int64'), x=data['x'], i=data.index)
         db.register('v', pd.DataFrame(values))
         db.execute('create temp table n as select *, cast(floor(ln(x) / ln(1.006)) as bigint) as b from v')
-        db.execute(f"""create temp table same as select a.s as sa, c.s as sb, a.y, a.x, a.i as ia, c.i as ib
+        db.execute(f"""create temp table same as select a.s as sa, c.s as sb, a.y, a.x, c.x as xc, a.i as ia, c.i as ib
             from n a join (select s, sp, y, x, i, unnest([b - 1, b, b + 1]) as b from n) c
             on a.sp = c.sp and a.y = c.y and a.b = c.b
             where a.s < c.s and abs(a.x - c.x) <= {TOLERANCE} * greatest(a.x, c.x)""")
-        pairs = db.execute("""with p as (select sa, sb, count(*) as same, count(distinct x) as different,
-                count(*) filter (where x % 50 <> 0) as odd from same group by sa, sb having count(*) >= 5)
+        # `different` and `odd` take the larger count of the two sides, so that the names of the sources change nothing
+        pairs = db.execute("""with p as (select sa, sb, count(*) as same,
+                greatest(count(distinct x), count(distinct xc)) as different,
+                greatest(count(*) filter (where x % 50 <> 0), count(*) filter (where xc % 50 <> 0)) as odd
+                from same group by sa, sb having count(*) >= 5)
             select p.sa, p.sb, any_value(p.same) as same, count(*) as shared
             from p join n a on a.s = p.sa join n c on c.s = p.sb and c.y = a.y
             where p.different >= 5 and p.odd >= 3 group by p.sa, p.sb order by p.sa, p.sb""").fetchdf()
@@ -235,22 +243,28 @@ def contradictions(ws, data, series, years, contradicted):
 
     The program does not say which is wrong.
     """
-    differ = {}
+    differ, silent = {}, {}  # the facets in which a pair differs, and those that a series does not state in a row
     for (sa, sb), found in years.groupby(['sa', 'sb']):
         a, b = (ws.records[series.loc[s, 'record']] for s in (sa, sb))
         facets = set()
         for ia, ib in zip(found['ia'], found['ib'], strict=True):
-            row_a, row_b = (r['_']['rows'].loc[data.loc[i, 'place']] for r, i in ((a, ia), (b, ib)))
-            facets |= set(differing(meaning(a, row_a), meaning(b, row_b)))
+            said = [meaning(r, r['_']['rows'].loc[data.loc[i, 'place']]) for r, i in ((a, ia), (b, ib))]
+            facets |= set(differing(*said))
+            for s, means in zip((sa, sb), said, strict=True):
+                silent.setdefault(s, set()).update(f for f, value in means.items() if value[0] in '?!')
         differ[sa, sb] = differ[sb, sa] = [f for f in DIFFER if f in facets]
 
     def explained(one, other):
-        """True if the source of `other` prints the same numbers in another column, with the meaning of `one`."""
-        record, population = series.loc[other, 'record'], series.loc[other, 'population']
+        """True if the source of `other` prints the same numbers in other cells, with the meaning of `one`.
+
+        The other cells must state each facet in which the pair differs: "not stated" is not the same meaning.
+        """
+        record, population = ws.records[series.loc[other, 'record']], series.loc[other, 'population']
         for (x, y), facets in differ.items():
             near = ws.records[series.loc[y, 'record']]
-            if (x == one and y != other and not facets and series.loc[y, 'population'] == population
-                and near['source'] == ws.records[record]['source'] and near['column'] != ws.records[record]['column']):
+            if (x == one and not facets and series.loc[y, 'population'] == population
+                and near['source'] == record['source'] and apart_from_year(near) != apart_from_year(record)
+                and not silent[y] & set(differ[one, other])):
                 return True
         return False
 
@@ -356,7 +370,8 @@ def select_need(ws, question, need, records):
         keys = list(zip(d['record'], d['population'], d['part'].fillna(''), d['species'], strict=True))
         d['same_numbers_as'] = ['; '.join(sorted(twins['names'].get(k, []))) or NO_COPY for k in keys]
         d['why'] = ['; '.join(sorted(twins['contradicted'].get(k, []))) for k in keys]
-        d.loc[(d['group'] == '') & (d['why'] != ''), 'group'] = 'contradicted'
+        d.loc[d['group'] != '', 'why'] = ''  # a row that is out for another cause keeps that cause
+        d.loc[d['why'] != '', 'group'] = 'contradicted'
         d = apply_overlap(ws, question, d)
         d.loc[d['group'] == '', 'group'] = 'used'
     for entry in decisions:
