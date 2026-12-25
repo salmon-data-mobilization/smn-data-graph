@@ -312343,6 +312343,7 @@ corpus:graph\/psf-nuseds-cleaned\/identity {
 		wgs:lat "51.579465"^^xsd:double ;
 		wgs:long "119.810014"^^xsd:double ;
 		skos:altLabel "NORTH THOMPSON RIVER" , "PIG CHANNEL COMBINED" ;
+		skos:editorialNote "[corpus addition] The source gives this longitude without its minus sign, so the point is not in British Columbia or Yukon. The value is copied, not corrected." ;
 		skos:prefLabel "NORTH THOMPSON RIVER-PIG CHANNEL" ;
 		def:featureType "Stream Segment" ;
 		def:statArea "29J" .
@@ -316424,7 +316425,7 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 		csvw:title "PSE CU ID" ;
 		def:columnRole "identifier" ;
 		def:semanticStatus "not-required" .
-	corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_largest_estimates\/column\/largest_estimate dcterms:description "Sum of MAX_ESTIMATE over the stream sites of a Conservation Unit, for one year and estimate classification; sites with no value are left out. MAX_ESTIMATE is the largest of eight NuSEDS fields, and in most source records (111,286 of 156,392) it is the total return to the river, because the spawner fields are empty. Not infilled or expanded; not the PSE CU-level abundance series." ;
+	corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_largest_estimates\/column\/largest_estimate dcterms:description "Sum of MAX_ESTIMATE over the stream sites of a Conservation Unit, for one year and estimate classification; sites with no value are left out. PSF defines MAX_ESTIMATE as the largest of eight NuSEDS fields, and in most source records (111,286 of 156,392) it is the total return to the river, because the spawner fields are empty. DFO does not say whether a return from before 2001 is the whole return to the river or a part of it. Not infilled or expanded; not the PSE CU-level abundance series." ;
 		<http://qudt.org/schema/qudt/unit> unit:INDIV ;
 		a csvw:Column ;
 		csvw:datatype "number" ;
@@ -317238,7 +317239,7 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 		rdfs:label "indicator"@en .
 	def:largestEstimate qb:concept smn:Abundance ;
 		a qb:MeasureProperty ;
-		rdfs:comment "Sum of MAX_ESTIMATE over the stream sites of a Conservation Unit, for one year and estimate classification; sites with no value are left out. MAX_ESTIMATE is the largest of eight NuSEDS fields, and in most source records (111,286 of 156,392) it is the total return to the river, because the spawner fields are empty. Not infilled or expanded; not the PSE CU-level abundance series."@en ;
+		rdfs:comment "Sum of MAX_ESTIMATE over the stream sites of a Conservation Unit, for one year and estimate classification; sites with no value are left out. PSF defines MAX_ESTIMATE as the largest of eight NuSEDS fields, and in most source records (111,286 of 156,392) it is the total return to the river, because the spawner fields are empty. DFO does not say whether a return from before 2001 is the whole return to the river or a part of it. Not infilled or expanded; not the PSE CU-level abundance series."@en ;
 		rdfs:isDefinedBy def: ;
 		rdfs:label "Sum over stream sites of the largest NuSEDS estimate (spawners or total return)"@en .
 	def:pseCuIndex a owl:DatatypeProperty ;
@@ -317322,7 +317323,7 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 	id:gap\/psf-nuseds-cleaned\/constraint-mixed-count-scope-spawners-removals-or-total-return-to-river dcterms:type "I-ADOPT constraint" ;
 		a def:SemanticGap ;
 		rdfs:label "mixed count scope: spawners, removals or total return to river"@en ;
-		skos:scopeNote "PSF defines MAX_ESTIMATE as the maximum of 8 NuSEDS fields, and largest_estimate sums it over stream sites. A value can therefore count spawners, removed fish or the total return to the river, so smn:SpawnerStageContext is not true of every value. A term would have to say that a value can be any of these counts, and name them. Without such a term, each MAX_ESTIMATE value would have to name the NuSEDS field that it comes from."@en .
+		skos:scopeNote "PSF defines MAX_ESTIMATE as the maximum of 8 NuSEDS fields, and largest_estimate sums it over stream sites. A value can therefore count spawners, removed fish or the total return to the river, so smn:SpawnerStageContext is not true of every value. A few MAX_ESTIMATE values equal none of the 8 fields, so the source does not say what they count. A term would have to say that a value can be any of these counts, and name them. Without such a term, each MAX_ESTIMATE value would have to name the NuSEDS field that it comes from."@en .
 	id:gap\/psf-nuseds-cleaned\/constraint-natural-in-river-spawning-excludes-broodstock-removals dcterms:type "I-ADOPT constraint" ;
 		a def:SemanticGap ;
 		rdfs:label "natural (in-river) spawning, excludes broodstock removals"@en ;
@@ -317421,9 +317422,9 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 }
 corpus:graph\/psf-nuseds-cleaned\/provenance {
 	corpus:activity\/psf-nuseds-cleaned\/build a prov:Activity ;
-		rdfs:comment "Ontology files used: {\"gcdfo\": {\"url\": \"https://raw.githubusercontent.com/dfo-pacific-science/dfo-salmon-ontology/45627c158fa835363fe88292d92588b5f508a4ba/ontology/dfo-salmon.ttl\", \"path\": \"data/raw/_vocab/gcdfo.ttl\", \"sha256\": \"5a3a8582676c4619a5654e4a9dc395ec5c0e51b3771c685aa90c32b6e60fe1e4\"}, \"smn\": {\"url\": \"https://raw.githubusercontent.com/salmon-data-mobilization/salmon-domain-ontology/df2ff25246f8f18b90f1c975f063e5aace570faa/salmon-domain-ontology.ttl\", \"path\": \"data/raw/_vocab/smn.ttl\", \"sha256\": \"c5234232049b747bb4e7059f98fca711270c4db00f111e24d139cf5a41ba84c6\"}}" ;
+		rdfs:comment "Ontology files used: {\"gcdfo\": {\"url\": \"https://raw.githubusercontent.com/dfo-pacific-science/dfo-salmon-ontology/9c05ffab76e89102b155fc48ab00ff8f34338ef1/ontology/dfo-salmon.ttl\", \"path\": \"data/raw/_vocab/gcdfo.ttl\", \"sha256\": \"e7ffcad08fd4043078bfa8ed02fcd72d114b9e0519d14e7f4edbada0a02d721a\"}, \"smn\": {\"url\": \"https://raw.githubusercontent.com/salmon-data-mobilization/salmon-domain-ontology/df2ff25246f8f18b90f1c975f063e5aace570faa/salmon-domain-ontology.ttl\", \"path\": \"data/raw/_vocab/smn.ttl\", \"sha256\": \"c5234232049b747bb4e7059f98fca711270c4db00f111e24d139cf5a41ba84c6\"}}" ;
 		rdfs:label "salmon-demo-corpus pipeline build of psf-nuseds-cleaned" ;
-		prov:endedAtTime "2026-12-25T08:09:18Z"^^xsd:dateTime ;
+		prov:endedAtTime "2026-12-25T08:35:37Z"^^xsd:dateTime ;
 		prov:used <https://doi.org/10.5281/zenodo.19959144> , <https://w3id.org/gcdfo/salmon> , corpus:distribution\/psf-nuseds-cleaned\/source-csv , <https://w3id.org/smn> ;
 		prov:wasAssociatedWith corpus:agent\/software\/metasalmonpy-0.6.1 .
 	corpus:agent\/software\/metasalmonpy-0.6.1 a prov:SoftwareAgent ;

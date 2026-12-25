@@ -20,7 +20,7 @@ It has five named graphs under `https://w3id.org/salmon-demo-corpus/graph/psf-nu
 
 **Load smn and gcdfo beside it.** The pipeline's own store loads both ontologies, and the saved queries in [`queries/psf-nuseds-cleaned/`](../queries/psf-nuseds-cleaned/) expect them. The `provenance` graph records the exact files after "Ontology files used":
 
-- gcdfo: <https://raw.githubusercontent.com/dfo-pacific-science/dfo-salmon-ontology/45627c158fa835363fe88292d92588b5f508a4ba/ontology/dfo-salmon.ttl>
+- gcdfo: <https://raw.githubusercontent.com/dfo-pacific-science/dfo-salmon-ontology/9c05ffab76e89102b155fc48ab00ff8f34338ef1/ontology/dfo-salmon.ttl>
 - smn: <https://raw.githubusercontent.com/salmon-data-mobilization/salmon-domain-ontology/df2ff25246f8f18b90f1c975f063e5aace570faa/salmon-domain-ontology.ttl>
 
 Without gcdfo, two saved queries give wrong rows and no error, because the file has no labels for gcdfo terms. `02-classification-by-decade.rq` gives 63 rows and not 61, and calls every mapped estimate type "unmapped". `07-mapping-evidence.rq` gives all its 59 rows, but the gcdfo label is empty in each of the 49 rows that have one.

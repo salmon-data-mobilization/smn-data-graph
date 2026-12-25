@@ -9,7 +9,7 @@
 #subject_source: https://w3id.org/salmon-demo-corpus/code/nuseds/estimate-method/
 #subject_source_version: psf-nuseds-cleaned 2026-02-20
 #object_source: https://w3id.org/gcdfo/salmon
-#object_source_version: main sha256:5a3a8582676c4619
+#object_source_version: main sha256:e7ffcad08fd40430
 subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification	mapping_cardinality	mapping_tool	comment
 nusedsEM:addition-subtraction	Addition/Subtraction	skos:broadMatch	gcdfo:ExpansionMathematicalOperations		semapv:ManualMappingCuration	n:1	metasalmonpy 0.6.0 NuSEDS crosswalk	Use explicit companion logic when combining methods; requires base-method context. Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk.
 nusedsEM:aerial-survey	Aerial Survey	skos:exactMatch	sssom:NoTermFound		semapv:ManualMappingCuration	1:0	metasalmonpy 0.6.0 NuSEDS crosswalk	[corpus addition] Value in data (6 rows), absent from crosswalk; gcdfo:AerialSurveyCount is an enumeration (field) method, not an estimate method, so left unmapped. Source: corpus agent.

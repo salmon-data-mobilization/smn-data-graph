@@ -740,7 +740,7 @@
             "name": "largest_estimate",
             "title": "Sum over stream sites of the largest NuSEDS estimate (spawners or total return)",
             "type": "number",
-            "description": "Sum of MAX_ESTIMATE over the stream sites of a Conservation Unit, for one year and estimate classification; sites with no value are left out. MAX_ESTIMATE is the largest of eight NuSEDS fields, and in most source records (111,286 of 156,392) it is the total return to the river, because the spawner fields are empty. Not infilled or expanded; not the PSE CU-level abundance series.",
+            "description": "Sum of MAX_ESTIMATE over the stream sites of a Conservation Unit, for one year and estimate classification; sites with no value are left out. PSF defines MAX_ESTIMATE as the largest of eight NuSEDS fields, and in most source records (111,286 of 156,392) it is the total return to the river, because the spawner fields are empty. DFO does not say whether a return from before 2001 is the whole return to the river or a part of it. Not infilled or expanded; not the PSE CU-level abundance series.",
             "unit_iri": "http://qudt.org/vocab/unit/INDIV",
             "term_iri": "https://w3id.org/smn/ObservedRateOrAbundance",
             "term_type": "owl_class",
