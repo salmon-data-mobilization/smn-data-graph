@@ -317,7 +317,9 @@ def test_field_survey_counts(packages):
 def test_left_out_csv_tells_what_a_refused_record_has(females):
     rows = females.left_out('stream-walks/effective-females')
     assert len(rows) == 1 and 'level' in rows[0]['reason']
-    assert rows[0]['rows'] == '6' and '1995' in rows[0]['years'] and '1998' in rows[0]['years']
+    # All open rows, as in decisions.csv: also the five without a number.
+    assert rows[0]['rows'] == '11' == females.decision('stream-walks/effective-females')['refused']
+    assert rows[0]['years'] == '1995-1998'
     row, = females.left_out('river-office/total-spawners')  # one line, or its rows would seem to be out two times
     assert row['rows'] == '39'
     assert [facet for facet in ('sex', 'adjustment', 'origin', 'level') if f'{facet}: ' in row['reason']] == [

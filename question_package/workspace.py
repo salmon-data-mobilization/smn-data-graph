@@ -407,9 +407,9 @@ def document(ws, source, name):
     SHA-256 to the reader of the package.
     """
     if (source, name) not in ws.documents:
-        tables = [(table['path'], ws.pins.get((s, n), {}).get('sha256'))
-                  for s, entry in ws.sources.items() for n, table in entry['tables'].items()]
-        raw = sources.read_document(source, ws.sources[source], name, tables)
+        tables = [table['path'] for entry in ws.sources.values() for table in entry['tables'].values()]
+        pinned = {pin['sha256'] for pin in ws.pins.values()}
+        raw = sources.read_document(source, ws.sources[source], name, tables, pinned)
         joined = [plain(re.sub(r'-[ \t]*\r?\n[ \t]*', glue, raw)) for glue in ('', '-')]
         cells = {plain(cell) for line in raw.splitlines() for cell in [line, *next(csv.reader(io.StringIO(line)), [])]}
         cells |= {plain(cell) for line in raw.splitlines() for cell in line.split('\t')}

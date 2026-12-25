@@ -5,7 +5,7 @@ without a fault, so every record has its rows.
 """
 
 from collections import Counter
-from decimal import Decimal, Overflow, localcontext
+from fractions import Fraction
 
 import pandas as pd
 
@@ -24,7 +24,7 @@ DIFFER = ('property', 'stage', 'sex', 'adjustment', 'origin', 'maturity', 'fishe
 # fishery and no loss lies between them.
 RIVER = ('spawner', 'run', 'returning_adult')
 SERIES = ['record', 'population', 'part', 'species']
-TOLERANCE = 0.005
+TOLERANCE = Fraction(5, 1000)  # exact: a float cannot say if a difference is just 0.5%
 NO_COPY = 'no copy found'
 
 
@@ -113,7 +113,7 @@ def examine(ws):
         if accepted & {*rule['part'], rule['whole']}:
             in_rule |= {*rule['part'], rule['whole']}
         for part in rule['part']:
-            if not rule_keys(ws, rule, part) & rule_keys(ws, rule, rule['whole']):
+            if not rule_keys(ws, rule, part, part) & rule_keys(ws, rule, part, rule['whole']):
                 sides = [f"'{name}'" + (f' [{rule[key]}]' if key in rule else '')
                          for name, key in ((part, 'population'), (rule['whole'], 'whole_population'))]
                 ws.faults.append(f'relations.toml: rule {n + 1}: {sides[0]} and {sides[1]} share no row with the '
@@ -129,11 +129,26 @@ def named_rows(rule, name, rows):
     return rows[rows['population'] == population] if population else rows
 
 
-def rule_keys(ws, rule, name):
+def species_keys(ws, rule, part, rows):
+    """The rows of one side of a rule, with a species that meets only the same species.
+
+    If a row of the two records states a species, two rows that state none can be about two species. Then they meet
+    only if they are two cells of one row of the source, so "not stated" gets the number of that row, or is blank. If
+    no row states a species, the rows meet by the other keys.
+    """
+    records = [ws.records[name]['_'] for name in (part, rule['whole'])]
+    if all(record['rows']['species'].eq('?').all() for record in records):
+        return rows
+    one_table = records[0]['table'].id == records[1]['table'].id
+    silent = [f'? {n}' if one_table else None for n in rows['source_record']]
+    return rows.assign(species=rows['species'].where(rows['species'].ne('?'), pd.Series(silent, rows.index, object)))
+
+
+def rule_keys(ws, rule, part, name):
     """The keys of the good rows of one record, for the columns that a rule compares. A blank key never matches."""
     rows = ws.records[name]['_']['rows']
-    rows = named_rows(rule, name, rows[rows['group'] == ''].dropna(subset=rule['on']))
-    return set(rows[rule['on']].itertuples(index=False, name=None))
+    rows = species_keys(ws, rule, part, named_rows(rule, name, rows[rows['group'] == '']))
+    return set(rows.dropna(subset=rule['on'])[rule['on']].itertuples(index=False, name=None))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -150,6 +165,8 @@ def differing(a, b):
     """The facets in which two meanings contradict each other. docs/question-packages.md lists the exceptions."""
     found = []
     river = a.get('stage') in RIVER and b.get('stage') in RIVER
+    # The facets that both sides state with one value. "Not stated" on both sides is not the same value.
+    same = {f for f, value in a.items() if value == b.get(f) and value[0] not in '?!'}
     for facet in DIFFER:
         x, y = a.get(facet), b.get(facet)
         if x is None or y is None or x == y or '?' in (x, y) or x.startswith('!') or y.startswith('!'):
@@ -158,11 +175,11 @@ def differing(a, b):
             continue
         # Two names for the year in which the same fish were seen. This is not true for summer steelhead, which come
         # back in the year before they spawn. The brood year, and the years of recruits, are other years.
-        if facet == 'year_basis' and 'brood' not in (x, y) and (river or a['stage'] == b['stage'] != 'recruit'):
+        if facet == 'year_basis' and 'brood' not in (x, y) and (river or 'stage' in same and a['stage'] != 'recruit'):
             continue
         if facet == 'maturity' and {x, y} == {'all', 'adults'}:
             continue
-        if facet == 'adjustment' and {x, y} == {'none', 'effective'} and a.get('sex') == b.get('sex'):
+        if facet == 'adjustment' and {x, y} == {'none', 'effective'} and 'sex' in same:
             continue
         found.append(facet)
     return found
@@ -200,7 +217,13 @@ def number_test(ws):
         db.execute(f"""create temp table same as select a.s as sa, c.s as sb, a.y, a.x, c.x as xc, a.i as ia, c.i as ib
             from n a join (select s, sp, y, x, i, unnest([b - 1, b, b + 1]) as b from n) c
             on a.sp = c.sp and a.y = c.y and a.b = c.b
-            where a.s < c.s and abs(a.x - c.x) <= {TOLERANCE} * greatest(a.x, c.x)""")
+            where a.s < c.s and abs(a.x - c.x) <= {float(TOLERANCE)} * greatest(a.x, c.x) * (1 + 1e-9)""")
+        # A float cannot say if a difference is just 0.5%, so the printed numbers decide the pairs near the limit.
+        near = db.execute(f"""select ia, ib from same
+            where abs(x - xc) > {float(TOLERANCE)} * greatest(x, xc) * (1 - 1e-9)""").fetchdf()
+        printed = [[Fraction(data.at[i, 'number']) for i in pair] for pair in near.itertuples(index=False, name=None)]
+        db.register('wrong', near.loc[[abs(a - b) > TOLERANCE * max(a, b) for a, b in printed]])
+        db.execute('delete from same where (ia, ib) in (select (ia, ib) from wrong)')
         # `different` and `odd` take the larger count of the two sides, so that the names of the sources change nothing
         pairs = db.execute("""with p as (select sa, sb, count(*) as same,
                 greatest(count(distinct x), count(distinct xc)) as different,
@@ -240,7 +263,9 @@ def contradictions(ws, data, series, years, contradicted):
 
     The program does not say which is wrong.
     """
-    differ, silent = {}, {}  # the facets in which a pair differs, and those that a series does not state in a row
+    # The facets in which a pair differs, and those that the second series of a pair does not state in a row that it
+    # shares with the first one.
+    differ, silent = {}, {}
     strong = []
     for (sa, sb), found in years.groupby(['sa', 'sb']):
         a, b = (ws.records[series.loc[s, 'record']] for s in (sa, sb))
@@ -250,8 +275,8 @@ def contradictions(ws, data, series, years, contradicted):
             apart = differing(*said)
             facets |= set(apart)
             years_apart += bool(apart)
-            for s, means in zip((sa, sb), said, strict=True):
-                silent.setdefault(s, set()).update(f for f, value in means.items() if value[0] in '?!')
+            for pair, means in zip(((sb, sa), (sa, sb)), said, strict=True):
+                silent.setdefault(pair, set()).update(f for f, value in means.items() if value[0] in '?!')
         differ[sa, sb] = differ[sb, sa] = [f for f in DIFFER if f in facets]
         if years_apart >= 10:
             strong += [(sa, sb), (sb, sa)]
@@ -267,7 +292,7 @@ def contradictions(ws, data, series, years, contradicted):
             if (x == one and not facets and series.loc[y, 'population'] == population
                 and near['source'] == record['source']
                 and (near is record or apart_from_year(near) != apart_from_year(record))
-                and not silent[y] & set(differ[one, other])):
+                and not silent[x, y] & set(differ[one, other])):
                 return True
         return False
 
@@ -291,11 +316,10 @@ def rows_of(ws, need, record):
     info, means = record['_'], record['means']
     d = info['rows'].copy()
     unit = need['unit'][0]
-    by = Decimal(factor(ws.meanings, means['unit'], unit))
-    with localcontext() as context:
-        # A row that the record leaves out can hold a number above 1e999999. Its product is infinite, not a fault.
-        context.traps[Overflow] = False
-        values = [None if blank(n) else float(n * by) for n in d['number']]
+    # As fractions, because Decimal rounds a product to 28 digits, and a number that is rounded two times can be one
+    # step wrong. A row that is out has no value: its number can be larger than any program can hold.
+    by = Fraction(factor(ws.meanings, means['unit'], unit))
+    values = [None if group else float(Fraction(n) * by) for n, group in zip(d['number'], d['group'], strict=True)]
     d['value'] = pd.array(values, dtype='Float64').astype('float64')
     d['record'], d['source'], d['authority'] = record['id'], record['source'], record['authority']
     d['unit'], d['printed_unit'] = unit, means['unit']
@@ -332,15 +356,15 @@ def apply_overlap(ws, question, d):
     # Rows of a key whose parts are larger than the whole; rows inside a whole; rows that stay beside their whole; for
     # each whole the rows of each record that are its parts under any rule, because two parts with two names need two
     # rules.
-    too_small, inside, beside, added = set(), [], [], {}
+    # Rows with a blank key, each with the rows of the other side.
+    too_small, inside, beside, added, blanks = set(), [], [], {}, []
     for rule, name in [(rule, name) for rule in ws.rules for name in rule['part']]:
-        whole, part = (named_rows(rule, one, selected[selected['record'] == one]) for one in (rule['whole'], name))
+        whole, part = (species_keys(ws, rule, name, named_rows(rule, one, selected[selected['record'] == one]))
+                       for one in (rule['whole'], name))
         # A part stays if the number test takes its whole out. The reading sheet counts these rows.
         doubt = by_key(named_rows(rule, rule['whole'], doubted[doubted['record'] == rule['whole']]), rule['on'])
         inside_doubt = [i for key, rows in by_key(part, rule['on']).items() if key in doubt for i in rows]
         d.loc[inside_doubt, 'whole_in_doubt'] = True
-        if not len(whole) or not len(part):
-            continue
         wholes, met = by_key(whole, rule['on']), set()
         for key, rows in by_key(part, rule['on']).items():
             if key not in wholes:
@@ -355,17 +379,13 @@ def apply_overlap(ws, question, d):
                 beside.append((rule['whole'], name, rows, wholes[key]))
             else:
                 inside.append((rule['whole'], name, rows, wholes[key]))
-        both = pd.concat([whole, part])
-        for column in rule['on']:
-            # A species that no row states is no gap: the rows then meet by the other keys.
-            silent = both[column].eq('?')
-            for i in both.index[both[column].isna() | (silent & ~silent.all())]:
-                if i not in met:
-                    d.at[i, 'also_counted_in'].append(f'not known: blank {column}')
+        for side, other in ((whole, part), (part, whole)):
+            blanks += [(i, column, other.index) for column in rule['on'] for i, key in side[column].items()
+                       if i not in met and (blank(key) or column == 'species' and key.startswith('? '))]
     for (_, *whole), rows in added.items():
-        # In decimal numbers: as floats, 200 * 1.005 is less than 201, and exactly 0.5% more counted as too much.
-        parts, total = (sum(Decimal(str(v)) for v in d.loc[at, 'value']) for at in (sorted(rows), whole))
-        if parts > total * (1 + Decimal(str(TOLERANCE))):
+        # As fractions: as floats, 200 * 1.005 is less than 201, and exactly 0.5% more counted as too much.
+        parts, total = (sum(Fraction(str(v)) for v in d.loc[at, 'value']) for at in (sorted(rows), whole))
+        if parts > total * (1 + TOLERANCE):
             too_small |= {*rows, *whole}
     # A part goes out only if its whole stays: a whole that one part disproves is no reason to lose the other parts.
     out = too_small | {i for _, _, rows, whole in inside if not too_small & {*whole} for i in rows}
@@ -375,6 +395,9 @@ def apply_overlap(ws, question, d):
         rows, rest = ([i for i in side if i not in out] for side in (rows, whole))
         for i, other in [(i, whole_name) for i in rows if rest] + [(i, name) for i in rest if rows]:
             d.at[i, 'also_counted_in'].append(other)
+    for i, column, other in blanks:
+        if not out.issuperset(other):
+            d.at[i, 'also_counted_in'].append(f'not known: blank {column}')
     d.loc[sorted(out), 'group'] = 'inside a whole'
     d.loc[sorted(too_small), 'group'] = 'parts larger than their whole'
     d['also_counted_in'] = ['; '.join(sorted(set(marks))) or 'none' for marks in d['also_counted_in']]
@@ -443,6 +466,8 @@ def join_rows(question, left, right):
         for j in found:
             taken[j] += 1
             bases = (left.at[i, 'm_year_basis'], right.at[j, 'm_year_basis'])
+            require('?' not in bases, f'{where}: the source does not state the year basis of a row of a pair, so '
+                    'nobody knows if the two years are the same')
             require(bases[0] == bases[1] or set(bases) == {'spawning', 'brood'},
                     f'{where}: the year bases {bases[0]} and {bases[1]} are not the same year')
             for name in ('part', 'region'):
@@ -488,9 +513,12 @@ def check_expectations(ws, result):
 
 
 def rules_of(ws, result):
-    """The overlap rules that name a record of the question. `check` and the reading sheet list the same ones."""
+    """The overlap rules that name a record of the question. `check` and the reading sheet list the same ones.
+
+    They are in the order of their ids: the order of relations.toml changes nothing in a package.
+    """
     judged = {d['record'] for found in result['needs'].values() for d in found['decisions']}
-    return [rule for rule in ws.rules if judged & {*rule['part'], rule['whole']}]
+    return sorted([rule for rule in ws.rules if judged & {*rule['part'], rule['whole']}], key=rule_id)
 
 
 def review_lines(ws, result):

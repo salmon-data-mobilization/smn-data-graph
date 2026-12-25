@@ -14,13 +14,17 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 
 import pytest
 from question_package_helpers import (CATCH, LENGTH, RECRUITS, RELEASES, ROOT, SHARE, SPAWNERS, assert_fault,
                                       assert_passes, copy_fixture, event_path, make_workspace, need,
                                       network,  # noqa: F401
                                       numbers, question, read_csv, record, run_main, series, sha256, source,
-                                      watching, whole, write_csv)
+                                      watching, whole, write_csv, write_toml)
+
+from question_package.sources import guard
+from question_package.terms import Fault
 
 OFFICE = 'records/river-office.toml'
 FIELD = 'records/field-survey.toml'
@@ -172,6 +176,32 @@ def test_copy_of_a_table_cannot_be_a_document(workspace):
     workspace.edit('sources.toml', 'file = "notes.txt"', 'file = "copy.txt"')
     workspace.pin()
     assert_fault(workspace.check(), 'coast-digest', 'notes', 'table')
+
+
+@pytest.mark.parametrize('case', ['the source has a fault', 'the table has no name'])
+@pytest.mark.parametrize('words', ['Closed Creek 987654321', 'Closed Creek 987654322'], ids=['right', 'wrong'])
+def test_table_with_a_hold_is_no_document_of_another_source(tmp_path, case, words):
+    """If sources.toml no longer gave the table, another source could name its file as a document. The quote test then
+    told a right guess about a closed row from a wrong one. holds.toml is not changed, so its digest is the trusted one.
+    """
+    hold = {'where': '"pop" = \'Closed Creek 987654321\'', 'rows': 1, 'open_columns': [], 'why': 'Closed for a test.'}
+    guess = record()
+    guess['evidence'][0] |= {'says': words, 'in': 'leak'}
+    made = {'alpha': source([['Closed Creek 987654321', 1990, 41], ['P', 1990, 42]], holds=[hold]),
+            'beta': source([['Q', 1990, 43]], guess)}
+    workspace = make_workspace(tmp_path, made, [question('all', [need()], ['beta/count'])])
+    shutil.copy(workspace.path('sources/alpha/t.csv'), workspace.path('sources/beta/leak.csv'))
+    data = tomllib.loads(workspace.read('sources.toml'))
+    digest = sha256(workspace.path('sources/alpha/t.csv').read_bytes())
+    data['beta']['documents']['leak'] = {'file': 'leak.csv', 'sha256': digest}
+    if case == 'the source has a fault':
+        data['alpha']['unknown'] = 'x'
+    else:
+        data['alpha']['tables'] = {'other': data['alpha']['tables']['t'] | {'file': 'words.txt'}}
+    write_toml(workspace.path('sources.toml'), data)
+    result = workspace.check()
+    assert_fault(result, "source 'beta': documents.leak: a file that is a table of a source cannot be a document")
+    assert 'the quote' not in result.text
 
 
 @pytest.mark.parametrize('name', ['annual.csv', 'dictionary.txt'])
@@ -413,6 +443,16 @@ BAD_SQL = {
     'star': "columns('Y.*') = '1990'",
     'no text': ' ',
 }
+
+
+@pytest.mark.parametrize('text', ['1) window w as (order by random()', '1) as varchar) || cast((2'])
+def test_expression_that_closes_its_own_bracket_is_refused_before_it_runs(text):
+    """The parser gives no sign of a WINDOW clause, so the guard let it pass, and only the query around it failed."""
+    try:
+        said = f'passed, and reads {guard(text, ["n"], "a test")}'
+    except Fault as error:
+        said = str(error)
+    assert said.startswith('a test: expected one expression')
 
 
 @pytest.mark.parametrize('text', BAD_SQL.values(), ids=BAD_SQL)

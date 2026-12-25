@@ -82,17 +82,19 @@ def guard(expression, columns, where):
     """Check one expression of the workspace before it runs, and return the columns that it reads.
 
     The settings of the connection stop files and the network, but not a subquery, a window or error(). So the
-    expression is parsed alone, and only listed node classes and functions pass.
+    expression is parsed alone, and only listed node classes and functions pass. It must also parse inside a cast, as
+    it runs: the parser gives no sign of a WINDOW clause after an expression that closes its own parenthesis.
     """
     require(isinstance(expression, str) and expression.strip(), f'{where}: expected an expression')
+    forms = [f'select {wrapped(expression)}', f'select cast({wrapped(expression)} as varchar)']
     try:
-        found = parser().execute('select json_serialize_sql(?)', [f'select {wrapped(expression)}']).fetchall()
+        found = parser().execute('select json_serialize_sql(?), json_serialize_sql(?)', forms).fetchone()
     except duckdb.Error as error:
         raise Fault(f'{where}: the expression cannot be parsed ({type(error).__name__})') from None
-    tree = json.loads(found[0][0])
-    require(not tree.get('error') and len(tree['statements']) == 1,
+    trees = [json.loads(text) for text in found]
+    require(all(not tree.get('error') and len(tree['statements']) == 1 for tree in trees),
             f'{where}: expected one expression that DuckDB can parse')
-    node = tree['statements'][0]['node']
+    node = trees[0]['statements'][0]['node']
     plain = (
         node.get('type') == 'SELECT_NODE'
         and len(node['select_list']) == 1
@@ -383,16 +385,16 @@ def second_read(table):
     return frame
 
 
-def read_document(source_id, source, name, tables):
+def read_document(source_id, source, name, tables, pinned):
     """The text of a publisher's document. A table is never a document.
 
-    A quote test on a table would answer guesses about cells.
+    A quote test on a table would answer guesses about cells. holds.toml names a table by its bytes, so it stays
+    closed if sources.toml no longer names it, or if its source has a fault.
     """
     entry = source['documents'][name]
     data = entry['path'].read_bytes()
     where = f"sources.toml: source '{source_id}': documents.{name}"
     require(sha256_bytes(data) == entry['sha256'], f'{where}: the file is not the one that sources.toml pins')
-    for path, pin in tables:
-        require(entry['sha256'] != pin and entry['path'].resolve() != path.resolve(),
-                f'{where}: a file that is a table of a source cannot be a document')
+    require(entry['sha256'] not in pinned and entry['path'].resolve() not in {path.resolve() for path in tables},
+            f'{where}: a file that is a table of a source cannot be a document')
     return decode(data)[0]

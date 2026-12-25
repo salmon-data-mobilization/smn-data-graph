@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import warnings
 from collections import Counter
-from decimal import Decimal
+from fractions import Fraction
 from importlib.metadata import version
 from pathlib import Path
 from urllib.parse import quote
@@ -356,7 +356,7 @@ def left_out(ws, result):
         for d in found['decisions']:
             tables.add(ws.records[d['record']]['_']['table'])
             if d['verdict'] == 'refused':
-                add(name, d['record'], '', '', f'refused: {d["reason"]}', d['frame'][d['frame']['group'] == ''])
+                add(name, d['record'], '', '', f'refused: {d["reason"]}', d['frame'])
     if result['pairs'] is not None:
         join = result['question']['join']
         for side, place in (('left', 0), ('right', 1)):
@@ -792,7 +792,7 @@ def compare(ws, record, row, source, place):
         differences.append('printed_value')
     number = sources.number(sources.clean(printed))
     by = factor(ws.meanings, record['means']['unit'], row['unit'])
-    if number is None or by is None or float(number * Decimal(by)) != float(row['value']):
+    if number is None or by is None or float(Fraction(number) * Fraction(by)) != float(row['value']):
         differences.append('value')
     year, population, species = key('year'), key('population'), key('species')
     if year is not None and str(sources.year(sources.clean(year))) != row['year']:

@@ -7,6 +7,7 @@ numbers, so that no case can change another one.
 import json
 from collections import Counter
 from decimal import Decimal
+from itertools import permutations
 
 import pytest
 from question_package_helpers import (CATCH, LENGTH, RECRUITS, SHARE, SNAPSHOT, WEIGHT, assert_fault, assert_passes,
@@ -333,6 +334,17 @@ def test_units_are_converted_with_exact_decimals(tmp_path):
     assert package.table('share')[0]['value'] == '0.25'
 
 
+@pytest.mark.parametrize('printed, asked, cell, value', [
+    ('lb', 'kg', '9696032830322.975555466795', '4398046511104.007'),
+    ('kg', 'kg', '1.00000000000000011102230246251', '1')])
+def test_number_with_many_digits_is_rounded_one_time(tmp_path, printed, asked, cell, value):
+    """Decimal rounds a product to 28 digits. A second rounding, to a double, then gave the wrong neighbour."""
+    workspace = make_workspace(tmp_path, {'alpha': source([['P', 1990, cell]], record(base=WEIGHT, unit=printed))},
+                               [question('all', [need(base=WEIGHT, unit=asked)], ['alpha/count'])])
+    row, = assert_passes(workspace.build('all')).package.table('fish')
+    assert (row['printed_value'], row['value']) == (cell, value)
+
+
 def test_bytes_of_the_table_are_read_with_care(tmp_path):
     """A byte-order mark, a name with a comma and quotes, a line break inside a cell, and a file in latin-1."""
     first = '\ufeffpop,year,n,note\n"B, ""x""",1990,"1,234","two\nlines"\nPlain,1991,51,\n'.encode('utf-8')
@@ -377,6 +389,10 @@ MEANINGS = {
     'smolt-brood': (SMOLTS, SMOLTS | {'year_basis': 'brood'}, ['year_basis']),
     # The year in which the smolts went to sea is the calendar year in which somebody counted them.
     'smolt-year': (SMOLTS, SMOLTS | {'year_basis': 'calendar'}, []),
+    # "Not stated" on both sides, or the same words of our own, is not the same stage and not the same sex.
+    'no-stage': ({'stage': '?'}, {'stage': '?', 'year_basis': 'return'}, ['year_basis']),
+    'no-sex': ({'sex': '?'}, {'sex': '?', 'adjustment': 'effective'}, ['adjustment']),
+    'word-sex': ({'sex': '!large fish'}, {'sex': '!large fish', 'adjustment': 'effective'}, ['adjustment']),
     'not-stated': ({}, {'sex': '?'}, []),
     'other-words': ({}, {'sex': '!males seen from the air'}, []),
     'run': ({}, {'stage': 'run'}, []),
@@ -405,7 +421,7 @@ def meanings(tmp_path_factory, network):  # noqa: F811
     # Every catch and every recruit of the cases is contradicted. Without a free row the build would be a refusal.
     sources['free-catch'] = source([['Free', 1990, 77]], record(base=CATCH))
     sources['free-children'] = source([['Free', 1990, 78]], record(base=RECRUITS))
-    needs = [need('fish', stage=['spawner', 'run', 'returning_adult', 'smolt']), need('catch', base=CATCH),
+    needs = [need('fish', stage=['spawner', 'run', 'returning_adult', 'smolt', '?']), need('catch', base=CATCH),
              need('children', base=RECRUITS)]
     ask = question('all', needs, ['not-stated-a/count', 'not-stated-b/count'])
     return assert_passes(make_workspace(tmp_path_factory.mktemp('meanings'), sources, [ask]).build('all')).package
@@ -433,6 +449,20 @@ def test_same_numbers_in_another_unit_leave_both_sides_out(tmp_path):
     for name in ('kilo', 'gram'):
         assert package.counts(f'{name}/count') == {'contradicted': 12}
         assert total(package.left_out(f'{name}/count', 'unit')) == 12
+
+
+@pytest.mark.parametrize('more, groups', [('', {'contradicted': 10}), ('1', {'used': 10})])
+def test_difference_of_exactly_half_a_percent_is_equal(tmp_path, more, groups):
+    """As floats, 204 - 202.98 is more than 0.5% of 204, so ten such years were ten different numbers."""
+    whole_numbers = [204, 205, 206, 207, 208, 209, 211, 212, 213, 214]
+    less = [f'{Decimal(number) * Decimal("0.995"):.3f}' for number in whole_numbers]
+    if more:  # one step more than 0.5%, too small to see in a float
+        less = [f'{Decimal(cell) - Decimal("1e-16")}' for cell in less]
+    sources = {'aa': source(series('P', whole_numbers)), 'bb': source(series('Q', less), record(sex='female')),
+               'free': source([['Free', 1990, 77]])}
+    package = assert_passes(make_workspace(tmp_path, sources, [question('all', [need()], ['free/count'])]).build(
+        'all')).package
+    assert package.counts('aa/count') == package.counts('bb/count') == groups
 
 
 def test_copy_that_is_printed_in_another_unit_is_not_found(tmp_path):
@@ -802,6 +832,25 @@ def test_column_that_does_not_state_the_facet_explains_no_contradiction(tmp_path
     assert package.counts('bb/silent') == {'used': 12}
 
 
+@pytest.mark.parametrize('third', [False, True], ids=['two sources', 'three sources'])
+def test_other_source_changes_no_explanation(tmp_path, third):
+    """The column `m` prints the numbers of `aa` with the meaning of `aa`, in the years of `aa`. In later years it does
+    not state the origin. A third source with the numbers of these later years switched the explanation off."""
+    early, late = numbers(5001, 10), numbers(9001, 10)
+    rows = [['P', 1990 + step, value, value, 'N'] for step, value in enumerate(early)]
+    rows += [['P', 2000 + step, '', value, 'U'] for step, value in enumerate(late)]
+    two = [record('total', column='n'),
+           record('wild', column='m', origin='=o', codes={'origin': {'N': 'natural', 'U': '?'}})]
+    sources = {'aa': source(series('P', early), record(origin='natural')),
+               'bb': source(rows, *two, columns=('pop', 'year', 'n', 'm', 'o'))}
+    if third:
+        sources['cc'] = source(series('P', late, first=2000), record(origin='natural'))
+    workspace = make_workspace(tmp_path, sources, [question('all', [need()], ['aa/count', 'bb/total', 'bb/wild'])])
+    package = assert_passes(workspace.build('all')).package
+    assert package.counts('aa/count') == {'used': 10}
+    assert package.counts('bb/total') == {'missing': 10, 'used': 10}
+
+
 @pytest.mark.parametrize('case', ['third meaning', 'other population', 'other numbers', 'nine years', 'some years'])
 def test_column_explains_a_contradiction_only_with_these_numbers_this_population_and_this_meaning(tmp_path, case):
     """Source aa says females and the column n of bb says both sexes. The column m of bb explains nothing here."""
@@ -927,6 +976,18 @@ def test_order_of_the_rules_has_no_effect(tmp_path, order):
     rules = [rule('middle', 'total'), rule('small', 'middle')][::order]
     package = assert_passes(book(tmp_path, [['P', 1990, 100, 60, 20]], rules).build('catch')).package
     assert kept(package) == [('total', 'P', '1990')]
+
+
+def test_order_of_the_rules_changes_no_file_and_no_line_of_check(tmp_path):
+    """The reading sheet and `check` listed the rules in the order of relations.toml."""
+    rules, seen = [rule('middle', 'total'), rule('small', 'middle'), rule('small', 'total')], set()
+    for place, order in enumerate(permutations(rules)):
+        workspace = book(tmp_path / str(place), [['P', 1990, 100, 60, 20]], list(order))
+        package = assert_passes(workspace.build('catch')).package
+        lines = [line for line in assert_passes(workspace.check('catch')).out.splitlines() if 'within' in line]
+        files = [package.provenance_path(name).read_bytes() for name in ('decisions.csv', 'left_out.csv')]
+        seen.add((package.readme, *lines, *files))
+    assert len(lines) == 3 and len(seen) == 1
 
 
 def test_mark_keeps_the_parts_and_names_every_whole(tmp_path):
@@ -1126,6 +1187,40 @@ def test_row_with_a_blank_key_says_so_on_both_sides_of_a_rule(tmp_path, gap):
     assert f'For {blank.count("")} rows the program cannot tell' in package.readme
 
 
+@pytest.mark.parametrize('rest', [False, True], ids=['no row', 'one row'])
+def test_blank_key_is_not_said_if_no_row_of_the_other_record_is_in_the_package(tmp_path, rest):
+    """The only row of the part goes out for its whole. The other row of the whole then warned about nothing."""
+    rows = [['P', 1990, 'E', 100, 60], ['P', 1991, '', 101, ''], *([['P', 1992, 'E', '', 62]] if rest else [])]
+    workspace = book(tmp_path, rows, [rule('middle', 'total', 'population', 'region', 'year')],
+                     names=('total', 'middle'), region=True)
+    package = assert_passes(workspace.build('catch')).package
+    marks = {row['year']: row.get('also_counted_in', 'none') for row in package.rows_of('fish', 'book/total')}
+    assert marks == {'1990': 'none', '1991': 'not known: blank region' if rest else 'none'}
+    assert ('cannot tell' in package.readme) == rest
+
+
+def test_two_rows_without_a_species_are_not_one_species_if_other_rows_state_it(tmp_path):
+    """Two sources about several species. The part of 1991 went out for a whole that can be of another species."""
+    columns, keys = ('pop', 'year', 'kind', 'n'), {'species': 'kind'}
+    made = {name: source([['P', 1990, 'pink', value], ['P', 1991, '', value + 1]], record(base=CATCH, keys=keys),
+                         columns=columns) for name, value in (('big', 200), ('small', 50))}
+    within = {'part': ['small/count'], 'whole': 'big/count', 'on': ['population', 'species', 'year'], 'why': 'A test.'}
+    ask = question('catch', [need(base=CATCH)], ['big/count', 'small/count'])
+    package = assert_passes(make_workspace(tmp_path, made, [ask], [within]).build('catch')).package
+    marks = {(row['record'], row['year']): row['also_counted_in'] for row in package.table('fish')}
+    assert marks == {('big/count', '1990'): 'none', ('big/count', '1991'): 'not known: blank species',
+                     ('small/count', '1991'): 'not known: blank species'}
+
+
+def test_rule_that_meets_only_by_a_species_that_is_not_stated_is_a_fault(tmp_path):
+    columns, keys = ('pop', 'year', 'kind', 'n'), {'species': 'kind'}
+    made = {name: source([['P', year, 'pink', 200], ['P', 1991, '', 201]], record(base=CATCH, keys=keys),
+                         columns=columns) for name, year in (('big', 1990), ('small', 1992))}
+    within = {'part': ['small/count'], 'whole': 'big/count', 'on': ['population', 'species', 'year'], 'why': 'A test.'}
+    ask = question('catch', [need(base=CATCH)], ['big/count', 'small/count'])
+    assert_fault(make_workspace(tmp_path, made, [ask], [within]).check(), 'rule 1', 'share no row', 'a blank key')
+
+
 def test_species_that_no_row_states_is_no_gap_of_a_rule(tmp_path):
     """One file about one kind of fish that it never names: the rows meet by population and year."""
     records = [record(name, base=CATCH, column=name, keys={'species': '?'}) for name in ('total', 'middle')]
@@ -1138,15 +1233,21 @@ def test_species_that_no_row_states_is_no_gap_of_a_rule(tmp_path):
     assert 'cannot tell' not in package.readme and 'also_counted_in' not in package.table('fish')[0]
 
 
-def test_species_that_only_one_wide_row_does_not_state_still_matches(tmp_path):
+@pytest.mark.parametrize('mode', ['default', 'mark'])
+def test_species_that_only_one_wide_row_does_not_state_still_matches(tmp_path, mode):
     """The whole and the part stand in one row of the source, so both lack the species and count the same fish."""
     records = [record(name, base=CATCH, column=name, keys={'species': 'kind'}) for name in ('total', 'middle')]
     made = source([['P', 1990, '', 100, 60], ['P', 1991, 'pink', 101, 61]], *records,
                   columns=('pop', 'year', 'kind', 'total', 'middle'))
-    ask = question('catch', [need(base=CATCH)], ['book/total'])
+    ask = question('catch', [need(base=CATCH)], ['book/total'], **({'overlap': 'mark'} if mode == 'mark' else {}))
     package = assert_passes(make_workspace(tmp_path, {'book': made}, [ask], [rule('middle', 'total')]).build(
         'catch')).package
-    assert kept(package) == [('total', 'P', '1990'), ('total', 'P', '1991')]
+    if mode == 'mark':
+        marks = {(row['record'], row['year']): row['also_counted_in'] for row in package.table('fish')}
+        assert marks == {(f'book/{one}', year): f'book/{other}' for year in ('1990', '1991')
+                         for one, other in (('total', 'middle'), ('middle', 'total'))}
+    else:
+        assert kept(package) == [('total', 'P', '1990'), ('total', 'P', '1991')]
     assert 'cannot tell' not in package.readme
 
 
@@ -1154,7 +1255,7 @@ def test_species_that_only_one_wide_row_does_not_state_still_matches(tmp_path):
 def test_each_part_of_a_rule_says_what_nobody_could_compare(tmp_path, split):
     """Total and troll do not state the species of 1990, and net does. The total said nothing about net if one rule
     named both parts."""
-    rows = [['P', 1990, '', 100, '', ''], ['P', 1990, '', '', 30, ''], ['P', 1990, 'sockeye', '', '', 60],
+    rows = [['P', 1990, '', 100, 30, ''], ['P', 1990, 'sockeye', '', '', 60],
             ['P', 1991, 'sockeye', 100, 30, 60]]
     names = ('total', 'troll', 'net')
     records = [record(name, base=CATCH, column=name, keys={'species': 'kind'}) for name in names]
@@ -1383,6 +1484,15 @@ def test_join_of_two_different_kinds_of_year_is_a_fault(tmp_path):
     right = {'right': source([['P', 1990, 151]], record(base=RECRUITS), authority='One')}
     result = join_workspace(tmp_path, left, right, left_basis='return', same_source=False).build('pair')
     assert_fault(result, 'return', 'brood')
+
+
+@pytest.mark.parametrize('left_basis, right_basis', [('?', '?'), ('spawning', '?'), ('?', 'brood')])
+def test_join_of_a_year_that_the_source_does_not_explain_is_a_fault(tmp_path, left_basis, right_basis):
+    """Two times "not stated" was taken for the same kind of year, and the pair came without a warning."""
+    left = {'left': source([['P', 1990, 51]], record(year_basis=left_basis), authority='One')}
+    right = {'right': source([['P', 1990, 151]], record(base=RECRUITS, year_basis=right_basis), authority='One')}
+    result = join_workspace(tmp_path, left, right, left_basis=left_basis, same_source=False).build('pair')
+    assert_fault(result, 'pair.toml: join', 'does not state the year basis')
 
 
 def test_units_keep_what_both_sides_do_not_state_and_both_flags(tmp_path):
