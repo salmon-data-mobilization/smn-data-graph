@@ -7,7 +7,7 @@ cleaned by PSF and matched to CUs and stream IDs.
 Status: **every phase completed** (download, profile, SDP, graph, store, 7 queries). A clean rebuild
 from `data/raw/` with one command reproduces all of it (see "Rebuild").
 
-*Note, 2026-12-25: this report describes the build of 2026-10-23 and keeps its names and counts. Later builds call the yearly number the largest NuSEDS estimate, not spawner abundance; [nuseds-graph.md](../../docs/nuseds-graph.md) gives the old and the new names.*
+*Note, 2026-12-25: this report describes the build of 2026-10-23 and keeps its names and counts. Later builds call the yearly number the largest NuSEDS estimate, not spawner abundance; [nuseds-graph.md](../../docs/nuseds-graph.md) gives the old and the new names. What this report says about `gcdfo:EnumerationMethod`, also in open question 1, is settled: gcdfo declares the term, and "Based on Angling Catch" keeps it.*
 
 ## What was built
 
