@@ -844,7 +844,7 @@ MUTANTS = [
      'require(blank(both[0]) or blank(both[1]) or both[0] == both[1],', 'require(True,',
      'test_join_does_not_pair_two_different_parts_or_regions'),
     ('join: two different regions make a pair', 'choose.py', 'join_rows',
-     "for key in ('part', 'region'):", "for key in ('part',):",
+     "for name in ('part', 'region'):", "for name in ('part',):",
      'test_join_does_not_pair_two_different_parts_or_regions[region]'),
     ('join: a side without a part makes no pair', 'choose.py', 'join_rows',
      'require(blank(both[0]) or blank(both[1]) or both[0] == both[1],', 'require(both[0] == both[1],',

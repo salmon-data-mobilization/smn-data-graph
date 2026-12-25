@@ -476,7 +476,7 @@ def record_digest(ws, record):
         cited = sorted({item['in'] for item in record['evidence']})
         body = dict(record=public(record), table_sha256=record['_']['table'].sha256,
                     documents={name: ws.sources[record['source']]['documents'][name]['sha256'] for name in cited},
-                    applies=m['applies'][record['means']['property']], meanings=used, measures=measures,
+                    applies=sorted(m['applies'][record['means']['property']]), meanings=used, measures=measures,
                     terms=[ws.vocabulary.facts(term) for term in sorted(terms)])
         ws.digests[record['id']] = sha256_bytes(det.json_bytes(body))
     return ws.digests[record['id']]

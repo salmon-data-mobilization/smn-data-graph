@@ -91,7 +91,7 @@ A row in `reviews.csv` is bound to a digest, so a change to a record sends it ba
 
 `README.md` is the reading sheet. `reproducibility/provenance/` holds the question, the records, the sources with their digests, the decision for each record, what is left out and why, the years and copies for each population, the build record and a small graph of links (`links.nq`) without numbers.
 
-A number column gets a shared term only if the term says all that the numbers mean. If "female" or "effective" has no shared term, the cell stays blank and the description names the nearest term with a warning. The same applies if the term states a limit that the numbers do not have: a count with jacks does not get a term that says "adult".
+A number column gets a shared term only if the term says all that the numbers mean. If "female" or "effective" has no shared term, the cell stays blank and the description names the nearest term with a warning. The same applies if the term states a limit that the numbers do not have: a count with jacks does not get a term that says "adult". A peak count, a mean or a statistic that the source does not state does not get the term for a total count.
 
 If two sources print the same numbers under different meanings, both are left out and a person must decide. The program does not say which one is wrong. This test needs ten or more equal years. It does not compare the scale, the level or how the numbers were made, and it does not compare spawners, run and returning adults with each other, because two correct sources can agree there. In these cases the rows stay, and the package names the other source.
 

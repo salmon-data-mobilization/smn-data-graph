@@ -393,10 +393,10 @@ def join_rows(question, left, right):
             bases = (left.at[i, 'm_year_basis'], right.at[j, 'm_year_basis'])
             require(bases[0] == bases[1] or set(bases) == {'spawning', 'brood'},
                     f'{where}: the year bases {bases[0]} and {bases[1]} are not the same year')
-            for key in ('part', 'region'):
-                both = (left.at[i, key], right.at[j, key])
+            for name in ('part', 'region'):
+                both = (left.at[i, name], right.at[j, name])
                 require(blank(both[0]) or blank(both[1]) or both[0] == both[1],
-                        f'{where}: the two rows of a pair are about a different {key}')
+                        f'{where}: the two rows of a pair are about a different {name}')
             pairs.append((i, j))
     require(all(n == 1 for n in taken.values()), f'{where}: a right row has more than one left row')
     return pairs
