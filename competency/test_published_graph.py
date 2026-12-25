@@ -7,7 +7,7 @@ import subprocess
 from collections import Counter
 
 import pytest
-from pyoxigraph import NamedNode, RdfFormat, Store
+from pyoxigraph import Literal, NamedNode, Quad, RdfFormat, Store
 
 import door
 from pipelines import corpuslib
@@ -274,6 +274,17 @@ def test_comparison_finds_a_deleted_observation(queried, tmp_path):
     _, found = disagreements(queried, QUERIES, tmp_path / 'work')
     queried.extend(deleted)
     assert '02-classification-by-decade.csv' in found
+
+
+def test_comparison_finds_a_changed_yearly_value(queried, tmp_path):
+    old = next(queried.quads_for_pattern(None, NamedNode('https://w3id.org/salmon-demo-corpus/def/largestEstimate'), None, None))
+    new = Quad(old.subject, old.predicate, Literal('1' + old.object.value, datatype=old.object.datatype), old.graph_name)
+    queried.remove(old)
+    queried.add(new)
+    _, found = disagreements(queried, QUERIES, tmp_path / 'work')
+    queried.remove(new)
+    queried.add(old)
+    assert set(found) == {'08-largest-estimate-by-decade.csv'}
 
 
 def test_comparison_finds_a_changed_saved_row(queried, tmp_path):
