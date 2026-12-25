@@ -20,7 +20,7 @@ from metasalmonpy import (sdp_schema, validate_salmon_datapackage, validate_sdp_
                           write_salmon_datapackage, write_sdp_reproducibility_manifest)
 
 from question_package import sources
-from question_package.choose import GROUPS, NO_COPY
+from question_package.choose import GROUPS, NO_COPY, rules_of
 from question_package.sources import blank
 from question_package.terms import LIMITS, NOT_TESTED, ROOT, Fault, det, factor, require, sha256_bytes
 from question_package.workspace import public, review_state, rule_id, state_of, translate
@@ -174,11 +174,10 @@ def units_table(result):
 
 
 def in_words(m, facet, value):
-    """One part of a meaning for a reader: the label of the closed list, or what the source says or does not say."""
+    """A facet value for a reader: the label of the closed list, or what the source says or does not say."""
     if value == '?':
-        return f'{facet}: not stated'
-    said = f'the source says "{value[1:]}"' if value.startswith('!') else m[facet][value]['label']
-    return f'{facet}: {said}'
+        return 'not stated'
+    return f'the source says "{value[1:]}"' if value.startswith('!') else m[facet][value]['label']
 
 
 def value_terms(ws, found):
@@ -197,7 +196,7 @@ def value_terms(ws, found):
     values = {f: set(used[f'm_{f}']) for f in m['applies'][need['property']] if f != 'unit'}
     constant = {f: next(iter(v)) for f, v in values.items() if len(v) == 1}
     if not measure:
-        limits = [in_words(m, f, v) for f, v in constant.items() if not m[f].get(v, {}).get('all')]
+        limits = [f'{f}: {in_words(m, f, v)}' for f, v in constant.items() if not m[f].get(v, {}).get('all')]
         text = f'{NO_MEASURE} It is: {what}{", with " if limits else ""}{"; ".join(limits)}.'
         return dict(cells, column_role='attribute', column_description=text)
     missing = [] if cells['unit_iri'] else ['unit: no shared term']
@@ -206,9 +205,10 @@ def value_terms(ws, found):
         # A limit that the term states must be the limit of the rows: "adults" is not "adults and jacks".
         # A limit that the term does not state must be no limit at all, for example both sexes.
         said = measure['says'].get(facet)
+        some = ' (some rows)' if len(values[facet]) > 1 else ''
         for value in sorted(values[facet]):
             if value != said and not (said is None and m[facet].get(value, {}).get('all')):
-                missing.append(in_words(m, facet, value))
+                missing.append(f'{facet}: {in_words(m, facet, value)}{some}')
     if missing:
         text = (f'{NO_TERM} It is: {what}, with {"; ".join(dict.fromkeys(missing))}. '
                 f'The nearest term, {measure["term"]}, does not mean the same: do not join on it.')
@@ -564,6 +564,12 @@ def top(counter, limit=8):
 def table_sheet(ws, found, table):
     """The part of the reading sheet for the table of one need."""
     used, cells = found['used'], found['terms']
+
+    def rows_of_each(facet):
+        """Rows for each value, in the word that the table has, or in the words of the source if no list has them."""
+        listed = ws.meanings[facet]
+        return top(Counter(v if v in listed else in_words(ws.meanings, facet, v) for v in used[f'm_{facet}']))
+
     out = [
         f'## Table {found["need"]["name"]}: {len(used)} rows',
         '',
@@ -600,16 +606,16 @@ def table_sheet(ws, found, table):
     out += ['', 'Sources refused:', *(capped(refused, 12, 'decisions.csv') or ['- none'])]
     rest = found['rows'][found['rows']['group'] != 'used']
     unused = [f'- {d["record"]}: {d["verdict"]}: {top(Counter(rest["group"][rest["record"] == d["record"]]))}'
-              for d in found['decisions'] if d['verdict'] == 'accepted, but no row is used']
+              for d in found['decisions'] if d['verdict'] != 'refused' and not d.get('used')]
     if unused:
         out += ['', 'Sources with no row in the package:', *capped(unused, 12, 'decisions.csv')]
     gaps = Counter(f for cell in table['not_stated'] if cell != 'none' for f in cell.split('; '))
     out += ['', f'Not stated by the source: {top(gaps) or "nothing"}.']
     if 'm_scale' in used:
-        out.append(f'Scale of the rows: {top(Counter(used["m_scale"].map(shown)))}. '
+        out.append(f'Scale of the rows: {rows_of_each("scale")}. '
                    'A relative row shows change in one place only. It is not a number of fish.')
     if 'm_made_by' in used:
-        out.append(f'How the numbers were made: {top(Counter(used["m_made_by"].map(shown)))}.')
+        out.append(f'How the numbers were made: {rows_of_each("made_by")}.')
     out.append(f'Left out: {top(Counter(rest["group"])) or "no open row"}. See left_out.csv.')
     # The names are counted inside each source: two sources can name the same fish in different words. A set of
     # the same size with other populations is also a change, so the names are compared and not their number.
@@ -658,9 +664,8 @@ def reading_sheet(ws, result, tables, review_digest, left):
     holds = [f'- {row[5]} rows: {row[4]}' for row in left if row[4].startswith('closed by hold')]
     none = ['- No hold closes a row of the tables that were read.']
     out += ['## Closed rows', '', *(capped(holds, 12, 'left_out.csv') or none)]
-    judged = {d['record'] for found in result['needs'].values() for d in found['decisions']}
     rules = [f'- {rule_id(rule)} ({state_of(ws, "within", rule_id(rule), rule)}): {rule["why"]}'
-             for rule in ws.rules if judged & {*rule['part'], rule['whole']}]
+             for rule in rules_of(ws, result)]
     out += ['', '## Overlap rules that name these records', '', *(capped(rules, 12, 'relations.toml') or ['- none'])]
     contradicted = any(found['rows']['group'].eq('contradicted').any() for found in result['needs'].values())
     out += [

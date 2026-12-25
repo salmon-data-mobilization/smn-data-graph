@@ -23,10 +23,10 @@ import duckdb
 import metasalmonpy
 import pyoxigraph
 import pytest
-from question_package_helpers import (FIXTURE, ROOT, SNAPSHOT, Package, assert_fault, assert_passes, copy_fixture,
-                                      event_path, is_write, leaves, make_workspace, need, network,  # noqa: F401
-                                      numbers, question, read_csv, record, run_main, series, sha256, source, total,
-                                      watching, whole, write_csv)
+from question_package_helpers import (FIXTURE, RELEASES, ROOT, SNAPSHOT, Package, assert_fault, assert_passes,
+                                      copy_fixture, event_path, is_write, leaves, make_workspace, need,
+                                      network, numbers, question, read_csv, record, run_main, series,  # noqa: F401
+                                      sha256, source, total, watching, whole, write_csv)
 
 QUESTIONS = ('effective-females', 'recruits-per-spawner', 'harvest', 'stream-spawners')
 OFFICE = 'river-office/effective-females'
@@ -226,11 +226,9 @@ def test_labels_of_maturity_name_jills_and_released_fish_are_not_called_hatchery
     """Some sources count early females (jills) with the jacks. Fish that were released can be of natural origin."""
     rows = [['P', 1990 + step, code, 41 + step] for step, code in enumerate('ajt')]
     ages = record(maturity='=age', codes={'maturity': {'a': 'adults', 'j': 'jacks', 't': 'all'}})
-    releases = {'property': 'releases', 'stage': 'smolt', 'level': 'stock', 'origin': 'natural',
-                'statistic': 'total', 'year_basis': 'release', 'unit': 'fish'}
     sources = {'alpha': source(rows, ages, columns=('pop', 'year', 'age', 'n')),
-               'beta': source([['P', 1990, 51]], record(base=releases))}
-    ask = question('all', [need(), need('young', base=releases)], ['alpha/count', 'beta/count'])
+               'beta': source([['P', 1990, 51]], record(base=RELEASES))}
+    ask = question('all', [need(), need('young', base=RELEASES)], ['alpha/count', 'beta/count'])
     package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
     assert {code: row['code_label'] for code, row in package.codes('fish', 'maturity').items()} == {
         'adults': 'adults without jacks and jills', 'jacks': 'jacks and jills only',
@@ -609,6 +607,25 @@ def test_reading_sheet_changes_only_with_a_review_of_this_data(tmp_path, package
     write_csv(workspace.path('reviews.csv'), [row | {'sha256': 'a' * 64}])
     package = assert_passes(workspace.build('effective-females', tmp_path / 'packages/other')).package
     assert package.readme.splitlines()[0] == 'No person has read this package.'
+
+
+def test_reading_counts_if_the_author_of_the_records_is_also_a_person(tmp_path, packages):
+    """The rule that an author's own family gives no review is for records. Here it hid a reading that was done."""
+    workspace = copy_fixture(tmp_path)
+    write_csv(workspace.path('reviews.csv'), [
+        {'kind': 'package', 'id': 'harvest', 'sha256': review_digest(packages['harvest']), 'test': 'harvest',
+         'test_output_sha256': 'a' * 64, 'author_family': 'person', 'reviewer': 'Ada Reader',
+         'reviewer_family': 'person', 'verdict': 'accept', 'date': '2030-01-02'}])
+    package = assert_passes(workspace.build('harvest')).package
+    assert package.readme.splitlines()[0] == 'Ada Reader read this package on 2030-01-02: accept.'
+
+
+def test_reading_sheet_gives_the_words_of_the_source_for_how_the_numbers_were_made(packages):
+    """It printed `stated_outside_the_list: 1 rows`. The words of the source were only in records.json."""
+    line, = [line for line in packages['stream-spawners'].readme.splitlines() if line.startswith('How the numbers')]
+    assert 'counted: 3 rows' in line and re.search('the source says "[^"]+": 1 rows', line)
+    for package in packages.values():
+        assert 'stated_outside_the_list' not in package.readme and 'not_stated:' not in package.readme
 
 
 @pytest.mark.parametrize('file, old, new', [

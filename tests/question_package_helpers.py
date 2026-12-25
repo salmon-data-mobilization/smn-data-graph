@@ -309,6 +309,8 @@ WEIGHT = {'property': 'weight', 'stage': 'catch', 'level': 'stock', 'sex': 'both
           'statistic': 'mean', 'year_basis': 'catch', 'unit': 'kg'}
 SHARE = {'property': 'hatchery_proportion', 'stage': 'spawner', 'level': 'stock', 'made_by': 'counted',
          'statistic': 'proportion', 'year_basis': 'return', 'unit': 'proportion'}
+RELEASES = {'property': 'releases', 'stage': 'smolt', 'level': 'stock', 'origin': 'natural', 'statistic': 'total',
+            'year_basis': 'release', 'unit': 'fish'}
 
 WORDS = 'All words here are invented.\nThis table gives the meaning of each column.\n'
 

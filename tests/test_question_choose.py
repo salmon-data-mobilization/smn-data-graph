@@ -106,6 +106,7 @@ def test_unit_without_a_listed_factor_is_refused_and_never_gets_the_factor_1(tmp
                  [{'record': 'number/count', 'facets': ['unit']}])])
     package = assert_passes(workspace.build('number')).package
     assert package.decision('weight/count')['reason'] == 'unit: needs fish, source says kg'
+    assert '- weight/count: unit: needs fish, source says kg' in package.readme.splitlines()
     assert [row['value'] for row in package.table('fish')] == ['501']
     package = assert_passes(workspace.build('weight')).package
     assert package.decision('number/count')['reason'] == 'unit: needs kg, source says fish'
@@ -711,6 +712,7 @@ def test_rule_can_name_the_population_of_the_whole(tmp_path, mode):
     workspace = book(tmp_path, rows, [within], names=('total', 'part'), use=['book/total', 'book/part'],
                      **({'overlap': 'mark'} if mode == 'mark' else {}))
     package = assert_passes(workspace.build('catch')).package
+    assert '- book/part [North Arm] in book/total [Lake] (proposed): total has part.' in package.readme.splitlines()
     if mode == 'mark':
         marks = {(row['population'], row['year']): row['also_counted_in'] for row in package.table('fish')}
         assert marks == {('Lake', '1991'): 'book/part', ('North Arm', '1991'): 'book/total',
@@ -951,10 +953,14 @@ def test_only_a_constant_meaning_goes_into_the_term_cells(terms):
 
 
 def test_two_statistics_in_one_column_give_no_term(terms):
-    """A mean of counts is not the number of spawners, so a column with totals and means gets no shared term."""
+    """A mean of counts is not the number of spawners, so a column with totals and means gets no shared term.
+
+    The text says that only some rows are means: without these words it says that all are.
+    """
     column = terms.column('statistics', 'value')
     assert column['column_role'] == 'attribute' and [column[cell] for cell in TERM_CELLS] == [''] * 6
-    assert 'statistic: mean' in column['column_description']
+    assert 'statistic: mean (some rows)' in column['column_description']
+    assert '(some rows)' not in terms.column('females', 'value')['column_description']
     assert {row['statistic'] for row in terms.table('statistics')} == {'total', 'mean'}
 
 

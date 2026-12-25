@@ -435,15 +435,20 @@ def check_expectations(ws, result):
                 f'{", ".join(sorted(item["facets"]))}')
 
 
+def rules_of(ws, result):
+    """The overlap rules that name a record of the question. `check` and the reading sheet list the same ones."""
+    judged = {d['record'] for found in result['needs'].values() for d in found['decisions']}
+    return [rule for rule in ws.rules if judged & {*rule['part'], rule['whole']}]
+
+
 def review_lines(ws, result):
     """One line for the join and for each overlap rule that names a record of the question: digest and review state.
 
     The kind and the id stand first, as reviews.csv needs them.
     """
     question = result['question']
-    judged = {d['record'] for found in result['needs'].values() for d in found['decisions']}
     things = [('join', question['id'], question['join'])] if 'join' in question else []
-    things += [('within', rule_id(rule), rule) for rule in ws.rules if judged & {*rule['part'], rule['whole']}]
+    things += [('within', rule_id(rule), rule) for rule in rules_of(ws, result)]
     for kind, name, thing in things:
         digest = digest_of(ws, kind, name, thing)
         yield f'{kind}: {name}: digest {digest}; {review_state(ws, kind, name, digest)[0]}'

@@ -660,17 +660,17 @@ def is_date(words):
 
 
 def review_state(ws, kind, name, digest):
-    """The state that reviews.csv gives to one thing, and the review that gives it."""
-    rows = [r for r in ws.reviews if (r['kind'], r['id']) == (kind, name)]
-    same = [r for r in rows if r['sha256'] == digest]
-    if rows and not same:
-        return 'changed after review', None
-    # An accept by the family of the author is no review. It must not hide a rejection or an approval by another.
-    counted = sorted((r for r in same if r['verdict'] == 'reject' or r['reviewer_family'] != r['author_family']),
-                     key=lambda r: (r['date'], r['verdict'] == 'reject'))
-    if not counted:
-        return 'proposed', None
-    return ('rejected' if counted[-1]['verdict'] == 'reject' else 'approved for internal use'), counted[-1]
+    """The state that reviews.csv gives to one thing, and the review that gives it.
+
+    An accept by the family of the author is no review. It must not hide a rejection or an approval by another.
+    A package is different: a person reads it, and that counts also if the author of the records is a person.
+    """
+    rows = [r for r in ws.reviews if (r['kind'], r['id']) == (kind, name)
+            and (kind == 'package' or r['verdict'] == 'reject' or r['reviewer_family'] != r['author_family'])]
+    same = sorted((r for r in rows if r['sha256'] == digest), key=lambda r: (r['date'], r['verdict'] == 'reject'))
+    if not same:
+        return ('changed after review' if rows else 'proposed'), None
+    return ('rejected' if same[-1]['verdict'] == 'reject' else 'approved for internal use'), same[-1]
 
 
 def counts(ws):

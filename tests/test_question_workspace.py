@@ -15,8 +15,9 @@ import shutil
 import sys
 
 import pytest
-from question_package_helpers import (CATCH, LENGTH, RECRUITS, ROOT, SHARE, SPAWNERS, assert_fault, assert_passes,
-                                      copy_fixture, event_path, make_workspace, need, network,  # noqa: F401
+from question_package_helpers import (CATCH, LENGTH, RECRUITS, RELEASES, ROOT, SHARE, SPAWNERS, assert_fault,
+                                      assert_passes, copy_fixture, event_path, make_workspace, need,
+                                      network,  # noqa: F401
                                       numbers, question, record, run_main, series, source, watching, whole, write_csv)
 
 OFFICE = 'records/river-office.toml'
@@ -962,6 +963,7 @@ def test_accept_by_the_family_of_the_author_changes_no_state(workspace):
     assert 'rejected' in state(review(digest, verdict='reject', date='2030-02-01'), own)
     assert 'approved for internal use' in state(review(digest), own)
     assert 'proposed' in state(own)
+    assert 'proposed' in state(own | {'sha256': 'c' * 64}), 'nobody reviewed it, so nothing changed after a review'
     assert 'rejected' in state(review(digest, verdict='reject', reviewer_family='family-one'))
     for family in ('Family-One', 'family-one ', ' FAMILY-ONE'):
         assert 'proposed' in state(review(digest, reviewer_family=family))
@@ -975,7 +977,10 @@ def line_of(workspace, question, start):
 
 
 def test_check_prints_the_digest_and_the_state_of_a_join_and_of_a_rule_of_the_question(workspace):
-    """No command printed these digests, so a reviewer could not get the value that reviews.csv needs."""
+    """No command printed these digests, so a reviewer could not get the value that reviews.csv needs.
+
+    The reading sheet gives the same state as `check`.
+    """
     join, rule = 'join: recruits-per-spawner:', 'within: catch-book/commercial+catch-book/sport in catch-book/total:'
     rows = []
     for asked, start in (('recruits-per-spawner', join), ('harvest', rule)):
@@ -986,6 +991,9 @@ def test_check_prints_the_digest_and_the_state_of_a_join_and_of_a_rule_of_the_qu
     write_csv(workspace.path('reviews.csv'), rows)
     assert line_of(workspace, 'recruits-per-spawner', join)[1].endswith('; approved for internal use')
     assert line_of(workspace, 'harvest', rule)[1].endswith('; approved for internal use')
+    sheets = [assert_passes(workspace.build(asked)).package.readme for asked in ('recruits-per-spawner', 'harvest')]
+    assert 'Review state of the join: approved for internal use.' in sheets[0]
+    assert f'- {rule.removeprefix("within: ")[:-1]} (approved for internal use): ' in sheets[1]
     text = assert_passes(workspace.check('effective-females')).out
     assert 'join:' not in text and 'within:' not in text
 
@@ -1133,8 +1141,6 @@ def test_each_term_of_a_measure_has_a_definition():
             assert vocabulary.facts(measure[cell])['definition'].strip(), measure[cell]
 
 
-RELEASES = {'property': 'releases', 'stage': 'smolt', 'level': 'stock', 'origin': 'natural', 'statistic': 'total',
-            'year_basis': 'release', 'unit': 'fish'}
 ONE_FISH = LENGTH | {'level': 'fish', 'statistic': 'individual'}
 
 
