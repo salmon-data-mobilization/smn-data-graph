@@ -1,9 +1,9 @@
 dataset_id,table_id,column_name,code_value,code_label,code_description,vocabulary_iri,term_iri,term_type
-psf_nuseds_cleaned,nuseds_cuid_streamid,SPECIES,Chinook,Chinook,Oncorhynchus tshawytscha,,http://purl.obolibrary.org/obo/NCBITaxon_74940,skos_concept
-psf_nuseds_cleaned,nuseds_cuid_streamid,SPECIES,Chum,Chum,Oncorhynchus keta,,http://purl.obolibrary.org/obo/NCBITaxon_8018,skos_concept
-psf_nuseds_cleaned,nuseds_cuid_streamid,SPECIES,Coho,Coho,Oncorhynchus kisutch,,http://purl.obolibrary.org/obo/NCBITaxon_8019,skos_concept
-psf_nuseds_cleaned,nuseds_cuid_streamid,SPECIES,Pink,Pink,Oncorhynchus gorbuscha,,http://purl.obolibrary.org/obo/NCBITaxon_8017,skos_concept
-psf_nuseds_cleaned,nuseds_cuid_streamid,SPECIES,Sockeye,Sockeye,Oncorhynchus nerka,,http://purl.obolibrary.org/obo/NCBITaxon_8023,skos_concept
+psf_nuseds_cleaned,nuseds_cuid_streamid,SPECIES,Chinook,Chinook,Oncorhynchus tshawytscha,,http://purl.obolibrary.org/obo/NCBITaxon_74940,owl_class
+psf_nuseds_cleaned,nuseds_cuid_streamid,SPECIES,Chum,Chum,Oncorhynchus keta,,http://purl.obolibrary.org/obo/NCBITaxon_8018,owl_class
+psf_nuseds_cleaned,nuseds_cuid_streamid,SPECIES,Coho,Coho,Oncorhynchus kisutch,,http://purl.obolibrary.org/obo/NCBITaxon_8019,owl_class
+psf_nuseds_cleaned,nuseds_cuid_streamid,SPECIES,Pink,Pink,Oncorhynchus gorbuscha,,http://purl.obolibrary.org/obo/NCBITaxon_8017,owl_class
+psf_nuseds_cleaned,nuseds_cuid_streamid,SPECIES,Sockeye,Sockeye,Oncorhynchus nerka,,http://purl.obolibrary.org/obo/NCBITaxon_8023,owl_class
 psf_nuseds_cleaned,nuseds_cuid_streamid,ADULT_PRESENCE,NONE OBSERVED,NONE OBSERVED,,,,
 psf_nuseds_cleaned,nuseds_cuid_streamid,ADULT_PRESENCE,NOT INSPECTED,NOT INSPECTED,,,,
 psf_nuseds_cleaned,nuseds_cuid_streamid,ADULT_PRESENCE,PRESENT,PRESENT,,,,
@@ -238,11 +238,11 @@ psf_nuseds_cleaned,nuseds_cuid_streamid,primary_enumeration_method,Strip Counts,
 psf_nuseds_cleaned,nuseds_cuid_streamid,primary_enumeration_method,Tag Recovery,Tag Recovery,,https://w3id.org/gcdfo/salmon#EnumerationMethodScheme,https://w3id.org/gcdfo/salmon#MarkRecaptureFieldProgram,skos_concept
 psf_nuseds_cleaned,nuseds_cuid_streamid,primary_enumeration_method,Trap,Trap,"If trap is non-spanning or efficiency-corrected, use T; fully constraining traps may behave more like fixed-site counting.",https://w3id.org/gcdfo/salmon#EnumerationMethodScheme,https://w3id.org/gcdfo/salmon#TrapCount,skos_concept
 psf_nuseds_cleaned,nuseds_cuid_streamid,primary_enumeration_method,Walk,Walk,,https://w3id.org/gcdfo/salmon#EnumerationMethodScheme,https://w3id.org/gcdfo/salmon#VisualGroundCount,skos_concept
-psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Chinook,Chinook,Oncorhynchus tshawytscha,,http://purl.obolibrary.org/obo/NCBITaxon_74940,skos_concept
-psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Chum,Chum,Oncorhynchus keta,,http://purl.obolibrary.org/obo/NCBITaxon_8018,skos_concept
-psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Coho,Coho,Oncorhynchus kisutch,,http://purl.obolibrary.org/obo/NCBITaxon_8019,skos_concept
-psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Pink,Pink,Oncorhynchus gorbuscha,,http://purl.obolibrary.org/obo/NCBITaxon_8017,skos_concept
-psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Sockeye,Sockeye,Oncorhynchus nerka,,http://purl.obolibrary.org/obo/NCBITaxon_8023,skos_concept
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Chinook,Chinook,Oncorhynchus tshawytscha,,http://purl.obolibrary.org/obo/NCBITaxon_74940,owl_class
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Chum,Chum,Oncorhynchus keta,,http://purl.obolibrary.org/obo/NCBITaxon_8018,owl_class
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Coho,Coho,Oncorhynchus kisutch,,http://purl.obolibrary.org/obo/NCBITaxon_8019,owl_class
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Pink,Pink,Oncorhynchus gorbuscha,,http://purl.obolibrary.org/obo/NCBITaxon_8017,owl_class
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Sockeye,Sockeye,Oncorhynchus nerka,,http://purl.obolibrary.org/obo/NCBITaxon_8023,owl_class
 psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES_QUALIFIED,CK,CK,,,,
 psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES_QUALIFIED,CM,CM,,,,
 psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES_QUALIFIED,CO,CO,,,,

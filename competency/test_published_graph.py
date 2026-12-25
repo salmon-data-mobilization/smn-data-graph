@@ -119,19 +119,30 @@ def test_yearly_number_has_its_approved_name(store):
 
 def test_columns_have_the_definitions_of_dfo(store):
     # An agent once wrote these texts from the column names, and two were wrong. DFO pads some cells with 0xFF.
-    with (ROOT.parent / 'pipelines/nuseds-data-dictionary-en.csv').open(encoding='latin-1', newline='') as file:
-        dfo = {row['Field Name'].upper(): ' '.join(row['Field Definition'].replace('\xff', ' ').split()) for row in csv.DictReader(file)}
+    dfo = {}
+    for source, name, column in (('data dictionary', 'nuseds-data-dictionary-en.csv', 'Field Definition'),
+                                 ('census-site definitions', 'nuseds-census-site-definitions-en.csv', 'Field Description')):
+        with (ROOT.parent / 'pipelines' / name).open(encoding='latin-1', newline='') as file:
+            for row in csv.DictReader(file):
+                definition = ' '.join(row[column].replace('\xff', ' ').split())
+                dfo.setdefault(row['Field Name'].upper(), f'DFO NuSEDS {source}: "{definition}"')
     texts = {row['name'].value: row['text'].value for row in select(store, '''PREFIX csvw: <http://www.w3.org/ns/csvw#>
         SELECT ?name ?text WHERE { ?column csvw:name ?name ; dct:description ?text }''')}
-    quoted = {name for name, text in texts.items() if text.startswith('DFO NuSEDS data dictionary: "')}
-    assert len(quoted) == 35
-    assert not [name for name in quoted if f'"{dfo[name]}"' not in texts[name]]
+    quoted = {name for name, text in texts.items() if text.startswith('DFO NuSEDS ')}
+    assert len(quoted) == 41
+    assert not [name for name in quoted if not re.fullmatch(re.escape(dfo[name]) + '( In this file: .+)?', texts[name])]
     assert not [name for name, text in texts.items() if name in dfo and text.startswith('[agent]')]
+    # The package has the same texts, and the quotation can be right in the graph and wrong there.
+    with (METADATA / 'column_dictionary.csv').open(encoding='utf-8', newline='') as file:
+        assert texts == {row['column_name']: row['column_description'].strip() for row in csv.DictReader(file)}
 
 
 def test_angling_method_has_its_ruled_term(store):
-    # Ruled 2026-10-23, metasalmon question Q73.
-    assert select(store, 'ASK { ?code skos:notation "Based on Angling Catch" ; skos:broadMatch gcdfo:EnumerationMethod }')
+    # Ruled 2026-10-23, metasalmon question Q73. The code must have this match and no other one.
+    rows = select(store, '''SELECT ?p ?term { ?code skos:notation "Based on Angling Catch" ; ?p ?term
+        FILTER(?p IN (skos:exactMatch, skos:closeMatch, skos:broadMatch, skos:narrowMatch, skos:relatedMatch)) }''')
+    assert [(row['p'].value, row['term'].value) for row in rows] == [
+        ('http://www.w3.org/2004/02/skos/core#broadMatch', 'https://w3id.org/gcdfo/salmon#EnumerationMethod')]
 
 
 def test_points_outside_the_region_are_the_flagged_ones(store):
@@ -223,10 +234,14 @@ def test_term_check_finds_an_invented_a_retired_and_a_miswritten_class(store, sn
     assert found == [term]
 
 
-def test_no_variable_has_a_skos_match(store):
-    # SKOS says that both ends of a match are concepts, so a match from a variable to its class would make both list entries.
+def test_no_variable_and_no_species_code_has_a_skos_match(store):
+    # SKOS says that both ends of a match are concepts, so a match from a variable or a code to a class would make both list entries.
     match = 'skos:exactMatch|skos:closeMatch|skos:broadMatch|skos:narrowMatch|skos:relatedMatch'
     assert variables(store, 'dct:type ?class') and not variables(store, f'{match} ?term')
+    taxa = '?taxon FILTER(STRSTARTS(STR(?taxon), "http://purl.obolibrary.org/obo/NCBITaxon_"))'
+    codes = {row['code'].value for row in select(store, f'SELECT ?code WHERE {{ ?code a skos:Concept ; rdfs:seeAlso {taxa} }}')}
+    assert len(codes) == 5, codes
+    assert not list(select(store, f'SELECT ?code WHERE {{ ?code {match} {taxa} }}'))
 
 
 def mapping_faults(metadata, snapshots):
@@ -234,7 +249,8 @@ def mapping_faults(metadata, snapshots):
     with (metadata / 'dataset.csv').open(encoding='utf-8', newline='') as file:
         [dataset] = csv.DictReader(file)
     sets = json.loads((metadata / 'semantic/mapping-sets.json').read_text(encoding='utf-8'))
-    tool, listed = sets['provenance']['metasalmonpy_version'], {Path(s['path']).name: s['row_count'] for s in sets['mapping_sets']}
+    tool = sets['provenance']['metasalmonpy_version']
+    listed = {Path(s['path']).name: (s['row_count'], s['sha256']) for s in sets['mapping_sets']}
     count, faults, found = 0, [], {}
     for path in sorted((metadata / 'semantic').glob('*.sssom.tsv')):
         lines = path.read_text(encoding='utf-8').splitlines()
@@ -243,7 +259,7 @@ def mapping_faults(metadata, snapshots):
         if (named := set(re.findall(r'metasalmonpy (\d\S*\w)', '\n'.join(lines)))) != {tool}:
             faults.append(f'{path.name}: it names metasalmonpy {sorted(named)}, mapping-sets.json {tool}')
         rows = list(csv.DictReader((line for line in lines if not line.startswith('#')), delimiter='\t'))
-        found[path.name] = len(rows)
+        found[path.name] = len(rows), corpuslib.sha256(path)  # The hash finds a changed target or a changed match.
         for row in rows:
             labels = {''}
             if row['object_id'] != 'sssom:NoTermFound':
@@ -254,7 +270,7 @@ def mapping_faults(metadata, snapshots):
             if row['object_label'] not in labels:
                 faults.append(f'{path.name}: {row["object_id"]} has the label {row["object_label"]!r}, the committed file {sorted(labels)}')
     if found != listed:
-        faults.append(f'mapping-sets.json lists the files and row counts {listed}, the folder has {found}')
+        faults.append(f'mapping-sets.json lists the files, row counts and hashes {listed}, the folder has {found}')
     return count, faults
 
 
@@ -269,13 +285,16 @@ def test_mapping_files_agree_with_the_ontologies_and_the_build(snapshots, capsys
 @pytest.mark.parametrize('old,new,fault', [
     ('\tgcdfo:ReddCount\tRedd Count\t', '\tgcdfo:ReddCount\tRedd Counts\t', "gcdfo:ReddCount has the label 'Redd Counts'"),
     ('#mapping_set_version: ', '#mapping_set_version: 1', 'mapping_set_version is not'),
-    ('\tmetasalmonpy ', '\tmetasalmonpy 1', 'it names metasalmonpy')])
+    ('\tmetasalmonpy ', '\tmetasalmonpy 1', 'it names metasalmonpy'),
+    ('\tskos:broadMatch\tgcdfo:ReddCount\t', '\tskos:exactMatch\tgcdfo:ReddCount\t', 'mapping-sets.json lists')])
 def test_mapping_check_finds_a_changed_file(snapshots, tmp_path, old, new, fault):
     metadata = shutil.copytree(METADATA, tmp_path / 'metadata')
     path = metadata / 'semantic/psf-nuseds-cleaned-enumeration-method.sssom.tsv'
-    path.write_text(path.read_text(encoding='utf-8').replace(old, new, 1), encoding='utf-8')
+    text = path.read_text(encoding='utf-8')
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding='utf-8')
     _, faults = mapping_faults(metadata, snapshots)
-    assert len(faults) == 1 and fault in faults[0]
+    assert any(fault in found for found in faults) and any('mapping-sets.json lists' in found for found in faults)
 
 
 def test_mapping_check_finds_a_missing_file(snapshots, tmp_path):

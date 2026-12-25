@@ -59,8 +59,15 @@ ATTRIBUTION = ("Carturan, B. and Peacock, S. (2026). Cleaned spawner survey data
                "Derived from Fisheries and Oceans Canada NuSEDS (2025-11-03 extract, Open Government "
                "Licence - Canada).")
 NUSEDS_OPEN_DATA = "https://open.canada.ca/data/en/dataset/c48669a3-045b-400d-b730-48aafe8c5ee6"
-# A byte copy of Data_Dictionary_NuSEDS_EN.csv from that record (read 2026-12-25; Open Government Licence - Canada).
-DFO_DICTIONARY = C.ROOT / "pipelines" / "nuseds-data-dictionary-en.csv"
+DFO_FILES = "https://api-proxy.edh-cde.dfo-mpo.gc.ca/catalogue/records/c48669a3-045b-400d-b730-48aafe8c5ee6/attachments/"
+# (name in the texts, byte copy, its column with the definition, address): two files of that record, read 2026-12-25,
+# Open Government Licence - Canada. The first one that defines a field is quoted.
+DFO_DEFINITIONS = [
+    ("DFO NuSEDS data dictionary", C.ROOT / "pipelines/nuseds-data-dictionary-en.csv", "Field Definition",
+     DFO_FILES + "Data_Dictionary_NuSEDS_EN.csv"),
+    ("DFO NuSEDS census-site definitions", C.ROOT / "pipelines/nuseds-census-site-definitions-en.csv", "Field Description",
+     DFO_FILES + "Census%20Sites_SEN_Definitions.csv"),
+]
 
 GRAPHS = {k: f"{C.BASE}graph/{SLUG}/{k}" for k in ("metadata", "mappings", "identity", "cube", "provenance")}
 DS = f"{C.BASE}dataset/{SLUG}"
@@ -68,7 +75,7 @@ SRC_DS = f"https://doi.org/{DOI}"
 
 # --------------------------------------------------------------------------
 # Column specification. Descriptions come from PSF's METADATA_2_nuseds_cuid_streamid.csv
-# when the field is listed there, then from DFO's NuSEDS data dictionary (DFO_DICTIONARY),
+# when the field is listed there, then from DFO's own definitions (DFO_DEFINITIONS),
 # with the text below as a note about this file; otherwise the text below alone, which the
 # corpus agent wrote from the field name and observed values (marked "[agent]").
 # role, value_type, unit_iri, label, fallback description
@@ -142,22 +149,22 @@ COLS = [
     ("RemovalsSource", "categorical", "string", None, "Removals source", "[agent] NuSEDS field used for Removals."),
     ("MAX_ESTIMATE", "measurement", "number", INDIV, "Maximum estimate", None),
     ("CENSUS_SITE", "attribute", "string", None, "Census site", None),
-    ("GFE_TYPE", "categorical", "string", None, "Stream feature type", "[agent] Geographic feature type of GFE_ID (Stream, Lake, ...)."),
+    ("GFE_TYPE", "categorical", "string", None, "Stream feature type", None),
     ("SPECIES_QUALIFIED", "categorical", "string", None, "Species qualifier", None),
     ("Y_LAT", "attribute", "number", None, "Latitude", None),
     ("X_LONGT", "attribute", "number", None, "Longitude", None),
     ("FAZ_ACRO", "categorical", "string", None, "Freshwater adaptive zone", None),
     ("MAZ_ACRO", "categorical", "string", None, "Marine adaptive zone", None),
     ("JAZ_ACRO", "categorical", "string", None, "Joint adaptive zone", None),
-    ("CU_ACRO", "attribute", "string", None, "CU acronym", "[agent] DFO CU acronym."),
+    ("CU_ACRO", "attribute", "string", None, "CU acronym", None),
     ("CU_LAT", "attribute", "number", None, "CU centroid latitude", None),
     ("CU_LONGT", "attribute", "number", None, "CU centroid longitude", None),
     ("CU_TYPE", "categorical", "string", None, "CU type", None),
-    ("CU_INDEX", "attribute", "string", None, "CU index", "[agent] CU index number within species."),
-    ("SBJ_ID", "attribute", "integer", None, "Species subject ID", "[agent] Numeric species code (1 Sockeye, 2 Coho, 3 Pink, 4 Chum, 5 Chinook in these data)."),
+    ("CU_INDEX", "attribute", "string", None, "CU index", None),
+    ("SBJ_ID", "attribute", "integer", None, "Species subject ID", None),
     ("IS_INDICATOR", "categorical", "string", None, "Indicator population", None),
-    ("CMNTS", "attribute", "string", None, "Comments", "[agent] Free-text comments from DFO census-site table."),
-    ("EFFECTIVE_DT", "temporal", "string", None, "Effective date", "[agent] Effective date of census-site record, D-Mon-YY."),
+    ("CMNTS", "attribute", "string", None, "Comments", None),
+    ("EFFECTIVE_DT", "temporal", "string", None, "Effective date", "Format D-Mon-YY."),
     ("coordinates_changed", "attribute", "boolean", None, "Coordinates changed", None),
     ("StatArea", "attribute", "string", None, "Statistical area", None),
     ("FULL_CU_IN_PSE", "attribute", "string", None, "CU index (PSE)", None),
@@ -359,14 +366,18 @@ def build_codes(c, dict_df: pd.DataFrame, table: str, source_view: str, vocab: C
                 raise SystemExit(f"code term does not exist in vocab: {term}")
             rows.append({"dataset_id": DATASET_ID, "table_id": table, "column_name": col, "code_value": v,
                          "code_label": v, "code_description": desc, "vocabulary_iri": vocab_iri,
-                         "term_iri": term, "term_type": "skos_concept" if term else None})
+                         "term_iri": term, "term_type": ("owl_class" if col == "SPECIES" else "skos_concept") if term else None})
     return pd.DataFrame(rows)
 
 
 def dfo_definitions() -> dict[str, str]:
-    """Column name -> definition, from DFO's NuSEDS data dictionary. DFO pads some cells with 0xFF."""
-    with DFO_DICTIONARY.open(encoding="latin-1", newline="") as f:
-        return {r["Field Name"].upper(): " ".join(r["Field Definition"].replace("\xff", " ").split()) for r in csv.DictReader(f)}
+    """Column name -> the name of DFO's file and its definition, quoted. DFO pads some cells with 0xFF."""
+    found = {}
+    for source, path, column, _ in DFO_DEFINITIONS:
+        with path.open(encoding="latin-1", newline="") as f:
+            for r in csv.DictReader(f):
+                found.setdefault(r["Field Name"].upper(), f'{source}: "{" ".join(r[column].replace(chr(0xFF), " ").split())}"')
+    return found
 
 
 def build_dict(spec, table: str, psf_meta: dict) -> pd.DataFrame:
@@ -377,7 +388,7 @@ def build_dict(spec, table: str, psf_meta: dict) -> pd.DataFrame:
         if d:
             description = d
         elif name in dfo and name not in DERIVED:
-            description = f'DFO NuSEDS data dictionary: "{dfo[name]}"' + (f" In this file: {desc}" if desc else "")
+            description = dfo[name] + (f" In this file: {desc}" if desc else "")
         else:
             description = desc or f"[agent] {label}."
         rows.append({"dataset_id": DATASET_ID, "table_id": table, "column_name": name, "column_label": label,
@@ -400,7 +411,6 @@ def build_dict(spec, table: str, psf_meta: dict) -> pd.DataFrame:
 
 def decompositions(dict_df: pd.DataFrame) -> pd.DataFrame:
     rows = []
-    gcdfo_v = "gcdfo main @ GitHub (owl:versionInfo 0.0.9)"
     for _, r in dict_df.loc[dict_df.property_iri.notna()].iterrows():
         scope = (("gap", "", *MIXED_COUNT_GAP) if r.column_name in MIXED_COUNT_COLS else
                  ("matched", NS["smn"] + "SpawnerStageContext", "Spawner stage context", ""))
@@ -558,7 +568,7 @@ def stage_package() -> dict:
         "salmon; NuSEDS; escapement; spawner survey; Conservation Unit; Pacific Salmon Explorer",
         "unclassified",
         (f"Source {SRC_DS} retrieved via Zenodo API; md5 verified; column definitions from {META_URL}, "
-         f"and from DFO's NuSEDS data dictionary where the text says so ({NUSEDS_OPEN_DATA}, Open Government Licence - Canada). "
+         f"and from DFO's NuSEDS data dictionary and census-site definitions where the text says so ({NUSEDS_OPEN_DATA}, Open Government Licence - Canada). "
          "PSF cleaning: https://salmonwatersheds.github.io/population-indicators/spawner-surveys/code/1_nuseds_collation.html ; "
          "CU matching: https://github.com/salmonwatersheds/salmon_data_demise/blob/main/code/b_nuseds_cuid_pse.Rmd"),
         C.now_utc()[:10]]
@@ -714,6 +724,10 @@ def stage_graph() -> dict:
     g.add(act, "rdfs:label", L(f"salmon-demo-corpus pipeline build of {SLUG}"), PV)
     g.add(act, "prov:used", SRC_DS, PV)
     g.add(act, "prov:used", f"{C.BASE}distribution/{SLUG}/source-csv", PV)
+    for source, _, _, url in DFO_DEFINITIONS:
+        g.add(act, "prov:used", url, PV)
+        g.add(url, "rdfs:label", L(source), PV)
+        g.add(url, "dcterms:license", "https://open.canada.ca/en/open-government-licence-canada", PV)
     g.add(act, "prov:endedAtTime", L(C.now_utc(), "xsd:dateTime"), PV)
     g.add(act, "prov:wasAssociatedWith", f"{C.BASE}agent/software/metasalmonpy-{ms.__version__}", PV)
     g.add(f"{C.BASE}agent/software/metasalmonpy-{ms.__version__}", "rdf:type", "prov:SoftwareAgent", PV)
@@ -828,7 +842,7 @@ def stage_graph() -> dict:
             if isinstance(note, str) and note:
                 g.add(ci, "skos:editorialNote", L(note), MP)
         elif isinstance(r.term_iri, str) and r.term_iri:
-            g.add(ci, "skos:exactMatch", r.term_iri, MP)
+            g.add(ci, "rdfs:seeAlso", r.term_iri, MP)  # A species code: its term is a class, and not a list entry.
 
     # ---- identity nodes ----------------------------------------------------------------------
     cus = c.execute("""SELECT cuid, any_value(cu_name_pse), any_value(cu_name_dfo), any_value(FULL_CU_IN_PSE),
