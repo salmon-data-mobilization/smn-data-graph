@@ -231,6 +231,40 @@ def test_new_edition_of_a_table_is_no_document_if_its_source_has_a_fault(tmp_pat
     assert 'the quote' not in result.text
 
 
+@pytest.mark.parametrize('fault', ['tables is a text', 'no folder', 'the key is table', 'the source is a text'])
+def test_no_quote_is_tested_while_a_source_has_a_fault(tmp_path, fault):
+    """The fault hid which file is a table. The quote test then told a right guess about a closed row from a wrong
+    one."""
+    texts = []
+    for words in ('Closed Creek', 'Closed Crick'):
+        hold = {'where': '"pop" = \'Closed Creek\'', 'rows': 1, 'open_columns': [], 'why': 'Closed for a test.'}
+        guess = record()
+        guess['evidence'][0] |= {'says': words, 'in': 'leak'}
+        made = {'alpha': source([['Closed Creek', 1990, 41], ['Bear', 1990, 40]], holds=[hold]),
+                'beta': source([['Elk', 1990, 43]], guess, folder='sources')}
+        workspace = make_workspace(tmp_path / words[-3:], made, [question('all', [need()], ['beta/count'])])
+        table = workspace.path('sources/alpha/t.csv')
+        table.write_text(table.read_text(encoding='utf-8') + 'New Creek,1991,42\n', encoding='utf-8')
+        data = tomllib.loads(workspace.read('sources.toml'))
+        for kind in ('tables', 'documents'):
+            for entry in data['beta'][kind].values():
+                entry['file'] = f'beta/{entry["file"]}'
+        data['beta']['documents']['leak'] = {'file': 'alpha/t.csv', 'sha256': sha256(table.read_bytes())}
+        if fault == 'tables is a text':
+            data['alpha']['tables'] = 't.csv'
+        elif fault == 'no folder':
+            del data['alpha']['folder']
+        elif fault == 'the key is table':
+            data['alpha']['table'] = data['alpha'].pop('tables')
+        else:
+            data['alpha'] = 'sources/alpha/t.csv'
+        write_toml(workspace.path('sources.toml'), data)
+        result = workspace.check()
+        assert_fault(result, "source 'alpha'")
+        texts.append(result.text)
+    assert texts[0] == texts[1]
+
+
 @pytest.mark.parametrize('file', ['holds.toml', 'workspace.toml', 'records/river-office.toml', 'questions/{question}'])
 def test_file_of_the_workspace_is_no_file_of_a_publisher(workspace, file):
     """holds.toml as a document told if a name is in a hold. The words of a record are our own words."""

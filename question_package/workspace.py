@@ -96,7 +96,10 @@ def load(path, trusted, vocabulary='main'):
     try:
         for record in ws.records.values():
             ws.attempt(read_rows, ws, record, db)
-            ws.attempt(check_evidence, ws, record)
+            # A source with a fault may not say which files are its tables. A quote test on such a table would answer
+            # guesses about its cells, so no quote is tested before all sources are repaired.
+            if not broken:
+                ws.attempt(check_evidence, ws, record)
     finally:
         db.close()
     ws.attempt(one_meaning_for_a_cell, ws)

@@ -1420,9 +1420,9 @@ def test_rule_between_two_tables_says_that_it_marks_nothing(tmp_path):
     text = package.column('stocks', 'also_counted_in')['column_description']
     assert text.startswith('Other records in this table that count') and 'in another table of the package' in text
     inside, apart = rule_lines(package)
-    assert apart.endswith(' Table stocks has rows of book/stock and book/sport, and table regions has rows of '
-                          'book/region for the same keys. This rule marks nothing between these two tables, and they '
-                          'count the same fish.')
+    assert apart.endswith(' Table stocks has rows of book/sport and book/stock, and table regions has rows of '
+                          'book/region for the same keys. Between these two tables this rule marks nothing and '
+                          'compares no sums: they can count the same fish.')
     assert inside.startswith('- book/sport in book/stock (') and 'Table ' not in inside
 
 
@@ -1451,9 +1451,69 @@ def test_rule_that_works_in_one_table_can_mark_nothing_in_another(tmp_path, case
     partly = ' Only partly: some fish of the part can be outside the whole, and the sums were not compared.'
     # In the first table a row of the part that stays has its mark, so nothing is said about it and the third table.
     assert line == start + (partly if case == 'partly' else '') + ''.join(
-        f' Table sport_only has rows of book/sport, and table {other} has rows of book/total for the same keys. This '
-        f'rule marks nothing between these two tables, and they {"can " if case == "partly" else ""}count the same '
-        'fish.' for other in ('any_gear', 'all_gear'))
+        f' Table sport_only has rows of book/sport, and table {other} has rows of book/total for the same keys. '
+        'Between these two tables this rule marks nothing and compares no sums: they can count the same fish.'
+        for other in ('any_gear', 'all_gear'))
+
+
+@pytest.mark.parametrize('silent', ['part', 'whole', 'both'])
+def test_blank_key_between_two_tables_is_in_the_sheet(tmp_path, silent):
+    """The rows had no key in common, so the sheet said nothing, and the blank row can be the other population."""
+    rows = [['P' if silent == 'whole' else '', 1990, '', 10], ['P' if silent == 'part' else '', 1990, 100, ''],
+            ['R', 1991, 200, 20]]  # the rule must meet a row, or it stops the program
+    records = [record('total', base=CATCH, column='total'),
+               record('sport', base=CATCH, column='sport', fishery='sport')]
+    made = {'book': source(rows, *records, columns=('pop', 'year', 'total', 'sport'))}
+    needs = [need('sport_only', base=CATCH, fishery='sport'), need('all_gear', base=CATCH, fishery='all')]
+    ask = question('catch', needs, ['book/total', 'book/sport'])
+    package = assert_passes(make_workspace(tmp_path, made, [ask], [rule('sport', 'total')]).build('catch')).package
+    line, = rule_lines(package)
+    assert line.endswith(' for the same keys. Between these two tables this rule marks nothing and compares no sums: '
+                         'they can count the same fish. Some rows of book/sport in table sport_only, or of book/total '
+                         'in table all_gear, have a blank key of this rule. For them the program cannot tell.')
+
+
+def test_two_numbers_of_one_row_without_a_species_meet_between_two_tables(tmp_path):
+    """The source does not say which species the row is about, but it is one row, so both numbers are about it."""
+    records = [record(name, base=CATCH, column=name, fishery=fishery, keys={'species': 'fish'})
+               for name, fishery in (('total', 'all'), ('sport', 'sport'))]
+    made = {'book': source([['P', 1990, '', 100, 10], ['P', 1991, 'pink', 100, 10]], *records,
+                           columns=('pop', 'year', 'fish', 'total', 'sport'))}
+    needs = [need('sport_only', base=CATCH, fishery='sport'), need('all_gear', base=CATCH, fishery='all')]
+    ask = question('catch', needs, ['book/total', 'book/sport'])
+    package = assert_passes(make_workspace(tmp_path, made, [ask], [rule('sport', 'total')]).build('catch')).package
+    line, = rule_lines(package)
+    assert line.endswith(' for the same keys. Between these two tables this rule marks nothing and compares no sums: '
+                         'they can count the same fish.')
+
+
+def test_two_blank_keys_in_two_tables_do_not_meet(tmp_path):
+    """Two rows without a population name are not rows of the same population, and they can be."""
+    rows = [['', 1990, 'pink', '', 10], ['', 1990, 'pink', 100, ''], ['R', 1990, 'chum', 200, 20]]
+    records = [record(name, base=CATCH, column=name, fishery=fishery, keys={'species': 'fish'})
+               for name, fishery in (('total', 'all'), ('sport', 'sport'))]
+    made = {'book': source(rows, *records, columns=('pop', 'year', 'fish', 'total', 'sport'))}
+    needs = [need('sport_only', base=CATCH, fishery='sport', species=['pink']),
+             need('all_gear', base=CATCH, fishery='all', species=['pink'])]
+    ask = question('catch', needs, ['book/total', 'book/sport'])
+    package = assert_passes(make_workspace(tmp_path, made, [ask], [rule('sport', 'total')]).build('catch')).package
+    line, = rule_lines(package)
+    assert line.endswith(': total has sport. Some rows of book/sport in table sport_only, or of book/total in table '
+                         'all_gear, have a blank key of this rule. For them the program cannot tell.')
+
+
+def test_order_of_the_parts_of_a_rule_does_not_change_the_sheet(tmp_path):
+    """The digest of the rule was the same, and the sheet named the parts in another order."""
+    names, sheets = ('region', 'stock', 'sport'), []
+    for parts in ('stock sport', 'sport stock'):
+        records = [record(name, base=CATCH, column=name, level='region' if name == 'region' else 'stock')
+                   for name in names]
+        made = {'book': source([['P', 1990, 100, 60, 10]], *records, columns=('pop', 'year', *names))}
+        ask = question('catch', [need('stocks', base=CATCH), need('regions', base=CATCH, level='region')],
+                       ['book/region', 'book/stock'])
+        workspace = make_workspace(tmp_path / parts, made, [ask], [rule(parts, 'region', why='The region has both.')])
+        sheets.append(assert_passes(workspace.build('catch')).package.readme)
+    assert sheets[0] == sheets[1] and 'has rows of book/sport and book/stock, and table' in sheets[0]
 
 
 @pytest.mark.parametrize('case', ['two species', 'another population'])
@@ -1616,6 +1676,18 @@ def test_join_with_a_repeat_on_one_side_stops(tmp_path, side):
                              record(base=RECRUITS, row='one visit'), authority='One')}
     result = join_workspace(tmp_path, left, right, same_source=False).build('pair')
     assert_fault(result, 'join')
+    assert not result.package.folder.exists()
+
+
+def test_join_of_a_row_with_itself_is_a_fault(tmp_path):
+    """Both needs accepted a source that does not state the sex, so each number was paired with itself."""
+    made = {'river': source(series('Bear', numbers(500, 3)), record(sex='?'))}
+    needs = [need('everyone', sex=['both', '?']), need('females', sex=['female', '?'])]
+    ask = question('share', needs, ['river/count'], join={'left': 'females', 'right': 'everyone',
+                                                          'assumption': 'The two counts are of one stock.'})
+    workspace = make_workspace(tmp_path, made, [ask])
+    result = workspace.build('share')
+    assert_fault(result, 'join', 'one row of a source answers both needs')
     assert not result.package.folder.exists()
 
 

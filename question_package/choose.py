@@ -353,6 +353,11 @@ def by_key(rows, columns):
     return groups
 
 
+def unknown_key(column, key):
+    """True for a key of a rule that nobody knows: a blank cell, or a species that only one source row can match."""
+    return blank(key) or column == 'species' and key.startswith('? ')
+
+
 def apply_overlap(ws, question, d):
     """Find all matches of all rules on the full set of selected rows, and only then take rows out.
 
@@ -389,7 +394,7 @@ def apply_overlap(ws, question, d):
                 inside.append((rule['whole'], name, rows, wholes[key]))
         for side, other in ((whole, part), (part, whole)):
             blanks += [(i, column, other.index) for column in rule['on'] for i, key in side[column].items()
-                       if i not in met and (blank(key) or column == 'species' and key.startswith('? '))]
+                       if i not in met and unknown_key(column, key)]
     for (_, *whole), rows in added.items():
         # As fractions: as floats, 200 * 1.005 is less than 201, and exactly 0.5% more counted as too much.
         parts, total = (sum(d.loc[at, 'exact']) for at in (sorted(rows), whole))
@@ -410,6 +415,22 @@ def apply_overlap(ws, question, d):
     d.loc[sorted(too_small), 'group'] = 'parts larger than their whole'
     d['also_counted_in'] = ['; '.join(sorted(set(marks))) or 'none' for marks in d['also_counted_in']]
     return d
+
+
+def same_cells(ws, used):
+    """For each used row whose source cell stands in another used row too: the records of the other rows.
+
+    Two records can read one column, with another year for each number. The number test compares equal years only.
+    """
+    cells, found = {}, {}
+    for i, name, n in zip(used.index, used['record'], used['source_record'], strict=True):
+        record = ws.records[name]
+        cells.setdefault((record['_']['table'].id, record['column'], n), {})[i] = name
+    for rows in cells.values():
+        for i, name in rows.items():
+            if len(rows) > 1:
+                found[i] = {f'{other} (the same cells, with another year)' for other in rows.values() if other != name}
+    return found
 
 
 def select_need(ws, question, need, records):
@@ -433,14 +454,18 @@ def select_need(ws, question, need, records):
     d = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=names)
     if len(d):
         keys = list(zip(d['record'], d['population'], d['part'].fillna(''), d['species'], strict=True))
-        d['same_numbers_as'] = ['; '.join(sorted(twins['names'].get(k, []))) or NO_COPY for k in keys]
         d['why'] = ['; '.join(sorted(set(twins['contradicted'].get(k, [])))) for k in keys]
         d['against'] = [twins['against'].get(k, set()) for k in keys]
-        near = set().union(*(twins['near'].get(k, ()) for k in keys))
         d.loc[d['group'] != '', 'why'] = ''  # a row that is out for another cause keeps that cause
         d.loc[d['why'] != '', 'group'] = 'contradicted'
         d = apply_overlap(ws, question, d)
         d.loc[d['group'] == '', 'group'] = 'used'
+        same = same_cells(ws, d[d['group'] == 'used'])
+        d['copies'] = [{*twins['names'].get(k, ()), *same.get(i, ())} for i, k in zip(d.index, keys, strict=True)]
+        d['same_numbers_as'] = ['; '.join(sorted(copies)) or NO_COPY for copies in d['copies']]
+        near |= {name for k, group in zip(keys, d['group'], strict=True) if group == 'used'
+                 for name in twins['near'].get(k, ())}
+        near |= {name for sides in d.loc[d['group'] == 'contradicted', 'against'] for name, _ in sides}
     for entry in decisions:
         if 'verdict' not in entry:
             mine = d[d['record'] == entry['record']]
@@ -452,7 +477,7 @@ def select_need(ws, question, need, records):
             require(sum(groups.values()) == entry['open_rows'], f'{entry["record"]}: the groups of rows do not add up')
         entry['digest'] = record_digest(ws, ws.records[entry['record']])
         entry['review'] = review_state(ws, 'record', entry['record'], entry['digest'])[0]
-    # `near`: the records that the number test names for a row of the need, also if no need reads them.
+    # `near`: the records that the package names as a copy or as a contradiction, also if no need reads them.
     return dict(need=need, decisions=decisions, rows=d, near=near,
                 used=d[d['group'] == 'used'].sort_values(['record', 'source_record']) if len(d) else d)
 
@@ -477,6 +502,9 @@ def join_rows(question, left, right):
                 f'{where}: a left row has more than one right row from one source')
         for j in found:
             taken[j] += 1
+            require(left.at[i, 'row_id'] != right.at[j, 'row_id'],
+                    f'{where}: one row of a source answers both needs, so it would be its own partner: let the two '
+                    'needs accept different values')
             bases = (left.at[i, 'm_year_basis'], right.at[j, 'm_year_basis'])
             require('?' not in bases, f'{where}: the source does not state the year basis of a row of a pair, so '
                     'nobody knows if the two years are the same')

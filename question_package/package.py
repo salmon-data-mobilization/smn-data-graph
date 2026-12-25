@@ -22,7 +22,7 @@ from metasalmonpy import (sdp_schema, validate_salmon_datapackage, validate_sdp_
 from metasalmonpy.resource_types import format_number_token, numeric_token_lossy
 
 from question_package import sources
-from question_package.choose import GROUPS, NO_COPY, by_key, named_rows, rules_of, species_keys
+from question_package.choose import GROUPS, NO_COPY, named_rows, rules_of, species_keys, unknown_key
 from question_package.sources import blank
 from question_package.terms import LIMITS, NOT_TESTED, ROOT, Fault, det, factor, require, sha256_bytes
 from question_package.workspace import (KEY, public, record_digest, review_state, rule_id, state_of, stop_at,
@@ -72,7 +72,8 @@ TEXT = dict(
     also_counted_in='Other records in this table that count the same fish as this row, or none. Do not add such rows. '
     '"not known": a key of an overlap rule is blank. A row of the other record that it could meet can then say none. '
     'A record in another table of the package is not named here: see the overlap rules in README.md.',
-    same_numbers_as=f'Other series that print the same numbers. "{NO_COPY}" does not show that the evidence is '
+    same_numbers_as='Other series that print the same numbers. "The same cells" are the same column of the source, '
+    f'read by two records with another year for each number. "{NO_COPY}" does not show that the evidence is '
     f'independent. The words also stand where the test could not run: see "not testable" in populations.csv. '
     'A year in which a series has two rows with the same key is not compared. '
     'Only years in which both numbers are above 20 are counted.',
@@ -302,8 +303,9 @@ def write_sdp(ws, result, tables, folder):
                 require(not table[column].astype('string').str.len().gt(LONGEST_CELL).any(),
                         f'{name}: a cell of {column} is longer than 100,000 characters')
     used = used_sources(ws, result)
-    licences = {ws.sources[s]['license'] for s in used}
-    confirmed = all(ws.sources[s]['redistribution'] == 'confirmed' for s in used)
+    quoted = [ws.sources[ws.records[name]['source']] for name in shown_records(result)]  # records.json has their words
+    licences = {source['license'] for source in quoted}
+    confirmed = all(source['redistribution'] == 'confirmed' for source in quoted)
     licence = next(iter(licences)) if confirmed and len(licences) == 1 and licences <= set(SDK_LICENCES) else ''
     years = pd.concat([t['year'] for t in tables.values()])
     dataset = dict(
@@ -332,6 +334,18 @@ def used_sources(ws, result):
     return sorted({s for found in result['needs'].values() for s in found['used']['source'].unique()})
 
 
+def shown_records(result):
+    """The records that records.json has in full: all that are not refused, and all that the question names to refuse.
+
+    A person can only judge a contradiction with both sides. So a record that lost all its rows is here too, and so is
+    the other side, also if it is refused or no need reads it.
+    """
+    decisions = [d for found in result['needs'].values() for d in found['decisions']]
+    return sorted({d['record'] for d in decisions if d['verdict'] != 'refused'}
+                  | {record for d in decisions for record, _ in d.get('against', [])}
+                  | {item['record'] for item in result['question']['expect'].get('refuse', [])})
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Provenance
 # ---------------------------------------------------------------------------------------------------------------------
@@ -350,14 +364,15 @@ def ranges(years):
 
 def left_out(ws, result):
     """What the package leaves out and why. A closed row gives only a count for its hold: no population and no year."""
-    out, tables = [], set()
+    # The holds of each table that the package names: of a judged record, of a copy or a contradiction, and of a rule.
+    out, ruled = [], [name for rule in rules_of(ws, result) for name in (*rule['part'], rule['whole'])]
+    tables = {ws.records[name]['_']['table'] for name in ruled}
 
     def add(need, record, population, species, reason, rows):
         population = '' if blank(population) else population
         out.append([need, record, population, shown(species), reason, len(rows), ranges(rows['year'])])
 
     for name, found in result['needs'].items():
-        # The package names these records as copies. A hold of their tables can close the numbers of an open copy.
         tables |= {ws.records[record]['_']['table'] for record in found['near']}
         rest = found['rows'][found['rows']['group'] != 'used']
         kinds = rest.groupby([*POPULATION, 'group', 'why'], dropna=False)
@@ -386,7 +401,7 @@ def populations(ws, result):
     for name, found in result['needs'].items():
         for (record, population, species), part in found['used'].groupby(POPULATION, dropna=False):
             series = {(record, population, p, species) for p in part['part'].fillna('')}
-            copies = sorted({copy for one in series for copy in ws.twins['names'].get(one, [])})
+            copies = sorted(set().union(*part['copies']))
             # Age classes with few fish are often not testable: the cell names them, or it would say too much.
             blind = sorted(one[2] or 'rows without a part' for one in series - tested - {*ws.twins['names']})
             out.append(dict(
@@ -493,22 +508,20 @@ def write_provenance(ws, result, tables, folder):
     out.mkdir(parents=True)
     (out / 'question.toml').write_text(question['_']['text'], encoding='utf-8')
     decisions = [d for found in result['needs'].values() for d in found['decisions']]
-    # A person can only judge a contradiction with both sides. So a record that lost all its rows is here too, and so
-    # is the other side, also if it is refused or no need reads it.
-    kept = {d['record'] for d in decisions if d['verdict'] != 'refused'}
-    kept |= {record for d in decisions for record, _ in d.get('against', [])}
     records = []
-    for name in sorted(kept | {item['record'] for item in question['expect'].get('refuse', [])}):
+    for name in shown_records(result):
         digest = record_digest(ws, ws.records[name])
         state = review_state(ws, 'record', name, digest)[0]
         records.append(dict(public(ws.records[name]), sha256=digest, review=state))
     det.write_json(out / 'records.json', records)
-    rows = []
-    for table in sorted({ws.records[name]['_']['table'] for name in kept}, key=lambda t: (t.source, t.name)):
+    rows, used = [], {ws.records[d['record']]['_']['table'] for d in decisions if d.get('used')}
+    for table in sorted({ws.records[name]['_']['table'] for name in shown_records(result)},
+                        key=lambda t: (t.source, t.name)):
         source = ws.sources[table.source]
         documents = '; '.join(f'{entry["file"]} {entry["sha256"]}' for _, entry in sorted(source['documents'].items()))
         rows.append(dict(
-            source=table.source, table=table.name, title=source['title'], publisher=source['publisher'],
+            source=table.source, table=table.name, gives_rows='yes' if table in used else 'no',
+            title=source['title'], publisher=source['publisher'],
             citation=source['citation'], landing_page=source['landing_page'], licence=source['license'],
             redistribution=source['redistribution'], file_name=table.file, sha256=table.sha256,
             publisher_file=table.publisher_file, documents=documents))
@@ -602,29 +615,44 @@ def top(counter, limit=8):
 
 
 def two_tables(ws, result, rule):
-    """A sentence for each two tables, one with the part and one with the whole: a rule works inside one table.
+    """The sentences for two tables, one with the part and one with the whole: a rule works inside one table.
 
-    It stands only for used rows that meet by the keys of the rule. A row of the part that has its whole in its own
-    table has its mark there.
+    They stand only for used rows that meet by the keys of the rule, or that can meet because a key is blank. The keys
+    do not have the sex, the origin or the fishery of a row, so nobody knows for sure that the rows are the same fish.
+    A row of the part that has its whole in its own table has its mark there.
     """
+    whole, out = rule['whole'], []
+
     def keys(found, part, name):
         rows = found['used'][found['used']['record'] == name]
-        return {*by_key(species_keys(ws, rule, part, named_rows(rule, name, rows)), rule['on'])}
+        rows = species_keys(ws, rule, part, named_rows(rule, name, rows))[rule['on']]
+        return {tuple(None if blank(key) else key for key in row) for row in rows.itertuples(index=False, name=None)}
 
-    out = []
     for (one, near), (other, far) in permutations(result['needs'].items(), 2):
-        parts = [part for part in rule['part']
-                 if (keys(near, part, part) & keys(far, part, rule['whole'])) - keys(near, part, rule['whole'])]
-        if parts:
-            out.append(f' Table {one} has rows of {" and ".join(parts)}, and table {other} has rows of '
-                       f'{rule["whole"]} for the same keys. This rule marks nothing between these two tables, and they '
-                       f'{"can " if rule.get("partly") else ""}count the same fish.')
+        meet, unknown = [], []
+        for part in sorted(rule['part']):
+            mine, own, others = keys(near, part, part), keys(near, part, whole), keys(far, part, whole)
+            both = {key for key in mine & others if None not in key}
+            if both - own:
+                meet.append(part)
+            dark = {key for key in (mine | others) - both if any(map(unknown_key, rule['on'], key))}
+            if mine and others and not own and dark:
+                unknown.append(part)
+        if meet:
+            out.append(f' Table {one} has rows of {" and ".join(meet)}, and table {other} has rows of {whole} for the '
+                       'same keys. Between these two tables this rule marks nothing and compares no sums: they can '
+                       'count the same fish.')
+        if unknown:
+            out.append(f' Some rows of {" and ".join(unknown)} in table {one}, or of {whole} in table {other}, have a '
+                       'blank key of this rule. For them the program cannot tell.')
     return ''.join(out)
 
 
 def table_sheet(ws, found, table):
     """The part of the reading sheet for the table of one need."""
     used, cells = found['used'], found['terms']
+    blanks = {key: test.any() for key, test in (('population', used['population'].isna()),
+                                               ('species', used['species'].eq('?')))}
     # Two species in one river are two populations, as in populations.csv.
     names = zip(used['population'], used['species'], strict=True)
     used = used.assign(population=[None if blank(name) else (name, species) for name, species in names])
@@ -675,7 +703,7 @@ def table_sheet(ws, found, table):
               + (d['reason'] or top(Counter(rest['group'][rest['record'] == d['record']])))
               for d in found['decisions'] if d['verdict'] != 'refused' and not d.get('used')]
     if unused:
-        out += ['', 'Sources with no row in the package:', *capped(unused, 12, 'decisions.csv')]
+        out += ['', 'Sources with no row in this table:', *capped(unused, 12, 'decisions.csv')]
     gaps = Counter(f for cell in table['not_stated'] if cell != 'none' for f in cell.split('; '))
     out += ['', f'Not stated by the source: {top(gaps) or "nothing"}.']
     if 'm_scale' in used:
@@ -692,9 +720,13 @@ def table_sheet(ws, found, table):
               for source, part in decades.nunique().groupby(level='source')]
     out.append('Populations in each decade, for each source (two sources can name the same fish): '
                + '. '.join(counts) + '.')
+    if blanks['species']:
+        out.append('In each number of populations, a species that the source does not state counts as one more '
+                   'species.')
     by_year = used.groupby(['source', 'year'])['population'].agg(lambda part: frozenset(part.dropna()))
     if by_year.groupby(level='source').nunique().gt(1).any():
-        out.append('The set of populations changes over time. '
+        not_known = ', or is not known in some years' if any(blanks.values()) else ''
+        out.append(f'The set of populations changes over time{not_known}. '
                    'Do not add or average over populations by year without a fixed set.')
     if 'source_flag' in table:
         flags = Counter(flag if len(flag) <= 80 else f'{flag[:80]}…' for flag in table['source_flag'].dropna())

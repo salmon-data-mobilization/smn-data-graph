@@ -264,6 +264,28 @@ def test_licence_of_a_source_that_nobody_confirmed_is_no_licence_of_the_package(
     assert (source_row['licence'], source_row['redistribution']) == ('CC-BY-4.0', 'unconfirmed')
 
 
+@pytest.mark.parametrize('case', ['another licence', 'not confirmed', 'the same'])
+@pytest.mark.parametrize('kind', ['expected refusal', 'no row', 'contradiction'])
+def test_licence_of_the_package_holds_for_each_source_that_it_quotes(tmp_path, kind, case):
+    """records.json had the words of a source with all rights reserved, and the package said CC-BY-4.0."""
+    free = {'license': 'CC-BY-4.0', 'redistribution': 'confirmed'}
+    other = {'another licence': free | {'license': 'All rights reserved'}, 'the same': free,
+             'not confirmed': free | {'redistribution': 'unconfirmed'}}[case]
+    same = numbers(1000)
+    rows, meaning = {'expected refusal': (series('Hart', numbers(5000)), record(level='area')),
+                     'no row': ([['Hart', 1990, '']], record()),
+                     'contradiction': (series('Bear Lake', same), record(sex='female'))}[kind]
+    sources = {'a': source([*series('Bear', same), *series('Elk', numbers(3000))], **free),
+               'b': source(rows, meaning, **other)}
+    refuse = [{'record': 'b/count', 'facets': ['level']}] if kind == 'expected refusal' else None
+    ask = question('all', [need()], ['a/count'], refuse)
+    package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
+    dataset, = package.metadata('dataset')
+    assert dataset['license'] == ('CC-BY-4.0' if case == 'the same' else '')
+    assert [(row['source'], row['gives_rows']) for row in package.provenance('sources.csv')] == [('a', 'yes'),
+                                                                                                ('b', 'no')]
+
+
 # --- Provenance -------------------------------------------------------------------------------------------------------
 
 def test_question_is_copied(packages, fixture_workspace):
@@ -275,9 +297,13 @@ def test_question_is_copied(packages, fixture_workspace):
 def test_sources_csv_lets_a_reader_find_the_source(females):
     rows = [list(row.values()) for row in females.provenance('sources.csv')]
     entries = tomllib.loads((FIXTURE / 'sources.toml').read_text(encoding='utf-8'))
-    # The tables that the package uses, and the one that prints the same numbers with another meaning.
-    assert sorted(row['source'] for row in females.provenance('sources.csv')) == ['coast-digest', 'lake-archive',
-                                                                                  'river-office']
+    # The tables of each record in records.json: some give rows, one prints the same numbers with another meaning, and
+    # the question expects the others to be refused.
+    records = females.provenance_json('records.json')
+    assert {row['source']: row['gives_rows'] for row in females.provenance('sources.csv')} == {
+        'coast-digest': 'no', 'field-survey': 'no', 'lake-archive': 'yes', 'river-office': 'yes',
+        'stream-walks': 'no'}
+    assert {one['id'].split('/')[0] for one in records} == {row[0] for row in rows}
     for name, file, document in (('river-office', 'annual.csv', 'dictionary.txt'),
                                  ('lake-archive', 'broods.csv', 'readme.txt')):
         entry = entries[name]
@@ -553,6 +579,45 @@ def test_holds_of_the_table_of_a_copy_are_in_the_package(tmp_path, years, group)
     assert [row['rows'] for row in package.provenance('left_out.csv') if row['reason'] == line] == ['4']
 
 
+@pytest.mark.parametrize('closed', ['part', 'whole'])
+def test_holds_of_a_table_that_only_a_rule_names_are_in_the_package(tmp_path, closed):
+    """The sheet printed the rule `The catch is a part of the run`, and said that no hold closes a row."""
+    run = {'stage': 'run', 'year_basis': 'return'}
+    hold = {'where': '"year" = \'1995\'', 'rows': 1, 'open_columns': [], 'why': 'Closed for a test.'}
+    held = {closed: [hold]}
+    sources = {'river': source(series('Bear', numbers(1000)), record(**run), holds=held.get('whole', [])),
+               'fishery': source(series('Bear', numbers(300)), record(base=CATCH), holds=held.get('part', []))}
+    asks = [question('runs', [need(**run)], ['river/count']), question('catches', [need(base=CATCH)],
+                                                                       ['fishery/count'])]
+    rule = {'part': ['fishery/count'], 'whole': 'river/count', 'on': ['population', 'year'],
+            'why': 'The catch is a part of the run.'}
+    workspace = make_workspace(tmp_path, sources, asks, [rule])
+    package = assert_passes(workspace.build('catches' if closed == 'whole' else 'runs')).package
+    table = {'part': 'fishery', 'whole': 'river'}[closed]
+    assert f'- 1 rows: closed by hold {table}/t#1 (columns that stay open: none): Closed for a test.' in (
+        package.readme.splitlines())
+
+
+@pytest.mark.parametrize('case', ['the row is out', 'a weak copy of a contradicted row'])
+def test_hold_of_a_table_that_the_package_does_not_name_is_not_in_the_sheet(tmp_path, case):
+    """The number test found a copy, but no file named it: the row was out for another cause."""
+    same = numbers(1000)
+    hold = {'where': '"year" >= \'2000\'', 'rows': 2, 'open_columns': [], 'why': 'Closed for a test.'}
+    weak = [*same[:6], *numbers(9999, 6)]  # five or more equal years are a copy, and ten a contradiction
+    out = case == 'the row is out'
+    copy = source(series('Bear W', same if out else weak), record(base=RECRUITS), holds=[hold])
+    rows = [['Bear', year, value, 'F'] for _, year, value in series('Bear', same)] + [['Elk', 1990, 77, 'T']]
+    first = source(rows, record(sex='=sexes', codes={'sex': {'F': 'female', 'T': 'both'}}),
+                   columns=('pop', 'year', 'n', 'sexes'))
+    sources = {'a': first, 'w': copy} | ({} if out else {'b': source(series('Bear L', same), record(base=RECRUITS))})
+    asks = [question('all', [need(sex='both' if out else 'any')], ['a/count']),
+            question('other', [need(base=RECRUITS)], ['w/count'])]
+    package = assert_passes(make_workspace(tmp_path, sources, asks).build('all')).package
+    assert package.counts('a/count') == ({'facet': 12, 'used': 1} if out else {'contradicted': 12, 'used': 1})
+    assert not [name for name, content in package.files().items() if b'w/count' in content]
+    assert '- No hold closes a row of a table that this package names.' in package.readme.splitlines()
+
+
 def test_sheet_says_that_no_hold_closes_a_row_only_of_the_tables_that_it_names(tmp_path):
     hold = {'where': '"pop" = \'Bear\'', 'rows': 1, 'open_columns': [], 'why': 'Closed for a test.'}
     sources = {'a': source([['Elk', 1990, 77]]),
@@ -572,6 +637,52 @@ def test_population_that_is_not_stated_is_counted(tmp_path, blank):
     assert f'Not stated by the source: population: {blank} rows.' in package.readme.splitlines()
     assert Counter((row['population'], row['not_stated']) for row in package.table('fish')) == Counter(
         ('', 'population') if step < blank else ('Bear', 'none') for step in range(12))
+
+
+@pytest.mark.parametrize('silent', ['nothing', 'population', 'species'])
+def test_number_of_populations_says_what_is_not_known(tmp_path, silent):
+    """The set of names changed only because the source does not state one of them."""
+    rows = [['Bear', 1990, 'pink', 101], ['' if silent == 'population' else 'Bear', 1991,
+                                          '' if silent == 'species' else 'pink', 102], ['Elk', 1990, 'pink', 103]]
+    made = source(rows, record(keys={'species': 'fish'}), columns=('pop', 'year', 'fish', 'n'))
+    package = assert_passes(make_workspace(tmp_path, {'a': made}, [question('all', [need()], ['a/count'])])
+                            .build('all')).package
+    lines = package.readme.splitlines()
+    more = 'In each number of populations, a species that the source does not state counts as one more species.'
+    assert (more in lines) == (silent == 'species')
+    line, = [line for line in lines if line.startswith('The set of populations changes over time')]
+    assert line.startswith('The set of populations changes over time. ') == (silent == 'nothing')
+    assert (', or is not known in some years. ' in line) == (silent != 'nothing')
+
+
+def test_two_records_of_one_cell_name_each_other(tmp_path):
+    """One record gave the brood year and the other the return year of one number. Both rows said `no copy found`."""
+    rows = [['Bear', 1990 + step, 1994 + step, value] for step, value in enumerate(numbers(500))]
+    records = [record('by-brood', RECRUITS, keys={'year': 'brood'}),
+               record('by-return', RECRUITS, keys={'year': 'back'}, year_basis='return')]
+    made = {'river': source([*rows, ['Elk', 1990, '', 71]], *records, columns=('pop', 'brood', 'back', 'n'))}
+    ask = question('young', [need(base=RECRUITS)], ['river/by-brood', 'river/by-return'])
+    package = assert_passes(make_workspace(tmp_path, made, [ask]).build('young')).package
+    names = {'river/by-brood': 'river/by-return', 'river/by-return': 'river/by-brood'}
+    assert {(row['record'], row['population'], row['same_numbers_as']) for row in package.table('fish')} == {
+        ('river/by-brood', 'Elk', 'no copy found')} | {
+        (one, 'Bear', f'{other} (the same cells, with another year)') for one, other in names.items()}
+    assert package.population('river/by-brood', 'Bear')[7] == 'river/by-return (the same cells, with another year)'
+    assert '24 rows are in a series that another series repeats' in package.readme
+    assert 'read by two records with another year' in package.column('fish', 'same_numbers_as')['column_description']
+
+
+def test_record_with_rows_in_another_table_has_no_row_in_this_table(tmp_path):
+    """The sheet said `no row in the package` for a record whose rows were in the second table."""
+    rows = [['Bear', 1990, 101, 'F'], ['Bear', 1991, 102, 'F']]
+    made = {'a': source(rows, record(sex='=s', codes={'sex': {'F': 'female'}}), columns=('pop', 'year', 'n', 's')),
+            'b': source([['Elk', 1990, 77]])}
+    asks = question('all', [need('all_fish', sex='both'), need('females', sex='female')], ['a/count', 'b/count'])
+    package = assert_passes(make_workspace(tmp_path, made, [asks]).build('all')).package
+    assert package.counts('a/count', need='females') == {'used': 2}
+    lines = package.readme.splitlines()
+    head = 'Sources with no row in this table:'
+    assert head in lines and lines[lines.index(head) + 1].startswith('- a/count: ')
 
 
 def test_build_json_names_every_input(females, fixture_workspace):
