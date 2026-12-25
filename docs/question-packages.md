@@ -9,7 +9,7 @@ python -m question_package check WORKSPACE [QUESTION] --trusted-holds-sha256 DIG
 python -m question_package build WORKSPACE QUESTION NEW_PACKAGE --trusted-holds-sha256 DIGEST
 ```
 
-`check` lists every fault in a workspace. With a question it also prints each record with its verdict, the reasons, its digest and its review state. `build` runs the same checks first and then writes the package to a new folder. Neither command prints a source value. The exit status is 0 for success, 1 for a fault and 2 for a refusal.
+`check` lists the faults in a workspace: the first one of each record, rule and question. With a question it also prints each record with its verdict, the reasons, its digest and its review state, and the same digest and state for the overlap rules and the join. `build` runs the same checks first, tests the expectations of the question, and then writes the package to a new folder. Neither command prints a source value. The exit status is 0 for success, 1 for a fault and 2 for a refusal.
 
 The program reads the salmon vocabularies (smn and gcdfo) from their `main` branches and records the commits in the package. `--vocabulary snapshot` uses the pinned copies in `competency/snapshots/` and needs no network.
 
@@ -39,7 +39,7 @@ The workspace is a private folder. [`tests/fixtures/question_package/`](../tests
 
 ### Meaning record
 
-A record says what one column means, for all rows or for the rows of one condition (`where`). `means` gives every part of the meaning that applies to the property: stage, level, sex, adjustment, origin, scale, how the number was made, maturity, statistic, year basis, unit, and for some properties length type or fishery. [`question_package/meanings.toml`](../question_package/meanings.toml) lists the permitted values, their shared terms, and in `[applies]` which parts belong to which property. If a question needs a value or a unit factor that this file does not have, add it there: two units without a factor are a fault, never a factor of 1. Four forms are possible:
+A record says what one column means, for all rows or for the rows of one condition (`where`). `means` gives every part of the meaning that applies to the property: stage, level, sex, adjustment, origin, scale, how the number was made, maturity, statistic, year basis, unit, and for some properties length type or fishery. [`question_package/meanings.toml`](../question_package/meanings.toml) lists the permitted values, their shared terms, and in `[applies]` which parts belong to which property. If a question needs a value or a unit factor that this file does not have, add it there. A record whose unit has no factor to the unit of the question is refused, and a factor of 1 is never assumed. Four forms are possible:
 
 - a value of the list;
 - `"?"`: the source does not state it;
@@ -50,23 +50,40 @@ A record says what one column means, for all rows or for the rows of one conditi
 
 A spawner count takes the year basis `spawning`, `return` or `survey`, never `brood`. The shared term for brood year means the year in which the *parents* of the counted fish spawned.
 
+`where` must give true or false for each row that has a number. If a cell that it reads is blank, the result is neither, and the program stops: write `coalesce` or `is null` to say what a blank cell means. A row without a year is never used, and the package counts it.
+
+The program reads CSV files as the publisher made them. A workbook, or a file with a title above its header, needs a CSV copy first. Say in `publisher_file` where the original is.
+
 ### Holds
 
 A hold is a condition on the columns of the source table, not on the names that a record gives them. It closes the full row, except the columns in `open_columns`. It states the exact number of rows that it closes, so a spelling error stops the program. A condition that cannot be decided, because a cell is blank, closes the row.
+
+Three things make a hold too small, and the program cannot see them:
+
+- **A count that comes from the condition itself.** It agrees with every mistake in the condition. Count the rows in another way, for example from a list of all names in the column that a person has read.
+- **Text that is compared as text.** All cells are text, so `10` is less than `9`, and `Bear` is not `BEAR`. Use `cast` for numbers and `lower` for names.
+- **A blank cell inside `concat_ws`, `coalesce`, `CASE` or `IS NOT DISTINCT FROM`.** These give false for a blank cell, so the row stays open. Add a condition for rows whose names are all blank.
 
 Closed cells are removed before any text of a record runs. Only their number appears in a package. A source file can have columns without a name. They stay in the file, but no hold, record or key can read them.
 
 The operator gives the SHA-256 of the approved `holds.toml` on the command line. Keep this digest outside the workspace, with the name of the person who approved it. A deleted or changed hold then stops the program. The digest finds a change. It cannot stop an operator who approves a wrong file.
 
-Before you open a column, think about what it gives together with others. For fish with a fixed life of two years, catch plus spawners gives the recruits.
+Before you open a column, think about what it gives together with others. For fish with a fixed life of two years, catch plus spawners gives the recruits. A package also has the SHA-256 of each source file. If a hold closes only one or two numbers, a reader who has the rest of the file can find them by trial.
+
+### Overlap rules
+
+A rule in `relations.toml` says that the fish of one record (`part`) are also counted in another (`whole`), and on which keys the rows meet. Without a mark, the program keeps the whole and leaves the part out. If a part has another name than its whole, `population` names the part and `whole_population` the whole.
+
+- Rules are not chained. If A is in B and B is in C, also write that A is in C. If not, a year without B shows A and C with no mark.
+- A whole is one record. If a source divides the total over several records, use `partly = true`, which keeps both sides and marks them. If not, the part is compared with only a piece of its whole, and good rows are left out.
 
 ### Question
 
-A question can also say `overlap = "mark"` (keep the parts beside their total and mark them) and can join two of its tables by authority, population, species and year. `[expect]` names at least one record that must answer the question and the nearest one that must not, with the parts of the meaning that must stop it. A build that breaks an expectation stops. This is the competency test for the records of the question.
+Each need has one unit. A question can also say `overlap = "mark"` (keep the parts beside their total and mark them) and can join two of its tables by authority, population, species and year. `[expect]` names at least one record that must answer the question and the nearest one that must not, with the parts of the meaning that must stop it. A build that breaks an expectation stops. This is the competency test for the records of the question.
 
 ### Reviews
 
-A row in `reviews.csv` is bound to a digest, so a change to a record sends it back to "changed after review". `check WORKSPACE QUESTION` prints the digest of each record. The reading of a package is bound to `data_review_sha256` in its `build.json`: after the row is added, build the package again, and its first line names the reader and the date.
+A row in `reviews.csv` is bound to a digest, so a change to a record sends it back to "changed after review". `check WORKSPACE QUESTION` prints the digest of each record. The reading of a package is bound to `data_review_sha256` in its `build.json`, which covers the data, the question and the records that gave rows. After the row is added, build the package again, and its first line names the reader and the date. A review of a join also covers the two needs that it joins. A review of an overlap rule covers the rule only: each record has its own review.
 
 ## What a package contains
 
@@ -76,15 +93,16 @@ A row in `reviews.csv` is bound to a digest, so a change to a record sends it ba
 
 A number column gets a shared term only if the term says all that the numbers mean. If "female" or "effective" has no shared term, the cell stays blank and the description names the nearest term with a warning. The same applies if the term states a limit that the numbers do not have: a count with jacks does not get a term that says "adult".
 
-If two sources print the same numbers under different meanings, both are left out and a person must decide. The program does not say which one is wrong.
+If two sources print the same numbers under different meanings, both are left out and a person must decide. The program does not say which one is wrong. This test needs ten or more equal years. It does not compare the scale, the level or how the numbers were made, and it does not compare spawners, run and returning adults with each other, because two correct sources can agree there. In these cases the rows stay, and the package names the other source.
 
 ## What the program cannot find
 
 - A valid but wrong meaning, if no second source prints the same numbers.
 - A printed zero that means "not surveyed", if no other column shows it.
 - Something that the source does not mention, for example the age of the fish or a change of method.
-- An open table that repeats closed numbers.
+- An open table that repeats closed numbers. If the `README.md` of a package names a copy and also names closed rows, check that the copy does not print the closed years or stocks.
 - A quote that is exact but leaves out an exception that stands elsewhere.
-- Two sources that count the same fish, if no rule says so and the numbers differ.
+- Two sources that count the same fish, if no rule says so and the numbers differ. One group that is the sum of two others is such a case.
+- A place. A question cannot name a region, so keep sources about other regions out of its workspace.
 
 The person who reads the package is the control for these.
