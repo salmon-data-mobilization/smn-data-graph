@@ -360,10 +360,23 @@ def test_same_numbers_with_another_meaning_leave_both_sides_out(meanings, name):
     """The program cannot know which label is wrong, so it uses neither and names the facets."""
     for side, other, place in ((f'{name}-a', f'{name}-b', 'south'), (f'{name}-b', f'{name}-a', 'north')):
         assert meanings.counts(f'{side}/count') == {'contradicted': 12}
-        rows = meanings.left_out(f'{side}/count', f'{other}/count', f'{name} {place}', *MEANINGS[name][2])
+        facets = 'another ' + ', '.join(MEANINGS[name][2])  # the id of a record can have the name of a facet
+        rows = meanings.left_out(f'{side}/count', f'{other}/count', f'{name} {place}', facets)
         assert total(rows) == 12
     assert not any(row['source'].startswith(f'{name}-') for table in ('fish', 'catch', 'children')
                    for row in meanings.table(table))
+
+
+def test_same_numbers_in_another_unit_leave_both_sides_out(tmp_path):
+    """A catch in kilograms and a catch in grams cannot be the same numbers."""
+    sources = {'kilo': source(series('North', numbers(300)), record(base=CATCH, unit='kg')),
+               'gram': source(series('South', numbers(300)), record(base=CATCH, unit='g')),
+               'free': source([['Free', 1990, 77]], record(base=CATCH, unit='kg'))}
+    ask = question('all', [need(base=CATCH, unit='kg')], ['free/count'])
+    package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
+    for name in ('kilo', 'gram'):
+        assert package.counts(f'{name}/count') == {'contradicted': 12}
+        assert total(package.left_out(f'{name}/count', 'unit')) == 12
 
 
 @pytest.mark.parametrize('name', [name for name, case in MEANINGS.items() if not case[2]])
@@ -540,10 +553,13 @@ def test_row_of_a_contradicted_series_that_is_out_for_another_cause_keeps_that_c
     assert (missing['rows'], missing['years']) == ('1', '2010')
 
 
+@pytest.mark.parametrize('values', [numbers(20001), list(range(20001, 20013))], ids=['rounded', 'flat'])
 @pytest.mark.parametrize('exact, rounded', [('aa', 'zz'), ('zz', 'aa')])
-def test_names_of_the_sources_do_not_change_the_number_test(tmp_path, exact, rounded):
-    """A copy that is rounded to 50 was found only if the exact source came first in the order of the names."""
-    values = numbers(20001)
+def test_names_of_the_sources_do_not_change_the_number_test(tmp_path, exact, rounded, values):
+    """A copy that is rounded to 50 was found only if the exact source came first in the order of the names.
+
+    The same holds for a copy that the rounding makes flat: it has one value where the exact source has twelve.
+    """
     sources = {exact: source(series('P', values)), 'free': source([['R', 1990, 77]]),
                rounded: source(series('Q', [round(value / 50) * 50 for value in values]), record(sex='female'))}
     workspace = make_workspace(tmp_path, sources, [question('all', [need()], ['free/count'])])
@@ -563,6 +579,25 @@ def test_column_that_does_not_state_the_facet_explains_no_contradiction(tmp_path
     package = assert_passes(workspace.build('all')).package
     assert package.counts('aa/count') == package.counts('bb/total') == {'contradicted': 12}
     assert package.counts('bb/silent') == {'used': 12}
+
+
+@pytest.mark.parametrize('case', ['third meaning', 'other population', 'other numbers'])
+def test_column_explains_a_contradiction_only_with_these_numbers_this_population_and_this_meaning(tmp_path, case):
+    """Source aa says females and the column n of bb says both sexes. The column m of bb explains nothing here."""
+    first, second = numbers(5001), numbers(9001)
+    rows = [['P', 1990 + step, n, second[step] if case == 'other numbers' else n] for step, n in enumerate(first)]
+    if case == 'other population':
+        rows = [[name, year, n if name == 'P' else '', m if name == 'Q' else '']
+                for name in 'PQ' for _, year, n, m in rows]
+    sex = 'male' if case == 'third meaning' else 'female'
+    two = [record('total', column='n'), record('other', column='m', sex=sex)]
+    sources = {'aa': source(series('P', first), record(sex='female')), 'free': source([['R', 1990, 77]]),
+               'bb': source(rows, *two, columns=('pop', 'year', 'n', 'm')),
+               'cc': source(series('P', second), record(sex='female'))}
+    workspace = make_workspace(tmp_path, sources, [question('all', [need()], ['free/count'])])
+    package = assert_passes(workspace.build('all')).package
+    assert package.counts('aa/count') == {'contradicted': 12}
+    assert package.counts('bb/total')['contradicted'] == 12
 
 
 def test_catch_year_and_calendar_year_of_a_catch_are_the_same_year(tmp_path):
@@ -791,6 +826,14 @@ def test_join_with_a_repeat_on_one_side_stops(tmp_path, side):
     assert not result.package.folder.exists()
 
 
+def test_blank_key_gives_no_partner_in_a_join(tmp_path):
+    """Two rows without a population name are not rows of the same population."""
+    left = {'left': source([['P', 1990, 51], ['', 1991, 52]], authority='One')}
+    right = {'right': source([['P', 1990, 151], ['', 1991, 152]], record(base=RECRUITS), authority='One')}
+    package = assert_passes(join_workspace(tmp_path, left, right, same_source=False).build('pair')).package
+    assert [unit['year'] for unit in package.table('units')] == ['1990']
+
+
 def test_join_takes_the_recruits_on_the_left_or_on_the_right(tmp_path):
     """With the recruits on the left the build stopped: `brood and spawning are not the same year`."""
     both = source([['P', 1990, 51, 151]], record(), record('young', base=RECRUITS, column='m'),
@@ -941,6 +984,10 @@ def test_meaning_without_a_compound_term_names_its_limits(tmp_path):
     assert f'The value: {text}' in package.readme
     links = package.provenance_path('links.nq').read_text(encoding='utf-8')
     assert text.replace('"', '\\"') in links, 'a quote mark is written as \\" in N-Quads'
+    plain = make_workspace(tmp_path / 'plain', {'alpha': source(series('P', [601, 602]), record(base=LENGTH))},
+                           [question('all', [need(base=LENGTH)], ['alpha/count'])])
+    text = assert_passes(plain.build('all')).package.column('fish', 'value')['column_description']
+    assert 'sex:' not in text and 'origin:' not in text, 'both sexes and all origins together are no limit'
 
 
 def test_only_a_constant_meaning_goes_into_the_term_cells(terms):

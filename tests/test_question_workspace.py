@@ -874,6 +874,11 @@ def test_two_rules_that_differ_in_a_population_have_two_ids(workspace):
     (HARVEST, 'no_near_miss = "No other source in this folder prints a catch."', 'no_near_miss = ""',
      ['no_near_miss']),
     ('questions/hatchery-spawners.toml', 'use = []', 'use = ["coast-digest/spawners"]', ['none', 'use']),
+    (FEMALES, 'facets = ["level"]', 'facets = []', ['refuse', 'facets']),
+    (FEMALES, 'facets = ["level"]', 'facets = ["levle"]', ['refuse', 'facets']),
+    (FEMALES, 'facets = ["level"]', 'facets = ["level"], need = "spawners"', ['refuse', 'name a need']),
+    (FEMALES, 'record = "field-survey/counts"', 'record = "catch-book/total"',
+     ['refuse', 'catch-book/total', 'property']),
 ])
 def test_fault_in_a_question(workspace, file, old, new, words):
     assert_fault(plant(workspace, file, old, new), file, *words)
@@ -918,6 +923,9 @@ def shown(workspace, name=RECORD):
     ({'date': '2 January 2030'}, ['date']),
     ({'date': '2030-13-02'}, ['date']),
     ({'kind': 'package', 'id': 'effective-females', 'reviewer_family': 'family-two'}, ['package', 'person']),
+    ({'reviewer': ' '}, ['filled']),
+    ({'test': 'no-such-question'}, ['test', 'question']),
+    ({'test_output_sha256': 'b' * 63}, ['digest']),
 ])
 def test_fault_in_reviews(workspace, change, words):
     write_csv(workspace.path('reviews.csv'), [review(**change)])
@@ -971,9 +979,10 @@ def test_accept_by_the_family_of_the_author_changes_no_state(workspace):
 
 def line_of(workspace, question, start):
     """The digest and the line that `check` prints for a join or an overlap rule."""
-    line, = [line for line in assert_passes(workspace.check(question)).out.splitlines() if line.startswith(start)]
-    digest, = re.findall(r'\b[0-9a-f]{64}\b', line)
-    return digest, line
+    lines = [line for line in assert_passes(workspace.check(question)).out.splitlines() if line.startswith(start)]
+    assert len(lines) == 1, f'check prints {len(lines)} lines that start with {start}'
+    digest, = re.findall(r'\b[0-9a-f]{64}\b', lines[0])
+    return digest, lines[0]
 
 
 def test_check_prints_the_digest_and_the_state_of_a_join_and_of_a_rule_of_the_question(workspace):
@@ -1033,6 +1042,27 @@ def test_digest_of_a_record_follows_everything_that_gives_its_meaning(workspace,
     now, text = shown(workspace)
     assert (now != digest) is changed
     assert ('changed after review' if changed else 'approved for internal use') in text
+
+
+@pytest.mark.parametrize('part', ['value', 'measure', 'term'])
+def test_digest_of_a_record_follows_the_closed_list_and_the_vocabulary(workspace, other_program, part):
+    """A review is of a meaning. A new label, a new limit of the compound term or a new definition is a new meaning."""
+    digest, _ = shown(workspace)
+    if part == 'term':
+        pins = other_program / 'competency/snapshots/class-hierarchy.json'
+        pin = next(pin for pin in json.loads(pins.read_text(encoding='utf-8')) if pin['source'] == 'gcdfo')
+        file = pins.parent / pin['commit'] / 'gcdfo.ttl'
+        more = f'\n<{GCDFO}SpawnerAbundance> <http://www.w3.org/2004/02/skos/core#definition> "a second definition" .\n'
+        file.write_bytes(file.read_bytes() + more.encode('utf-8'))
+        now = hashlib.sha256(file.read_bytes()).hexdigest()
+        pins.write_text(pins.read_text(encoding='utf-8').replace(pin['sha256'], now), encoding='utf-8')
+    else:
+        file = other_program / 'question_package/meanings.toml'
+        text = file.read_text(encoding='utf-8')
+        old, new = ('"females only"', '"female fish"') if part == 'value' else ('maturity = "adults", scale', 'scale')
+        assert old in text
+        file.write_text(text.replace(old, new), encoding='utf-8')
+    assert shown(workspace)[0] != digest
 
 
 def test_new_words_in_the_gate_do_not_end_an_approval(workspace):

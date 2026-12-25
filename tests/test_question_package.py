@@ -327,8 +327,8 @@ def test_left_out_csv_tells_what_a_refused_record_has(females):
 def test_closed_rows_are_one_line_for_each_hold(females):
     for why, number in (('The owners of this stock keep its numbers closed.', '12'),
                         ('A study tests its forecast on these years.', '3')):
-        row, = [row for row in females.provenance('left_out.csv') if why in row['reason']]
-        assert (row['rows'], row['population'], row['years']) == (number, '', '')
+        rows = [row for row in females.provenance('left_out.csv') if why in row['reason']]
+        assert [(row['rows'], row['population'], row['years']) for row in rows] == [(number, '', '')]
 
 
 def test_populations_csv(packages):
@@ -429,6 +429,10 @@ def test_build_json_names_every_input(females, fixture_workspace):
     assert head.stdout.strip() + ('-dirty' if changed else '') in values
     assert {duckdb.__version__, 'metasalmonpy', 'pandas', 'pyoxigraph'} <= values
     assert any('taxon' in value.lower() for value in values), 'it must say that taxon addresses were not tested'
+
+
+def test_build_json_says_what_the_second_reading_compares(females):
+    content = females.provenance_json('build.json')
     compared = [value for value in content['not_tested'] if 'second reading compares' in value]
     assert compared and all(word in compared[0] for word in ('printed value', 'year', 'population', 'species'))
     assert not any('person' in value for value in content['not_tested']), 'the first line of README.md says it'
@@ -542,17 +546,46 @@ def test_reading_sheet_counts_only_rows_that_another_record_also_counts(tmp_path
 def test_reading_sheet_counts_the_populations_of_each_source_and_compares_their_names(tmp_path):
     """Alpha and beta name the same fish, so their names are not added. Beta has one population in each decade, but
     not the same one."""
-    sources = {'alpha': source(series('Bear', [41, 42, 43], first=1998) + series('Elk', [51, 52], first=1998)),
+    sources = {'alpha': source(series('Bear', [41, 42, 43], first=1998) + series('Elk', [51, 52, 53], first=1998)),
                'beta': source(series('Bear Lake', [61, 62], first=1998) + series('Elk Lake', [71, 72], first=2000))}
     ask = question('all', [need()], ['alpha/count', 'beta/count'])
     text = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package.readme
-    assert 'alpha: 1990s: 2; 2000s: 1' in text and 'beta: 1990s: 1; 2000s: 1' in text
+    assert 'alpha: 1990s: 2; 2000s: 2' in text and 'beta: 1990s: 1; 2000s: 1' in text
     assert '1990s: 3' not in text and 'two sources can name the same fish' in text
     assert 'The set of populations changes over time.' in text
     steady = {'alpha': source(series('Bear', [41, 42, 43], first=1998) + series('Elk', [51, 52, 53], first=1998))}
     ask = question('steady', [need()], ['alpha/count'])
     text = assert_passes(make_workspace(tmp_path / 'steady', steady, [ask]).build('steady')).package.readme
     assert 'alpha: 1990s: 2; 2000s: 2' in text and 'The set of populations changes over time.' not in text
+
+
+def test_reading_sheet_has_each_count_in_the_line_that_says_what_it_counts(packages):
+    """A looser test finds the number 5 in any line. Here each line is whole, with its counts in their order."""
+    lines = packages['recruits-per-spawner'].readme.splitlines()
+    for line in (
+            '## Table spawners: 68 rows',
+            '50 rows are in a series that another series repeats. These sources print the same numbers. Count them as '
+            'one line of evidence. See populations.csv.',
+            '- field-survey/counts (proposed): 5 rows, 3 populations, 1990 to 1992, 1 zero values. One row: one value '
+            'for this stock and year',
+            'Not stated by the source: made_by: 63 rows; origin: 44 rows; adjustment: 5 rows; maturity: 5 rows; scale: '
+            '5 rows; sex: 5 rows.',
+            'Left out: contradicted: 12 rows; other species: 2 rows; value missing: 2 rows; left out by the record: '
+            '1 rows; no year: 1 rows. See left_out.csv.',
+            '## Table units: 35 rows'):
+        assert line in lines, line
+
+
+def test_long_lists_of_the_reading_sheet_end_with_the_number_of_the_rest(tmp_path):
+    """The sheet stays short. It says how many entries it does not show, and where they are."""
+    flags = [['P', 1990 + step, 41 + step, f'flag {step}'] for step in range(6)]
+    sources = {'used': source(flags, record(keys={'flag': 'note'}), columns=('pop', 'year', 'n', 'note'))}
+    sources |= {f'other{step}': source([['P', 1990, 51 + step]], record(sex='female')) for step in range(10, 23)}
+    ask = question('all', [need(sex='both')], ['used/count'], [{'record': 'other10/count', 'facets': ['sex']}])
+    other = question('other', [need(sex='female')], ['other10/count'])
+    text = assert_passes(make_workspace(tmp_path, sources, [ask, other]).build('all')).package.readme
+    assert 'flag 4: 1 rows; and 1 more: see the CSV files.' in text, 'six flags, and five are shown'
+    assert 'other21/count: sex: needs both, source says female\n- and 1 more: see decisions.csv' in text
 
 
 def test_reading_sheet_cuts_a_long_source_flag(tmp_path):
@@ -622,8 +655,9 @@ def test_reading_counts_if_the_author_of_the_records_is_also_a_person(tmp_path, 
 
 def test_reading_sheet_gives_the_words_of_the_source_for_how_the_numbers_were_made(packages):
     """It printed `stated_outside_the_list: 1 rows`. The words of the source were only in records.json."""
-    line, = [line for line in packages['stream-spawners'].readme.splitlines() if line.startswith('How the numbers')]
-    assert 'counted: 3 rows' in line and re.search('the source says "[^"]+": 1 rows', line)
+    lines = [line for line in packages['stream-spawners'].readme.splitlines() if line.startswith('How the numbers')]
+    assert len(lines) == 1 and 'counted: 3 rows' in lines[0]
+    assert re.search('the source says "[^"]+": 1 rows', lines[0])
     for package in packages.values():
         assert 'stated_outside_the_list' not in package.readme and 'not_stated:' not in package.readme
 
