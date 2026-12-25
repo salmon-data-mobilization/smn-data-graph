@@ -8,7 +8,7 @@ decision = "Find smolt abundance across programs before comparing year basis, st
 query = '''
 SELECT ?item ?system ?method WHERE {
   ?item sosa:observedProperty ?var ; sosa:hasFeatureOfInterest ?system ; sosa:usedProcedure ?method ; sosa:hasSimpleResult ?value .
-  ?var iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
+  ?var iadopt:hasProperty?/rdf:type?/rdfs:subClassOf* smn:Abundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
 }
 '''
 fixture = '''
@@ -19,10 +19,14 @@ ex:estimate sosa:observedProperty ex:smolt ; sosa:hasFeatureOfInterest ex:system
 ex:near sosa:observedProperty ex:juvenile ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
 ex:smoltCount a ex:SurveyAbundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
 ex:direct sosa:observedProperty ex:smoltCount ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
+ex:smoltAbundance iadopt:hasProperty smn:Abundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
+ex:classEstimate sosa:observedProperty ex:smoltAbundance ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
+gcdfo:SpawnerAbundance rdfs:subClassOf smn:ObservedRateOrAbundance .
+ex:wholeVariable sosa:observedProperty [ iadopt:hasProperty gcdfo:SpawnerAbundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> ] ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
 ex:length sosa:observedProperty [ iadopt:hasProperty ex:lengthProperty ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> ] ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:measure ; sosa:hasSimpleResult 42 .
 '''
-expected = [["ex:estimate", "ex:system", "ex:trapEstimate"], ["ex:direct", "ex:system", "ex:trapEstimate"]]
-near_miss = ["ex:near", "ex:length"]
+expected = [["ex:estimate", "ex:system", "ex:trapEstimate"], ["ex:direct", "ex:system", "ex:trapEstimate"], ["ex:classEstimate", "ex:system", "ex:trapEstimate"]]
+near_miss = ["ex:near", "ex:length", "ex:wholeVariable"]
 terms = [
   "http://vocab.nerc.ac.uk/collection/S11/current/S1173/",
   "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
@@ -42,6 +46,7 @@ commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
 sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"
 
 [shape_cases.positive]
+"ex:classEstimate" = {class = "canonical"}
 "ex:direct" = {class = "legacy", violations = [{shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}]}
 "ex:estimate" = {class = "canonical"}
 
@@ -49,3 +54,4 @@ sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"
 [shape_cases.near_miss]
 "ex:length" = {class = "out-of-kind"}
 "ex:near" = {class = "out-of-kind"}
+"ex:wholeVariable" = {class = "out-of-kind"}
