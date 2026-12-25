@@ -5,7 +5,7 @@ import functools
 import io
 import json
 import re
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import duckdb
@@ -150,7 +150,10 @@ def clean(cell):
 
 def number(cell):
     """The exact value of a printed number, or None if the cell is not a number in the one strict form."""
-    return Decimal(cell.replace(',', '')) if not blank(cell) and NUMBER.fullmatch(cell) else None
+    try:
+        return Decimal(cell.replace(',', '')) if not blank(cell) and NUMBER.fullmatch(cell) else None
+    except InvalidOperation:  # an exponent of 19 digits or more: Decimal cannot hold it
+        return None
 
 
 def year(cell):

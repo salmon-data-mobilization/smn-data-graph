@@ -5,7 +5,7 @@ without a fault, so every record has its rows.
 """
 
 from collections import Counter
-from decimal import Decimal
+from decimal import Decimal, Overflow, localcontext
 
 import pandas as pd
 
@@ -292,7 +292,11 @@ def rows_of(ws, need, record):
     d = info['rows'].copy()
     unit = need['unit'][0]
     by = Decimal(factor(ws.meanings, means['unit'], unit))
-    d['value'] = pd.array([None if blank(n) else float(n * by) for n in d['number']], dtype='Float64').astype('float64')
+    with localcontext() as context:
+        # A row that the record leaves out can hold a number above 1e999999. Its product is infinite, not a fault.
+        context.traps[Overflow] = False
+        values = [None if blank(n) else float(n * by) for n in d['number']]
+    d['value'] = pd.array(values, dtype='Float64').astype('float64')
     d['record'], d['source'], d['authority'] = record['id'], record['source'], record['authority']
     d['unit'], d['printed_unit'] = unit, means['unit']
     d['row_id'] = [f'{record["id"]}#{n}' for n in d['source_record']]

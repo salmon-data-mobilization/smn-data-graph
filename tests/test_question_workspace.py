@@ -777,7 +777,7 @@ def one_table(tmp_path, cells, base=SPAWNERS, **options):
     return make_workspace(tmp_path, {'alpha': made}, [question('all', [need(base=base)], ['alpha/count'])])
 
 
-@pytest.mark.parametrize('cell', BAD_NUMBERS)
+@pytest.mark.parametrize('cell', [*BAD_NUMBERS, '1e' + '9' * 30])
 def test_text_in_a_value_cell_is_a_fault_with_its_record_number(tmp_path, cell):
     """The good row is record 2 and the bad cell is record 3. The cell itself may be secret, so it is not printed."""
     result = one_table(tmp_path, [cell]).check()
@@ -851,7 +851,7 @@ def test_value_outside_its_range_is_a_fault(tmp_path, base, cell, code):
 
 
 @pytest.mark.parametrize('cell, code', [
-    ('2e280', 1), ('1e400', 1), ('9' * 281, 1), ('9e-281', 1), ('1e-400', 1),
+    ('2e280', 1), ('1e400', 1), ('9' * 281, 1), ('9e-281', 1), ('1e-400', 1), ('1e1000000', 1),
     ('9e279', 0), ('1e-280', 0), ('0e400', 0)])
 def test_number_that_a_double_cannot_hold_is_a_fault_with_its_record_number(tmp_path, cell, code):
     """1e400 stopped the number test with `unexpected ...`, and 1e-400 went into a package as a zero."""
@@ -874,6 +874,16 @@ def test_value_that_the_package_cannot_hold_is_a_fault_with_its_record_number(tm
         assert_fault(result, 'alpha', 'count', 'leave_out', whole(1), whole(3))
         assert cell not in result.text
         assert not result.package.folder.exists()
+
+
+@pytest.mark.parametrize('cell', ['1e999999', '1e' + '9' * 30], ids=['product', 'exponent'])
+def test_number_that_no_program_can_hold_may_be_left_out(tmp_path, cell):
+    """The rule is the only way to take such a row out, but the number stopped the build before the rule could work."""
+    rows = [['P', 1980, 77], ['P', 1990, cell]]
+    made = source(rows, record(base=CATCH, unit='kg', leave_out={'where': '"year" = \'1990\'', 'why': 'A reason.'}))
+    ask = question('all', [need(base=CATCH, unit='g')], ['alpha/count'])
+    package = assert_passes(make_workspace(tmp_path, {'alpha': made}, [ask]).build('all')).package
+    assert [row['value'] for row in package.table('fish')] == ['77000']
 
 
 def test_cell_of_more_than_100000_characters_is_a_fault(tmp_path):
@@ -951,6 +961,8 @@ def test_two_rules_that_differ_in_a_population_have_two_ids(workspace):
     (FEMALES, '"lake-archive/escapement"', '"lake-archive/escapment"', ['lake-archive/escapment']),
     (FEMALES, 'record = "field-survey/counts"', 'record = "field-survey/count"', ['field-survey/count']),
     (HARVEST, 'no_near_miss = "No other source in this folder prints a catch."', '', ['expect', 'no_near_miss']),
+    (HARVEST, 'no_near_miss = "No other source in this folder prints a catch."', 'refuse = 5',
+     ['refuse is a list of tables']),
     (HARVEST, 'no_near_miss = "No other source in this folder prints a catch."', 'no_near_miss = ""',
      ['no_near_miss']),
     ('questions/hatchery-spawners.toml', 'use = []', 'use = ["coast-digest/spawners"]', ['none', 'use']),
@@ -958,6 +970,7 @@ def test_two_rules_that_differ_in_a_population_have_two_ids(workspace):
      ['refuse', 'one record or more']),
     (FEMALES, 'facets = ["level"]', 'facets = []', ['refuse', 'facets']),
     (FEMALES, 'facets = ["level"]', 'facets = ["levle"]', ['refuse', 'facets']),
+    (FEMALES, 'facets = ["level"]', 'facets = [["level"]]', ['refuse', 'facets lists']),
     (FEMALES, 'facets = ["level"]', 'facets = ["level"], need = "spawners"', ['refuse', 'name a need']),
     (FEMALES, 'record = "field-survey/counts"', 'record = "catch-book/total"',
      ['refuse', 'catch-book/total', 'property']),

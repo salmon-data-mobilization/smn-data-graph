@@ -1312,7 +1312,7 @@ def test_join_pairs_two_rows_without_a_species_and_the_reading_sheet_counts_thes
         lines = [line for line in package.readme.splitlines() if 'does not state the species' in line]
         if name == 'some':
             assert pairs == {('pink', '1990'), ('not_stated', '1991')}
-            assert len(lines) == 1 and lines[0].startswith('In 1 pairs'), lines
+            assert len(lines) == 1 and ': 1. They are paired' in lines[0], lines
         else:
             assert pairs == {('pink', '1990')} and not lines, lines
 

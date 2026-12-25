@@ -367,7 +367,8 @@ def parse_rows(ws, record, rows, left):
     low = means['property'] in NOT_NEGATIVE or top is not None
     outside = [v is not None and ((low and v < 0) or (top is not None and v > top)) for v in numbers]
     stop_at(where, 'the value is outside the range of its property and unit', at, keep & np.array(outside, dtype=bool))
-    extreme = [v is not None and v != 0 and not SIZES[0] <= abs(v) < SIZES[1] for v in numbers]
+    # copy_abs, not abs: abs rounds, and stops with Overflow above 1e999999.
+    extreme = [v is not None and v != 0 and not SIZES[0] <= v.copy_abs() < SIZES[1] for v in numbers]
     stop_at(where, 'the value is too large or too small for a package (not zero and below 1e-280, or 1e280 or more)',
             at, keep & np.array(extreme, dtype=bool))
     has_number = keep & ~no_number
@@ -625,6 +626,7 @@ def check_expect(ws, q, where):
     check_keys(expect, {'use', 'refuse', 'no_near_miss', 'none'}, f'{where}: expect', {'use'})
     require(isinstance(expect['use'], list) and len({'refuse', 'no_near_miss', 'none'} & expect.keys()) == 1,
             f'{where}: expect has use, and one of refuse, no_near_miss and none')
+    require(isinstance(expect.get('refuse', []), list), f'{where}: expect: refuse is a list of tables')
     for key in ('no_near_miss', 'none'):
         if key in expect:
             text(expect[key], f'{where}: expect: {key}')
@@ -633,7 +635,9 @@ def check_expect(ws, q, where):
             f'{where}: expect: use and refuse each name one record or more')
     for item in expect.get('refuse', []):
         check_keys(item, {'record', 'facets', 'need'}, f'{where}: expect: refuse', {'record', 'facets'})
-        require(isinstance(item['facets'], list) and item['facets'] and set(item['facets']) <= {*FACETS, 'species'},
+        require(isinstance(item['facets'], list) and item['facets']
+                and all(isinstance(facet, str) for facet in item['facets'])
+                and set(item['facets']) <= {*FACETS, 'species'},
                 f'{where}: expect: refuse: facets lists facets of the closed list')
         require(item.get('need', names[0]) in names, f'{where}: expect: refuse: need must name a need')
     named = [*expect['use'], *(item['record'] for item in expect.get('refuse', []))]

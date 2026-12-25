@@ -674,8 +674,8 @@ def silent_pairs(units):
     silent = int(units['species'].eq('not_stated').sum())
     if not silent:
         return []
-    return [f'In {silent} pairs the source does not state the species of the two rows. They are paired by authority, '
-            'population and year alone: check that both rows are about the same species.']
+    return [f'Pairs in which the source does not state the species of the two rows: {silent}. They are paired by '
+            'authority, population and year alone: check that both rows are about the same species.']
 
 
 def reading_sheet(ws, result, tables, review_digest, left):
