@@ -209175,7 +209175,7 @@ corpus:graph\/psf-nuseds-cleaned\/cube {
 		dcterms:source <https://doi.org/10.5281/zenodo.19959144> ;
 		qb:structure corpus:cube\/psf-nuseds-cleaned\/cu-year-largest-estimates\/structure ;
 		a qb:DataSet ;
-		rdfs:comment "Sum of stream-level MAX_ESTIMATE; not infilled, not expanded; not the PSE CU-level abundance series."@en ;
+		rdfs:comment "Sum of stream-level MAX_ESTIMATE; not infilled, not expanded; not the PSE CU-level abundance series. A value of 0 is the number in the source; for the same streams the source can also say that fish were present or that a stream was not inspected. A year in which a Conservation Unit has no observation is not a zero: the source gives no number for it."@en ;
 		rdfs:label "Sum of MAX_ESTIMATE by CU, species, year and estimate classification (PSF cleaned NuSEDS)"@en ;
 		prov:wasDerivedFrom corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_largest_estimates ;
 		def:unitMeasure unit:INDIV .
@@ -315136,20 +315136,20 @@ corpus:graph\/psf-nuseds-cleaned\/mappings {
 	corpus:code\/nuseds\/enumeration-method\/bank-walk dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:VisualGroundCount ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Bank Walk" ;
 		skos:prefLabel "Bank Walk" .
 	corpus:code\/nuseds\/enumeration-method\/based-on-angling-catch dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:EnumerationMethod ;
-		skos:editorialNote "Catch-based index; treat as a CPUE-style index unless more detail is provided. Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Catch-based index; treat as a CPUE-style index unless more detail is provided. Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Based on Angling Catch" ;
 		skos:prefLabel "Based on Angling Catch" .
 	corpus:code\/nuseds\/enumeration-method\/biologist-working-group dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
-		skos:editorialNote "Not a method. Treat as method-unknown unless a specific field/analysis method is documented elsewhere. Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Not a method. Treat as method-unknown unless a specific field/analysis method is documented elsewhere. Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Biologist/Working Group" ;
 		skos:prefLabel "Biologist/Working Group" ;
@@ -315157,76 +315157,76 @@ corpus:graph\/psf-nuseds-cleaned\/mappings {
 	corpus:code\/nuseds\/enumeration-method\/boat dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:VisualGroundCount ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Boat" ;
 		skos:prefLabel "Boat" .
 	corpus:code\/nuseds\/enumeration-method\/broodstock-removal dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:FixedSiteCensusManual ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Broodstock Removal" ;
 		skos:prefLabel "Broodstock Removal" .
 	corpus:code\/nuseds\/enumeration-method\/dead-pitch dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:VisualGroundCount ;
-		skos:editorialNote "Carcass-based visual surveys; often paired with peak/cumulative dead estimation methods. Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Carcass-based visual surveys; often paired with peak/cumulative dead estimation methods. Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Dead Pitch" ;
 		skos:prefLabel "Dead Pitch" .
 	corpus:code\/nuseds\/enumeration-method\/electroshocking dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:ElectrofishingCount ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Electroshocking" ;
 		skos:prefLabel "Electroshocking" .
 	corpus:code\/nuseds\/enumeration-method\/enumeration-by-hatchery dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:FixedSiteCensusManual ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Enumeration by Hatchery" ;
 		skos:prefLabel "Enumeration by Hatchery" .
 	corpus:code\/nuseds\/enumeration-method\/fence dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:FixedSiteCensusManual ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Fence" ;
 		skos:prefLabel "Fence" .
 	corpus:code\/nuseds\/enumeration-method\/fixed-wing-aircraft dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:AerialSurveyCount ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Fixed Wing Aircraft" ;
 		skos:prefLabel "Fixed Wing Aircraft" .
 	corpus:code\/nuseds\/enumeration-method\/float dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:VisualGroundCount ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Float" ;
 		skos:prefLabel "Float" .
 	corpus:code\/nuseds\/enumeration-method\/helicopter dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:AerialSurveyCount ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Helicopter" ;
 		skos:prefLabel "Helicopter" .
 	corpus:code\/nuseds\/enumeration-method\/hydroacoustic-station dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:HydroacousticSonarCount ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Hydroacoustic Station" ;
 		skos:prefLabel "Hydroacoustic Station" .
 	corpus:code\/nuseds\/enumeration-method\/other dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
-		skos:editorialNote "Treat as method-unknown unless a specific field/analysis method is documented elsewhere. Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Treat as method-unknown unless a specific field/analysis method is documented elsewhere. Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Other" ;
 		skos:prefLabel "Other" ;
@@ -315234,63 +315234,63 @@ corpus:graph\/psf-nuseds-cleaned\/mappings {
 	corpus:code\/nuseds\/enumeration-method\/peak-live-and-dead-count dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:VisualGroundCount ;
-		skos:editorialNote "Value is analysis-like; prefer capturing peak/cumulative variants under ESTIMATE_METHOD. Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Value is analysis-like; prefer capturing peak/cumulative variants under ESTIMATE_METHOD. Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Peak Live and Dead Count" ;
 		skos:prefLabel "Peak Live and Dead Count" .
 	corpus:code\/nuseds\/enumeration-method\/redd-counts dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:ReddCount ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Redd Counts" ;
 		skos:prefLabel "Redd Counts" .
 	corpus:code\/nuseds\/enumeration-method\/snorkel dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:VisualSnorkelCount ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Snorkel" ;
 		skos:prefLabel "Snorkel" .
 	corpus:code\/nuseds\/enumeration-method\/spot-checks dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:VisualGroundCount ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Spot Checks" ;
 		skos:prefLabel "Spot Checks" .
 	corpus:code\/nuseds\/enumeration-method\/stream-walk dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:VisualGroundCount ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Stream Walk" ;
 		skos:prefLabel "Stream Walk" .
 	corpus:code\/nuseds\/enumeration-method\/strip-counts dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:VisualGroundCount ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Strip Counts" ;
 		skos:prefLabel "Strip Counts" .
 	corpus:code\/nuseds\/enumeration-method\/tag-recovery dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:MarkRecaptureFieldProgram ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Tag Recovery" ;
 		skos:prefLabel "Tag Recovery" .
 	corpus:code\/nuseds\/enumeration-method\/trap dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:TrapCount ;
-		skos:editorialNote "If trap is non-spanning or efficiency-corrected, use T; fully constraining traps may behave more like fixed-site counting. Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "If trap is non-spanning or efficiency-corrected, use T; fully constraining traps may behave more like fixed-site counting. Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Trap" ;
 		skos:prefLabel "Trap" .
 	corpus:code\/nuseds\/enumeration-method\/walk dcterms:source corpus:mapping\/psf-nuseds-cleaned\/enumeration-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:VisualGroundCount ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_enumeration_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/enumeration-method ;
 		skos:notation "Walk" ;
 		skos:prefLabel "Walk" .
@@ -315298,7 +315298,7 @@ corpus:graph\/psf-nuseds-cleaned\/mappings {
 		rdfs:label "primary_enumeration_method codes" .
 	corpus:code\/nuseds\/estimate-classification\/no-survey-this-year dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-classification ;
 		a skos:Concept ;
-		skos:editorialNote "Absence-of-observation marker, not an estimate type: no survey happened, so no Hyatt classification applies. Deliberately unmapped. Source: metasalmonpy 0.6.0 nuseds_estimate_classification_crosswalk." ;
+		skos:editorialNote "Absence-of-observation marker, not an estimate type: no survey happened, so no Hyatt classification applies. Deliberately unmapped. Source: metasalmonpy 0.6.1 nuseds_estimate_classification_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-classification ;
 		skos:notation "NO SURVEY THIS YEAR" ;
 		skos:prefLabel "NO SURVEY THIS YEAR" ;
@@ -315312,28 +315312,28 @@ corpus:graph\/psf-nuseds-cleaned\/mappings {
 		def:hasGap id:gap\/psf-nuseds-cleaned\/code-estimate-classification-no-survey .
 	corpus:code\/nuseds\/estimate-classification\/presence-absence-type-6 dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-classification ;
 		a skos:Concept ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_classification_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_classification_crosswalk." ;
 		skos:exactMatch gcdfo:Type6 ;
 		skos:inScheme corpus:code\/nuseds\/estimate-classification ;
 		skos:notation "PRESENCE-ABSENCE (TYPE-6)" ;
 		skos:prefLabel "PRESENCE-ABSENCE (TYPE-6)" .
 	corpus:code\/nuseds\/estimate-classification\/relative-abundance-type-3 dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-classification ;
 		a skos:Concept ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_classification_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_classification_crosswalk." ;
 		skos:exactMatch gcdfo:Type3 ;
 		skos:inScheme corpus:code\/nuseds\/estimate-classification ;
 		skos:notation "RELATIVE ABUNDANCE (TYPE-3)" ;
 		skos:prefLabel "RELATIVE ABUNDANCE (TYPE-3)" .
 	corpus:code\/nuseds\/estimate-classification\/relative-abundance-type-4 dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-classification ;
 		a skos:Concept ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_classification_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_classification_crosswalk." ;
 		skos:exactMatch gcdfo:Type4 ;
 		skos:inScheme corpus:code\/nuseds\/estimate-classification ;
 		skos:notation "RELATIVE ABUNDANCE (TYPE-4)" ;
 		skos:prefLabel "RELATIVE ABUNDANCE (TYPE-4)" .
 	corpus:code\/nuseds\/estimate-classification\/relative-abundance-type-5 dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-classification ;
 		a skos:Concept ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_classification_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_classification_crosswalk." ;
 		skos:exactMatch gcdfo:Type5 ;
 		skos:inScheme corpus:code\/nuseds\/estimate-classification ;
 		skos:notation "RELATIVE ABUNDANCE (TYPE-5)" ;
@@ -315341,34 +315341,34 @@ corpus:graph\/psf-nuseds-cleaned\/mappings {
 	corpus:code\/nuseds\/estimate-classification\/relative-constant-multi-year-methods dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-classification ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:EstimateType ;
-		skos:editorialNote "No released concept for the multi-year relative classifications; linked at EstimateType scheme level. Mint a specific term before asserting more. Source: metasalmonpy 0.6.0 nuseds_estimate_classification_crosswalk." ;
+		skos:editorialNote "No released concept for the multi-year relative classifications; linked at EstimateType scheme level. Mint a specific term before asserting more. Source: metasalmonpy 0.6.1 nuseds_estimate_classification_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-classification ;
 		skos:notation "RELATIVE: CONSTANT MULTI-YEAR METHODS" ;
 		skos:prefLabel "RELATIVE: CONSTANT MULTI-YEAR METHODS" .
 	corpus:code\/nuseds\/estimate-classification\/relative-varying-multi-year-methods dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-classification ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:EstimateType ;
-		skos:editorialNote "No released concept for the multi-year relative classifications; linked at EstimateType scheme level. Mint a specific term before asserting more. Source: metasalmonpy 0.6.0 nuseds_estimate_classification_crosswalk." ;
+		skos:editorialNote "No released concept for the multi-year relative classifications; linked at EstimateType scheme level. Mint a specific term before asserting more. Source: metasalmonpy 0.6.1 nuseds_estimate_classification_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-classification ;
 		skos:notation "RELATIVE: VARYING MULTI-YEAR METHODS" ;
 		skos:prefLabel "RELATIVE: VARYING MULTI-YEAR METHODS" .
 	corpus:code\/nuseds\/estimate-classification\/true-abundance-type-1 dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-classification ;
 		a skos:Concept ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_classification_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_classification_crosswalk." ;
 		skos:exactMatch gcdfo:Type1 ;
 		skos:inScheme corpus:code\/nuseds\/estimate-classification ;
 		skos:notation "TRUE ABUNDANCE (TYPE-1)" ;
 		skos:prefLabel "TRUE ABUNDANCE (TYPE-1)" .
 	corpus:code\/nuseds\/estimate-classification\/true-abundance-type-2 dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-classification ;
 		a skos:Concept ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_classification_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_classification_crosswalk." ;
 		skos:exactMatch gcdfo:Type2 ;
 		skos:inScheme corpus:code\/nuseds\/estimate-classification ;
 		skos:notation "TRUE ABUNDANCE (TYPE-2)" ;
 		skos:prefLabel "TRUE ABUNDANCE (TYPE-2)" .
 	corpus:code\/nuseds\/estimate-classification\/unknown dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-classification ;
 		a skos:Concept ;
-		skos:editorialNote "Administrative unknown label. Treat as classification-unknown unless documented elsewhere. Source: metasalmonpy 0.6.0 nuseds_estimate_classification_crosswalk." ;
+		skos:editorialNote "Administrative unknown label. Treat as classification-unknown unless documented elsewhere. Source: metasalmonpy 0.6.1 nuseds_estimate_classification_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-classification ;
 		skos:notation "UNKNOWN" ;
 		skos:prefLabel "UNKNOWN" ;
@@ -315378,7 +315378,7 @@ corpus:graph\/psf-nuseds-cleaned\/mappings {
 	corpus:code\/nuseds\/estimate-method\/addition-subtraction dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:ExpansionMathematicalOperations ;
-		skos:editorialNote "Use explicit companion logic when combining methods; requires base-method context. Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Use explicit companion logic when combining methods; requires base-method context. Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Addition/Subtraction" ;
 		skos:prefLabel "Addition/Subtraction" .
@@ -315392,34 +315392,34 @@ corpus:graph\/psf-nuseds-cleaned\/mappings {
 	corpus:code\/nuseds\/estimate-method\/area-under-the-curve dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:AreaUnderTheCurve ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Area Under the Curve" ;
 		skos:prefLabel "Area Under the Curve" .
 	corpus:code\/nuseds\/estimate-method\/calibrated-time-series dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:CalibratedTimeSeries ;
-		skos:editorialNote "Record calibration source years, diagnostics, and revision history. Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Record calibration source years, diagnostics, and revision history. Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Calibrated Time Series" ;
 		skos:prefLabel "Calibrated Time Series" .
 	corpus:code\/nuseds\/estimate-method\/combined-methods dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:EstimateMethod ;
-		skos:editorialNote "Decompose into components (e.g., sonar + visual apportionment) and apply conservative classification. Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Decompose into components (e.g., sonar + visual apportionment) and apply conservative classification. Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Combined Methods" ;
 		skos:prefLabel "Combined Methods" .
 	corpus:code\/nuseds\/estimate-method\/cumulative-new dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:PeakCountAnalysis ;
-		skos:editorialNote "Legacy dictionary label; mapping is provisional pending local confirmation. Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Legacy dictionary label; mapping is provisional pending local confirmation. Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Cumulative New" ;
 		skos:prefLabel "Cumulative New" .
 	corpus:code\/nuseds\/estimate-method\/expert-opinion dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Expert Opinion" ;
 		skos:prefLabel "Expert Opinion" ;
@@ -315434,48 +315434,48 @@ corpus:graph\/psf-nuseds-cleaned\/mappings {
 	corpus:code\/nuseds\/estimate-method\/lake-expansion dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:ExpansionMathematicalOperations ;
-		skos:editorialNote "Use explicit companion logic when combining methods; requires base-method context. Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Use explicit companion logic when combining methods; requires base-method context. Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Lake Expansion" ;
 		skos:prefLabel "Lake Expansion" .
 	corpus:code\/nuseds\/estimate-method\/mark-recapture-bayesian dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:MarkRecaptureAnalysis ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Mark & Recapture: Bayesian" ;
 		skos:prefLabel "Mark & Recapture: Bayesian" .
 	corpus:code\/nuseds\/estimate-method\/mark-recapture-open-model dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:MarkRecaptureAnalysis ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Mark & Recapture: Open Model" ;
 		skos:prefLabel "Mark & Recapture: Open Model" .
 	corpus:code\/nuseds\/estimate-method\/mark-recapture-petersen dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:MarkRecaptureAnalysis ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Mark & Recapture: Petersen" ;
 		skos:prefLabel "Mark & Recapture: Petersen" .
 	corpus:code\/nuseds\/estimate-method\/multiplication-division dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:ExpansionMathematicalOperations ;
-		skos:editorialNote "Use explicit companion logic when combining methods; requires base-method context. Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Use explicit companion logic when combining methods; requires base-method context. Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Multiplication/Division" ;
 		skos:prefLabel "Multiplication/Division" .
 	corpus:code\/nuseds\/estimate-method\/not-applicable dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Not Applicable" ;
 		skos:prefLabel "Not Applicable" ;
 		def:hasGap id:gap\/psf-nuseds-cleaned\/code-estimate-method-not-applicable .
 	corpus:code\/nuseds\/estimate-method\/other-estimate-method dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Other Estimate Method" ;
 		skos:prefLabel "Other Estimate Method" ;
@@ -315483,62 +315483,62 @@ corpus:graph\/psf-nuseds-cleaned\/mappings {
 	corpus:code\/nuseds\/estimate-method\/peak-live-cum-dead-expansion dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:ExpansionMathematicalOperations ;
-		skos:editorialNote "Legacy label with known ambiguity in operator precedence; confirm component order before interpretation. Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Legacy label with known ambiguity in operator precedence; confirm component order before interpretation. Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "(Peak Live+Cum Dead)*Expansion" ;
 		skos:prefLabel "(Peak Live+Cum Dead)*Expansion" .
 	corpus:code\/nuseds\/estimate-method\/peak-live-cumulative-dead dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:PeakCountAnalysis ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Peak Live + Cumulative Dead" ;
 		skos:prefLabel "Peak Live + Cumulative Dead" .
 	corpus:code\/nuseds\/estimate-method\/peak-live-dead dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:PeakCountAnalysis ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Peak Live + Dead" ;
 		skos:prefLabel "Peak Live + Dead" .
 	corpus:code\/nuseds\/estimate-method\/peak-live-expansion dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:ExpansionMathematicalOperations ;
-		skos:editorialNote "Legacy label with known ambiguity in operator precedence; confirm component order before interpretation. Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Legacy label with known ambiguity in operator precedence; confirm component order before interpretation. Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Peak Live * Expansion" ;
 		skos:prefLabel "Peak Live * Expansion" .
 	corpus:code\/nuseds\/estimate-method\/redd-count dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:ReddExpansionAnalysis ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Redd Count" ;
 		skos:prefLabel "Redd Count" .
 	corpus:code\/nuseds\/estimate-method\/resistivity-counter dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:FixedStationTally ;
-		skos:editorialNote "Enumerated as a device/mode; ensure bypass/coverage/QA metadata are captured. Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Enumerated as a device/mode; ensure bypass/coverage/QA metadata are captured. Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Resistivity Counter" ;
 		skos:prefLabel "Resistivity Counter" .
 	corpus:code\/nuseds\/estimate-method\/sonar-aris dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:HydroacousticModelling ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Sonar-ARIS" ;
 		skos:prefLabel "Sonar-ARIS" .
 	corpus:code\/nuseds\/estimate-method\/sonar-didson dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:HydroacousticModelling ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Sonar-DIDSON" ;
 		skos:prefLabel "Sonar-DIDSON" .
 	corpus:code\/nuseds\/estimate-method\/unknown-estimate-method dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
-		skos:editorialNote "Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Unknown Estimate Method" ;
 		skos:prefLabel "Unknown Estimate Method" ;
@@ -315546,7 +315546,7 @@ corpus:graph\/psf-nuseds-cleaned\/mappings {
 	corpus:code\/nuseds\/estimate-method\/video-counter dcterms:source corpus:mapping\/psf-nuseds-cleaned\/estimate-method ;
 		a skos:Concept ;
 		skos:broadMatch gcdfo:FixedStationTally ;
-		skos:editorialNote "Enumerated as a device/mode; ensure QA review rate and uptime/coverage metadata are captured. Source: metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk." ;
+		skos:editorialNote "Enumerated as a device/mode; ensure QA review rate and uptime/coverage metadata are captured. Source: metasalmonpy 0.6.1 nuseds_estimate_method_crosswalk." ;
 		skos:inScheme corpus:code\/nuseds\/estimate-method ;
 		skos:notation "Video Counter" ;
 		skos:prefLabel "Video Counter" .
@@ -317424,7 +317424,7 @@ corpus:graph\/psf-nuseds-cleaned\/provenance {
 	corpus:activity\/psf-nuseds-cleaned\/build a prov:Activity ;
 		rdfs:comment "Ontology files used: {\"gcdfo\": {\"url\": \"https://raw.githubusercontent.com/dfo-pacific-science/dfo-salmon-ontology/9c05ffab76e89102b155fc48ab00ff8f34338ef1/ontology/dfo-salmon.ttl\", \"path\": \"data/raw/_vocab/gcdfo.ttl\", \"sha256\": \"e7ffcad08fd4043078bfa8ed02fcd72d114b9e0519d14e7f4edbada0a02d721a\"}, \"smn\": {\"url\": \"https://raw.githubusercontent.com/salmon-data-mobilization/salmon-domain-ontology/df2ff25246f8f18b90f1c975f063e5aace570faa/salmon-domain-ontology.ttl\", \"path\": \"data/raw/_vocab/smn.ttl\", \"sha256\": \"c5234232049b747bb4e7059f98fca711270c4db00f111e24d139cf5a41ba84c6\"}}" ;
 		rdfs:label "salmon-demo-corpus pipeline build of psf-nuseds-cleaned" ;
-		prov:endedAtTime "2026-12-25T09:23:15Z"^^xsd:dateTime ;
+		prov:endedAtTime "2026-12-25T10:12:32Z"^^xsd:dateTime ;
 		prov:used <https://doi.org/10.5281/zenodo.19959144> , <https://w3id.org/gcdfo/salmon> , corpus:distribution\/psf-nuseds-cleaned\/source-csv , <https://w3id.org/smn> ;
 		prov:wasAssociatedWith corpus:agent\/software\/metasalmonpy-0.6.1 .
 	corpus:agent\/software\/metasalmonpy-0.6.1 a prov:SoftwareAgent ;

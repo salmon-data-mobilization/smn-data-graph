@@ -5,16 +5,18 @@ import re
 import shutil
 import subprocess
 from collections import Counter
+from pathlib import Path
 
 import pytest
-from pyoxigraph import NamedNode, RdfFormat, Store
+from pyoxigraph import Literal, NamedNode, Quad, RdfFormat, Store
 
 import door
 from pipelines import corpuslib
-from test_register import NS, PREFIXES, ROOT, read
+from test_register import NS, PREFIXES, ROOT, profile_bytes, read
 
 GRAPH = ROOT.parent / 'graph/psf-nuseds-cleaned.trig'
 QUERIES = ROOT.parent / 'queries/psf-nuseds-cleaned'
+METADATA = ROOT.parent / 'packages/psf-nuseds-cleaned/metadata'
 
 
 @pytest.fixture(scope='module')
@@ -22,6 +24,16 @@ def store():
     store = Store()
     store.bulk_load(path=GRAPH, format=RdfFormat.TRIG)
     return store
+
+
+@pytest.fixture(scope='module')
+def snapshots():
+    """The committed smn and gcdfo files, so a check of their terms needs no network."""
+    stores = {}
+    for pin in json.loads((ROOT / 'snapshots/class-hierarchy.json').read_text(encoding='utf-8')):
+        stores[pin['source']] = Store()
+        stores[pin['source']].load(profile_bytes(pin), RdfFormat.TURTLE)
+    return stores
 
 
 def select(store, query):
@@ -128,6 +140,120 @@ def test_points_outside_the_region_are_the_flagged_ones(store):
     assert '719256264' in (ROOT.parent / 'docs/nuseds-graph.md').read_text(encoding='utf-8')
 
 
+def ontology_terms(store):
+    """Every smn and gcdfo address in the statements of a store, in a wrong form too, but not the two ontologies themselves."""
+    found = {node.value for quad in store for node in quad
+             if isinstance(node, NamedNode) and re.match(r'https?://w3id\.org/(smn|gcdfo)(?![\w-])', node.value)}
+    return found - {'https://w3id.org/smn', 'https://w3id.org/gcdfo/salmon'}
+
+
+def unusable(terms, snapshots):
+    """The terms that the committed file of their own ontology does not declare, or retires."""
+    usable = {row['t'].value for source, file in snapshots.items() for row in file.query(PREFIXES + f'''
+        SELECT ?t WHERE {{ ?t a ?type FILTER(STRSTARTS(STR(?t), "{NS[source]}"))
+            FILTER NOT EXISTS {{ ?t <http://www.w3.org/2002/07/owl#deprecated> true }} }}''')}
+    return sorted(terms - usable)
+
+
+def test_every_ontology_term_is_declared_and_not_retired(store, snapshots, capsys):
+    # The smn part of term-status.json is written by hand, so it is checked here too.
+    status = json.loads((ROOT / 'snapshots/term-status.json').read_text(encoding='utf-8'))
+    places = {'the graph': ontology_terms(store),
+              'the smn part of term-status.json': {t for pin in status if pin['source'] == 'smn' for t in pin['checked']}}
+    with capsys.disabled():
+        print('\nLooked up smn and gcdfo terms: ' + ', '.join(f'{len(terms)} in {place}' for place, terms in places.items()) + '.')
+    assert all(places.values()), 'A place has no term, so it was not checked.'
+    faults = {place: unusable(terms, snapshots) for place, terms in places.items()}
+    assert not any(faults.values()), (
+        f'The committed smn or gcdfo file does not declare these terms, or retires them: {faults}. '
+        'If a build used a newer ontology file, move the pin in class-hierarchy.json (docs/competency.md).')
+
+
+@pytest.mark.parametrize('term', [
+    NS['smn'] + 'PopulationInvented', NS['gcdfo'] + 'IntegratedStatusThreeCategory', 'https://w3id.org/smn#Population'])
+def test_term_check_finds_an_invented_a_retired_and_a_miswritten_class(store, snapshots, term):
+    planted = NamedNode('urn:toy:planted')
+    other = 'https://w3id.org/smn-data-graph/release/1'  # Not a term of either ontology, so the check must leave it alone.
+    try:
+        store.load(PREFIXES + f'ex:thing a <{term}> ; rdfs:seeAlso <{other}> .', format=RdfFormat.TURTLE, to_graph=planted)
+        found = unusable(ontology_terms(store), snapshots)
+    finally:
+        store.remove_graph(planted)  # The other tests read the published graph alone.
+    assert found == [term]
+
+
+def mapping_faults(metadata, snapshots):
+    """Compare the mapping files with the ontologies and with the build. Return the number of mapped codes and the faults."""
+    with (metadata / 'dataset.csv').open(encoding='utf-8', newline='') as file:
+        [dataset] = csv.DictReader(file)
+    sets = json.loads((metadata / 'semantic/mapping-sets.json').read_text(encoding='utf-8'))
+    tool = sets['provenance']['metasalmonpy_version']
+    entries = {Path(s['path']).name: s for s in sets['mapping_sets']}
+    listed = {name: (s['row_count'], s['sha256']) for name, s in entries.items()}
+    count, faults, found = 0, [], {}
+    for path in sorted((metadata / 'semantic').glob('*.sssom.tsv')):
+        lines = path.read_text(encoding='utf-8').splitlines()
+        header = [line for line in lines if line.startswith('#')]
+        entry = entries.get(path.name, {})
+        versions = [line.partition(': ')[2] for line in header if line.startswith('#mapping_set_version:')]
+        if [*versions, entry.get('mapping_set_version')] != [dataset['created']] * 2:
+            faults.append(f'{path.name}: mapping_set_version is not {dataset["created"]}, the day of the build, in the file and in mapping-sets.json')
+        if f'#object_source_version: {entry.get("object_source_version")}' not in header:
+            faults.append(f'{path.name}: mapping-sets.json gives another object_source_version')
+        rows = list(csv.DictReader((line for line in lines if not line.startswith('#')), delimiter='\t'))
+        named = set(re.findall(r'metasalmonpy (\d\S*\w)', '\n'.join(lines)))
+        if named != {tool} or not all(row['mapping_tool'].startswith(f'metasalmonpy {tool} ') for row in rows):
+            faults.append(f'{path.name}: a row or a comment does not name metasalmonpy {tool}, the version in mapping-sets.json')
+        found[path.name] = len(rows), corpuslib.sha256(path)  # The hash finds a changed target or a changed match.
+        for row in rows:
+            labels = {''}
+            if row['object_id'] != 'sssom:NoTermFound':
+                count += 1
+                source, _, name = row['object_id'].partition(':')
+                labels = {r['l'].value for r in snapshots[source].query(
+                    PREFIXES + f'''SELECT ?l WHERE {{ <{NS[source]}{name}> skos:prefLabel|rdfs:label ?l FILTER(LANG(?l) = "en")
+                        FILTER NOT EXISTS {{ <{NS[source]}{name}> <http://www.w3.org/2002/07/owl#deprecated> true }} }}''')}
+            if row['object_label'] not in labels:
+                faults.append(f'{path.name}: {row["object_id"]} has the label {row["object_label"]!r}, the committed file {sorted(labels) or "no such term in use"}')
+    if found != listed:
+        faults.append(f'mapping-sets.json lists the files, row counts and hashes {listed}, the folder has {found}')
+    return count, faults
+
+
+def test_mapping_files_agree_with_the_ontologies_and_the_build(snapshots, capsys):
+    count, faults = mapping_faults(METADATA, snapshots)
+    with capsys.disabled():
+        print(f'\nCompared the labels of {count} mapped codes with the committed ontology files.')
+    assert count, 'No mapped code was found, so nothing was checked.'
+    assert not faults, '\n'.join(faults)
+
+
+@pytest.mark.parametrize('old,new,fault', [
+    ('\tgcdfo:ReddCount\tRedd Count\t', '\tgcdfo:ReddCount\tRedd Counts\t', "gcdfo:ReddCount has the label 'Redd Counts'"),
+    ('\tgcdfo:ReddCount\tRedd Count\t', '\tgcdfo:IntegratedStatusThreeCategory\tIntegrated status (3-category collapsed)\t', 'no such term in use'),
+    ('#mapping_set_version: ', '#mapping_set_version: 1', 'mapping_set_version is not'),
+    ('#mapping_set_version: ', '#mapping_set_version: 1999-01-01\n#mapping_set_version: ', 'mapping_set_version is not'),
+    ('#object_source_version: ', '#object_source_version: 1', 'another object_source_version'),
+    ('\tmetasalmonpy ', '\tmetasalmonpy 1', 'does not name metasalmonpy'),
+    ('\tmetasalmonpy ', '\tinvented-tool ', 'does not name metasalmonpy'),
+    ('\tskos:broadMatch\tgcdfo:ReddCount\t', '\tskos:exactMatch\tgcdfo:ReddCount\t', 'mapping-sets.json lists')])
+def test_mapping_check_finds_a_changed_file(snapshots, tmp_path, old, new, fault):
+    metadata = shutil.copytree(METADATA, tmp_path / 'metadata')
+    path = metadata / 'semantic/psf-nuseds-cleaned-enumeration-method.sssom.tsv'
+    text = path.read_text(encoding='utf-8')
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding='utf-8')
+    _, faults = mapping_faults(metadata, snapshots)
+    assert any(fault in found for found in faults) and any('mapping-sets.json lists' in found for found in faults)
+
+
+def test_mapping_check_finds_a_missing_file(snapshots, tmp_path):
+    metadata = shutil.copytree(METADATA, tmp_path / 'metadata')
+    (metadata / 'semantic/psf-nuseds-cleaned-enumeration-method.sssom.tsv').unlink()
+    _, faults = mapping_faults(metadata, snapshots)
+    assert len(faults) == 1 and 'mapping-sets.json lists' in faults[0]
+
+
 def test_guide_names_the_ontology_files_of_the_build(store):
     # Each build reads the newest ontology files, so the addresses in the guide must move with the graph.
     guide = (ROOT.parent / 'docs/nuseds-graph.md').read_text(encoding='utf-8')
@@ -203,6 +329,19 @@ def test_comparison_finds_a_deleted_observation(queried, tmp_path):
     finally:
         queried.extend(deleted)
     assert '02-classification-by-decade.csv' in found
+
+
+def test_comparison_finds_a_changed_yearly_value(queried, tmp_path):
+    old = next(queried.quads_for_pattern(None, NamedNode('https://w3id.org/salmon-demo-corpus/def/largestEstimate'), None, None))
+    new = Quad(old.subject, old.predicate, Literal('1' + old.object.value, datatype=old.object.datatype), old.graph_name)
+    try:
+        queried.remove(old)
+        queried.add(new)
+        _, found = disagreements(queried, QUERIES, tmp_path / 'work')
+    finally:
+        queried.remove(new)
+        queried.add(old)
+    assert set(found) == {'08-largest-estimate-by-decade.csv'}
 
 
 def test_comparison_finds_a_changed_saved_row(queried, tmp_path):

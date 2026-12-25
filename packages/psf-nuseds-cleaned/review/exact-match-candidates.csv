@@ -1,0 +1,4 @@
+column_name,code_value,predicate_id,object_id,object_label
+ESTIMATE_METHOD,Area Under the Curve,skos:broadMatch,gcdfo:AreaUnderTheCurve,Area Under the Curve
+ESTIMATE_METHOD,Calibrated Time Series,skos:broadMatch,gcdfo:CalibratedTimeSeries,Calibrated Time Series
+primary_enumeration_method,Redd Counts,skos:broadMatch,gcdfo:ReddCount,Redd Count
