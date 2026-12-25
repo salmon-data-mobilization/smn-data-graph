@@ -12,6 +12,8 @@
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 
 # Core targets cannot select records by the value of a kind discriminator.
+# The kind comes from the property that a variable states. A variable without one keeps its own type as its kind,
+# so this target is wider than the query: a typed iadopt:Variable that states no property is no answer, but is reported.
 :Record a sh:NodeShape ;
     sh:target [ a sh:SPARQLTarget ; sh:select """
 PREFIX dct: <http://purl.org/dc/terms/>
@@ -21,7 +23,7 @@ PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX smn: <https://w3id.org/smn/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty?/rdf:type?/rdfs:subClassOf* smn:Abundance . ?error dct:subject ?this ; a/rdfs:subClassOf* obo:STATO_0000562 . }
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . { ?v iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance } UNION { ?v rdf:type/rdfs:subClassOf* smn:Abundance . FILTER NOT EXISTS { ?v iadopt:hasProperty ?stated } } ?error dct:subject ?this ; a/rdfs:subClassOf* obo:STATO_0000562 . }
 """ ] .
 
 :Record sh:property :Variable .
@@ -37,7 +39,7 @@ PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX smn: <https://w3id.org/smn/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty?/rdf:type?/rdfs:subClassOf* smn:Abundance . ?error dct:subject ?this ; a/rdfs:subClassOf* obo:STATO_0000562 . ?this sosa:observedProperty/iadopt:hasProperty ?property . }
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance . ?error dct:subject ?this ; a/rdfs:subClassOf* obo:STATO_0000562 . }
 """ ] .
 
 :VariableForm sh:property :Abundance .
@@ -58,7 +60,7 @@ PREFIX sosa: <http://www.w3.org/ns/sosa/>
 SELECT DISTINCT ?this WHERE {
   ?this a/rdfs:subClassOf* obo:STATO_0000562 .
   FILTER(NOT EXISTS { ?this dct:subject ?item } ||
-         EXISTS { ?this dct:subject ?item . ?item sosa:observedProperty/iadopt:hasProperty?/rdf:type?/rdfs:subClassOf* smn:Abundance })
+         EXISTS { ?this dct:subject ?item . ?item sosa:observedProperty ?v . { ?v iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance } UNION { ?v rdf:type/rdfs:subClassOf* smn:Abundance . FILTER NOT EXISTS { ?v iadopt:hasProperty ?stated } } })
 }
 """ ] .
 

@@ -129,6 +129,7 @@
   {
     "at": "2026-12-07T12:27:58Z",
     "checked": [
+      "https://w3id.org/iadopt/ont/Variable",
       "https://w3id.org/iadopt/ont/hasConstraint",
       "https://w3id.org/iadopt/ont/hasContextObject",
       "https://w3id.org/iadopt/ont/hasObjectOfInterest",

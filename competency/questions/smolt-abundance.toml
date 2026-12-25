@@ -8,7 +8,9 @@ decision = "Find smolt abundance across programs before comparing year basis, st
 query = '''
 SELECT ?item ?system ?method WHERE {
   ?item sosa:observedProperty ?var ; sosa:hasFeatureOfInterest ?system ; sosa:usedProcedure ?method ; sosa:hasSimpleResult ?value .
-  ?var iadopt:hasProperty?/rdf:type?/rdfs:subClassOf* smn:Abundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
+  ?var iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
+  { ?var iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance } UNION
+  { ?var rdf:type/rdfs:subClassOf* smn:Abundance . FILTER NOT EXISTS { ?var iadopt:hasProperty ?stated } FILTER NOT EXISTS { ?var a iadopt:Variable } }
 }
 '''
 fixture = '''
@@ -23,10 +25,15 @@ ex:smoltAbundance iadopt:hasProperty smn:Abundance ; iadopt:hasConstraint <http:
 ex:classEstimate sosa:observedProperty ex:smoltAbundance ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
 gcdfo:SpawnerAbundance rdfs:subClassOf smn:ObservedRateOrAbundance .
 ex:wholeVariable sosa:observedProperty [ iadopt:hasProperty gcdfo:SpawnerAbundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> ] ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
+smn:Abundance iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
+ex:sharedClass sosa:observedProperty smn:Abundance ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
+ex:typedLength sosa:observedProperty [ a ex:SurveyAbundance ; iadopt:hasProperty ex:lengthProperty ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> ] ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
+ex:subclassLength sosa:observedProperty [ rdfs:subClassOf smn:Abundance ; iadopt:hasProperty ex:lengthProperty ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> ] ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
+ex:noProperty sosa:observedProperty [ a iadopt:Variable, ex:SurveyAbundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> ] ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 431 .
 ex:length sosa:observedProperty [ iadopt:hasProperty ex:lengthProperty ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> ] ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:measure ; sosa:hasSimpleResult 42 .
 '''
 expected = [["ex:estimate", "ex:system", "ex:trapEstimate"], ["ex:direct", "ex:system", "ex:trapEstimate"], ["ex:classEstimate", "ex:system", "ex:trapEstimate"]]
-near_miss = ["ex:near", "ex:length", "ex:wholeVariable"]
+near_miss = ["ex:near", "ex:length", "ex:wholeVariable", "ex:sharedClass", "ex:typedLength", "ex:subclassLength", "ex:noProperty"]
 terms = [
   "http://vocab.nerc.ac.uk/collection/S11/current/S1173/",
   "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
@@ -35,6 +42,7 @@ terms = [
   "http://www.w3.org/ns/sosa/hasSimpleResult",
   "http://www.w3.org/ns/sosa/observedProperty",
   "http://www.w3.org/ns/sosa/usedProcedure",
+  "https://w3id.org/iadopt/ont/Variable",
   "https://w3id.org/iadopt/ont/hasConstraint",
   "https://w3id.org/iadopt/ont/hasProperty",
   "https://w3id.org/smn/Abundance",
@@ -54,4 +62,8 @@ sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"
 [shape_cases.near_miss]
 "ex:length" = {class = "out-of-kind"}
 "ex:near" = {class = "out-of-kind"}
+"ex:noProperty" = {class = "malformed", violations = [{shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}]}
+"ex:sharedClass" = {class = "out-of-kind"}
+"ex:subclassLength" = {class = "out-of-kind"}
+"ex:typedLength" = {class = "out-of-kind"}
 "ex:wholeVariable" = {class = "out-of-kind"}

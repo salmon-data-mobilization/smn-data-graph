@@ -7,7 +7,9 @@ question = "Which abundance estimates have a separately identified standard erro
 decision = "Identify candidate likelihood inputs; an interval endpoint, dispersion among fish, or missing uncertainty is not an estimator SE."
 query = '''
 SELECT ?item ?error ?method ?value ?scale ?unit WHERE {
-  ?item sosa:observedProperty/iadopt:hasProperty?/rdf:type?/rdfs:subClassOf* smn:Abundance .
+  ?item sosa:observedProperty ?var .
+  { ?var iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance } UNION
+  { ?var rdf:type/rdfs:subClassOf* smn:Abundance . FILTER NOT EXISTS { ?var iadopt:hasProperty ?stated } FILTER NOT EXISTS { ?var a iadopt:Variable } }
   ?error dct:subject ?item ; rdf:type/rdfs:subClassOf* obo:STATO_0000562 ; prov:wasGeneratedBy ?method ; qudt:numericValue ?value ; qudt:scaleType ?scale ; qudt:hasUnit|qudt:unit ?unit .
   FILTER(isNumeric(?value))
 }
@@ -25,6 +27,14 @@ ex:classSE a ex:SurveySE ; dct:subject ex:classEstimate ; prov:wasGeneratedBy ex
 gcdfo:SpawnerAbundance rdfs:subClassOf smn:ObservedRateOrAbundance .
 ex:wholeVariable sosa:observedProperty [ iadopt:hasProperty gcdfo:SpawnerAbundance ] .
 ex:wholeVariableSE a ex:SurveySE ; dct:subject ex:wholeVariable ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 1.4 ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
+ex:sharedClass sosa:observedProperty smn:Abundance .
+ex:sharedClassSE a ex:SurveySE ; dct:subject ex:sharedClass ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 1.4 ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
+ex:typedLength sosa:observedProperty [ a ex:SurveyAbundance ; iadopt:hasProperty ex:lengthProperty ] .
+ex:typedLengthSE a ex:SurveySE ; dct:subject ex:typedLength ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 1.4 ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
+ex:subclassLength sosa:observedProperty [ rdfs:subClassOf smn:Abundance ; iadopt:hasProperty ex:lengthProperty ] .
+ex:subclassLengthSE a ex:SurveySE ; dct:subject ex:subclassLength ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 1.4 ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
+ex:noProperty sosa:observedProperty [ a iadopt:Variable, ex:SurveyAbundance ] .
+ex:noPropertySE a ex:SurveySE ; dct:subject ex:noProperty ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 1.4 ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
 ex:near sosa:observedProperty ex:stockCount .
 ex:sd a ex:BetweenFishDispersion ; dct:subject ex:near ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 3.2 ; qudt:scaleType ex:countScale ; qudt:unit unit:NUM .
 ex:noMethod sosa:observedProperty ex:stockCount .
@@ -41,7 +51,7 @@ ex:textValue sosa:observedProperty ex:stockCount .
 ex:worded a ex:SurveySE ; dct:subject ex:textValue ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue "not estimated" ; qudt:scaleType ex:countScale ; qudt:hasUnit unit:NUM .
 '''
 expected = [["ex:estimate", "ex:se", "ex:bootstrap", "3.2", "ex:countScale", "unit:NUM"], ["ex:variableEstimate", "ex:variableSE", "ex:bootstrap", "2.1", "ex:countScale", "unit:NUM"], ["ex:classEstimate", "ex:classSE", "ex:bootstrap", "1.4", "ex:countScale", "unit:NUM"]]
-near_miss = ["ex:near", "ex:noMethod", "ex:noValue", "ex:noScale", "ex:length", "ex:noUnit", "ex:textValue", "ex:wholeVariable"]
+near_miss = ["ex:near", "ex:noMethod", "ex:noValue", "ex:noScale", "ex:length", "ex:noUnit", "ex:textValue", "ex:wholeVariable", "ex:sharedClass", "ex:typedLength", "ex:subclassLength", "ex:noProperty"]
 terms = [
   "http://purl.obolibrary.org/obo/STATO_0000562",
   "http://purl.org/dc/terms/subject",
@@ -53,6 +63,7 @@ terms = [
   "http://www.w3.org/2000/01/rdf-schema#subClassOf",
   "http://www.w3.org/ns/prov#wasGeneratedBy",
   "http://www.w3.org/ns/sosa/observedProperty",
+  "https://w3id.org/iadopt/ont/Variable",
   "https://w3id.org/iadopt/ont/hasProperty",
   "https://w3id.org/smn/Abundance",
 ]
