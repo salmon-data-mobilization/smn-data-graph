@@ -19,7 +19,7 @@ The source intake holds 36 datasets as separate packages. They are not joined. A
 6. **No nearby term alone.** A shared term is written only when it says the same as the numbers. If a limit has no shared term, or the term states a limit that the numbers do not have, the term stays blank and the description names the nearest term with a warning. The program checks that a term exists in the vocabulary and is of the right kind; for species and units, only the form of the address.
 7. **A package says what it lacks.** It lists the rows of its records that it leaves out, with the years and the reason, and the number of closed rows, and the commit of each vocabulary that it used.
 8. **A rule that matches nothing stops the build.** This applies to holds, overlap rules and row filters. A hold that was deleted or changed also stops the build until the operator confirms the new file.
-9. **Links wait for a question.** A link between two groups of fish is added only when a question needs it. The year is part of its key, and a list of groups names its edition.
+9. **Links wait for a question.** A link between two groups of fish is added only when a question needs it. The year is one of its keys, and a rule can leave it out if the two records name the year on different bases. A list of groups names its edition.
 10. **A person who knows the fish reads a package before a study uses it.** Checks by programs and by AI models do not replace this reading. A package has a reading sheet for that person.
 
 ## Consequences

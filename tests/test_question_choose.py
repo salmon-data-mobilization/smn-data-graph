@@ -209,6 +209,16 @@ def test_record_in_use_that_does_not_fit_shows_its_reason(tmp_path):
     assert 'records/b.toml' not in result.text
 
 
+def test_record_of_another_property_in_use_is_a_fault_of_the_question(tmp_path):
+    """`check` named the record file and said that no question needs the record, although the question names it."""
+    sources = {'a': source(series('P', numbers(5001)), record(base=CATCH)), 'b': source(series('Q', numbers(7001)))}
+    ask = question('all', [need(base=CATCH)], ['a/count', 'b/count'])
+    for number, others in enumerate(([], [question('other', [need()], ['b/count'])])):
+        result = make_workspace(tmp_path / str(number), sources, [ask, *others]).check()
+        assert_fault(result, 'questions/all.toml', 'expect', 'use', "'b/count'", 'not a record of the property')
+        assert 'no question needs' not in result.text and 'records/b.toml' not in result.text
+
+
 # --- Step 2: rows and counts ------------------------------------------------------------------------------------------
 
 def groups_workspace(folder):
@@ -656,6 +666,43 @@ def test_parts_of_a_contradicted_whole_stay_and_the_package_counts_them(tmp_path
         assert 'whole_in_doubt' not in package.table('fish')[0]
 
 
+@pytest.mark.parametrize('pieces', ['two populations', 'two age classes'])
+def test_part_stays_beside_the_rest_of_a_whole_that_is_contradicted_in_one_piece(tmp_path, pieces):
+    """The whole of a year is two rows of one record, and the number test takes one of them out. The parts were then
+    compared with the other row alone, and it went out with them as `parts larger than their whole`."""
+    one, two, a, b = numbers(9001), numbers(4001), numbers(3001), numbers(5001)
+    if pieces == 'two populations':
+        rows = [*[[name, 1990 + n, '', value, ''] for name, values in (('North', one), ('South', two))
+                  for n, value in enumerate(values)],
+                *[[name, 1990 + n, '', '', value] for name, values in (('A', a), ('B', b))
+                  for n, value in enumerate(values)]]
+        whole_record, within = record('total', base=CATCH, column='total'), rule('part', 'total', 'species', 'year')
+    else:
+        rows = [*[['North', 1990 + n, age, value, ''] for age, values in (('4', one), ('5', two))
+                  for n, value in enumerate(values)],
+                *[['Arm', 1990 + n, '', '', value] for n, value in enumerate(b)]]
+        whole_record = record('total', base=CATCH, column='total', keys={'part': 'age'},
+                              row='the catch of one age class of this stock in one year')
+        within = rule('part', 'total', 'species', 'year', population='Arm', whole_population='North')
+    made = source(rows, whole_record, record('part', base=CATCH, column='part'),
+                  columns=('pop', 'year', 'age', 'total', 'part'))
+    parts = len(rows) - 24
+    for origin in ('natural', 'all'):
+        sources = {'book': made, 'twin': source(series('North', one), record(base=CATCH, origin=origin))}
+        ask = question('catch', [need(base=CATCH)], ['book/total'])
+        package = assert_passes(make_workspace(tmp_path / origin, sources, [ask], [within]).build('catch')).package
+        lines = [line for line in package.readme.splitlines() if line.startswith('- An overlap rule puts rows')]
+        if origin == 'all':
+            assert package.counts('book/total') == {'missing': parts, 'used': 24}
+            assert package.counts('book/part') == {'missing': 24, 'inside': parts} and not lines
+        else:
+            assert package.counts('book/total') == {'missing': parts, 'contradicted': 12, 'used': 12}
+            assert package.counts('book/part') == {'missing': 24, 'used': parts}
+            assert len(lines) == 1 and f'left out for this cause: book/part: {parts} rows. ' in lines[0]
+            marks = Counter((row['record'], row['also_counted_in']) for row in package.table('fish'))
+            assert marks == {('book/total', 'book/part'): 12, ('book/part', 'book/total'): parts}
+
+
 def test_way_out_of_a_contradiction_keeps_the_other_rows(tmp_path):
     """The manual says what to do if both sources are right: leave out the shared years of one population."""
     twin = numbers(5001, 20)
@@ -924,6 +971,35 @@ def test_other_parts_stay_if_one_part_is_larger_than_the_whole(tmp_path):
         assert package.counts('book/total') == {'larger': 1, 'used': 1}
 
 
+def test_partly_rule_names_no_record_whose_row_is_not_in_the_package(tmp_path):
+    """Gear and zone are two splits of the total, with the rule of the manual between them. Gear of 1990 is larger than
+    the total, so both go out. Zone of 1990 said that book/gear counts its fish, and it is the only row of that year."""
+    rows = [['P', 1990, 100, 150, 70], ['P', 1991, 100, 60, 70]]
+    rules = [rule('gear', 'total'), rule('zone', 'total'), rule('zone', 'gear', partly=True)]
+    workspace = book(tmp_path / 'splits', rows, rules, names=('total', 'gear', 'zone'),
+                     use=['book/total', 'book/zone'])
+    package = assert_passes(workspace.build('catch')).package
+    assert kept(package) == [('total', 'P', '1991'), ('zone', 'P', '1990')]
+    assert package.counts('book/gear') == {'larger': 1, 'inside': 1}
+    assert 'also_counted_in' not in package.table('fish')[0] and 'also counted in another' not in package.readme
+    # The total said that book/small counts its fish, and another rule takes that row out.
+    rules = [rule('middle small', 'total'), rule('small', 'total', partly=True)]
+    package = assert_passes(book(tmp_path / 'two-rules', [['P', 1990, 100, 60, 20]], rules).build('catch')).package
+    assert kept(package) == [('total', 'P', '1990')] and 'also_counted_in' not in package.table('fish')[0]
+
+
+def test_mark_names_no_whole_that_is_out(tmp_path):
+    """The total of 1990 is out, because `middle` is larger. With `overlap = "mark"`, `small` of 1990 named it."""
+    rows = [['P', 1990, 100, 150, 20], ['P', 1991, 100, 60, 21]]
+    rules = [rule('middle', 'total'), rule('small', 'total')]
+    workspace = book(tmp_path, rows, rules, overlap='mark', use=['book/total', 'book/small'])
+    package = assert_passes(workspace.build('catch')).package
+    marks = {(row['record'], row['year']): row['also_counted_in'] for row in package.table('fish')}
+    assert marks == {('book/small', '1990'): 'none', ('book/small', '1991'): 'book/total',
+                     ('book/middle', '1991'): 'book/total', ('book/total', '1991'): 'book/middle; book/small'}
+    assert '3 rows are also counted in another record' in package.readme
+
+
 def test_part_beside_the_rest_of_its_whole_names_it(tmp_path):
     """The whole of the sport catch is the two totals of the year. In 1990 the troll catch takes one of them out: the
     sport catch stayed beside the other one, and both said `none`."""
@@ -1129,6 +1205,14 @@ def test_population_of_the_whole_that_has_no_row_is_a_fault(tmp_path):
     workspace = book(tmp_path, rows, [within], names=('total', 'part'), use=['book/total', 'book/part'])
     assert_fault(workspace.check(), 'relations.toml', 'rule 1', "'book/part' [North Arm]", "'book/total' [Lak]",
                  'share no row', 'that a record leaves out')
+
+
+def test_rule_whose_rows_meet_only_by_a_blank_key_is_a_fault_that_names_this_cause(tmp_path):
+    """Both rows have a number and a year, and no record leaves them out: the fault named only these causes."""
+    rows = [['P', 1990, 'E', 100, ''], ['P', 1990, '', '', 60]]
+    workspace = book(tmp_path, rows, [rule('middle', 'total', 'population', 'species', 'region', 'year')],
+                     names=('total', 'middle'), region=True)
+    assert_fault(workspace.check(), 'relations.toml', 'rule 1', 'share no row', 'region', 'or a blank key')
 
 
 @pytest.mark.parametrize('sibling', [True, False])

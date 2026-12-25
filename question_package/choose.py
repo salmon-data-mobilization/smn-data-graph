@@ -90,11 +90,19 @@ def examine(ws):
     """Checks of the workspace that need a judgement: dead rules, and records that no question needs."""
     accepted, expected = set(), set()
     for q in ws.questions.values():
+        of_a_need = set()
         for need, records in needs_of(ws, q):
+            of_a_need |= {record['id'] for record in records}
             fits = {r['id'] for r in records if 'none' not in q['expect'] and not judge(ws, need, r)}
             accepted |= fits or {record['id'] for record in records}  # a refusal needs the reason of each record
             # A record that the question names in `use` is needed, so `check` prints why it does not fit.
             accepted |= {record['id'] for record in records if record['id'] in q['expect']['use']}
+        # A record of another property can give no row. The fault names the question, which names the record.
+        for name in q['expect']['use']:
+            if name not in of_a_need:
+                expected.add(name)
+                ws.faults.append(f"{q['_']['where']}: expect: use: '{name}' is not a record of the property of "
+                                 'a need')
         for item in q['expect'].get('refuse', []):
             expected.add(item['record'])
             if refuse_need(ws, q, item) is None:
@@ -109,8 +117,8 @@ def examine(ws):
                 sides = [f"'{name}'" + (f' [{rule[key]}]' if key in rule else '')
                          for name, key in ((part, 'population'), (rule['whole'], 'whole_population'))]
                 ws.faults.append(f'relations.toml: rule {n + 1}: {sides[0]} and {sides[1]} share no row with the '
-                                 f'same {", ".join(rule["on"])}. A row that a record leaves out, or that has no number '
-                                 'or no year, does not count')
+                                 f'same {", ".join(rule["on"])}. A row that a record leaves out, or that has no '
+                                 'number, no year or a blank key, does not count')
     for name in sorted(set(ws.records) - accepted - expected - in_rule):
         ws.faults.append(f'{ws.records[name]["_"]["where"]}: no question needs this record')
 
@@ -317,9 +325,10 @@ def apply_overlap(ws, question, d):
     d['also_counted_in'] = [[] for _ in range(len(d))]
     d['whole_in_doubt'] = False
     selected, doubted = d[d['group'] == ''], d[d['group'] == 'contradicted']
-    # Rows of a key whose parts are larger than the whole; rows inside a whole; for each whole the rows of each record
-    # that are its parts under any rule, because two parts with two names need two rules.
-    too_small, inside, added = set(), [], {}
+    # Rows of a key whose parts are larger than the whole; rows inside a whole; rows that stay beside their whole; for
+    # each whole the rows of each record that are its parts under any rule, because two parts with two names need two
+    # rules.
+    too_small, inside, beside, added = set(), [], [], {}
     for rule, name in [(rule, name) for rule in ws.rules for name in rule['part']]:
         whole, part = (named_rows(rule, one, selected[selected['record'] == one]) for one in (rule['whole'], name))
         # A part stays if the number test takes its whole out. The reading sheet counts these rows.
@@ -333,13 +342,13 @@ def apply_overlap(ws, question, d):
             if key not in wholes:
                 continue
             met |= {*rows, *wholes[key]}
-            if not rule.get('partly'):
+            # If the number test takes some rows of a whole out, the rows that stay are a piece of it. The part is not
+            # compared with a piece and does not go out for it: both stay, as for a rule with partly.
+            piece = rule.get('partly') or key in doubt
+            if not piece:
                 added.setdefault((name, *wholes[key]), set()).update(rows)
-            if rule.get('partly') or question.get('overlap') == 'mark':
-                for i in rows:
-                    d.at[i, 'also_counted_in'].append(rule['whole'])
-                for i in wholes[key]:
-                    d.at[i, 'also_counted_in'].append(name)
+            if piece or question.get('overlap') == 'mark':
+                beside.append((rule['whole'], name, rows, wholes[key]))
             else:
                 inside.append((rule['whole'], name, rows, wholes[key]))
         both = pd.concat([whole, part])
@@ -356,8 +365,9 @@ def apply_overlap(ws, question, d):
             too_small |= {*rows, *whole}
     # A part goes out only if its whole stays: a whole that one part disproves is no reason to lose the other parts.
     out = too_small | {i for _, _, rows, whole in inside if not too_small & {*whole} for i in rows}
-    # If only some rows of the whole go out, the part stays beside the others, and each side names the other.
-    for whole_name, name, rows, whole in inside:
+    # Each side names the other only if a row of the other is in the package. So the marks are written here, where the
+    # rows that go out are known. If only some rows of a whole go out, its part stays beside the others.
+    for whole_name, name, rows, whole in inside + beside:
         rows, rest = ([i for i in side if i not in out] for side in (rows, whole))
         for i, other in [(i, whole_name) for i in rows if rest] + [(i, name) for i in rest if rows]:
             d.at[i, 'also_counted_in'].append(other)
