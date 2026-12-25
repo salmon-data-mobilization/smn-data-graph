@@ -73,10 +73,14 @@ def test_question_selects_published_abundance_variables(store, key):
         <{v}/error> a obo:STATO_0000562 ; dct:subject <{v}/record> ; prov:wasGeneratedBy ex:method ;
             qudt:numericValue 1 ; qudt:scaleType ex:scale ; qudt:hasUnit unit:NUM .''' for v in variables(store, ''))
     invented = NamedNode('urn:toy:records')
-    store.load(PREFIXES + records, format=RdfFormat.TURTLE, to_graph=invented)
-    stated = variables(store, 'iadopt:hasProperty smn:Abundance')
-    answered = sorted(row['item'].value for row in select(store, read(ROOT / 'questions' / f'{key}.toml')['query']))
-    store.remove_graph(invented)  # The other tests read the published graph alone.
+    statements = len(store)
+    try:
+        store.load(PREFIXES + records, format=RdfFormat.TURTLE, to_graph=invented)
+        stated = variables(store, 'iadopt:hasProperty smn:Abundance')
+        answered = sorted(row['item'].value for row in select(store, read(ROOT / 'questions' / f'{key}.toml')['query']))
+    finally:
+        store.remove_graph(invented)  # The other tests read the published graph alone.
+    assert len(store) == statements
     assert stated and answered == sorted(f'{v}/record' for v in stated)
 
 

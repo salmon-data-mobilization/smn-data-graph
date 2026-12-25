@@ -84,6 +84,10 @@ def run():
     mutate('one fish or a place taken for a group', qid, 'smn:SalmonGroup', 'smn:Entity')
     mutate('one fish taken for a group', qid, 'sh:hasValue smn:SalmonGroup', 'sh:hasValue smn:Entity', 'shape')
     mutate('group with two types answered twice', qid, 'SELECT DISTINCT', 'SELECT')
+    mutate('one fish beside a group accepted', qid, 'sh:node [', 'sh:qualifiedMinCount 1 ; sh:qualifiedValueShape [', 'shape')
+    mutate('length beside an abundance accepted', qid, ':Record sh:property :Abundance .', '', 'shape')
+    described = 'sh:path iadopt:hasProperty ;\n    sh:node [ sh:property [ sh:path ( [ sh:zeroOrOnePath rdf:type ]'
+    mutate('class refused as the property', qid, described, described.replace('[ sh:zeroOrOnePath rdf:type ]', 'rdf:type'), 'shape')
     mutate('one fish not checked', qid, ', smn:SalmonIndividual)', ')', 'shape')
     mutate('length checked as an abundance', qid, 'iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance ; ', '', 'shape')
     for qid, q in questions.items():
