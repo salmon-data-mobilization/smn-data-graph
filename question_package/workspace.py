@@ -5,6 +5,7 @@ import html
 import io
 import re
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
@@ -23,6 +24,8 @@ KEY = ['population', 'species', 'year', 'part']  # the keys that make a row of a
 ON = ('population', 'species', 'region', 'year')
 NO_QUOTE = ('property', 'level')
 NOT_NEGATIVE = ('abundance', 'catch', 'recruits', 'releases', 'length', 'weight')
+# A package holds a number as a double, also after a unit factor. A number that is not zero is inside these limits.
+SIZES = (Decimal('1e-280'), Decimal('1e280'))
 REVIEW = ('kind', 'id', 'sha256', 'test', 'test_output_sha256', 'author_family', 'reviewer', 'reviewer_family',
           'verdict', 'date')
 NAME = '[a-z][a-z0-9-]*'
@@ -364,6 +367,9 @@ def parse_rows(ws, record, rows, left):
     low = means['property'] in NOT_NEGATIVE or top is not None
     outside = [v is not None and ((low and v < 0) or (top is not None and v > top)) for v in numbers]
     stop_at(where, 'the value is outside the range of its property and unit', at, keep & np.array(outside, dtype=bool))
+    extreme = [v is not None and v != 0 and not SIZES[0] <= abs(v) < SIZES[1] for v in numbers]
+    stop_at(where, 'the value is too large or too small for a package (not zero and below 1e-280, or 1e280 or more)',
+            at, keep & np.array(extreme, dtype=bool))
     has_number = keep & ~no_number
     for facet in ('species', *record['_']['by_row']):
         column = 'species' if facet == 'species' else f'code_{facet}'
@@ -630,7 +636,12 @@ def check_expect(ws, q, where):
         require(isinstance(item['facets'], list) and item['facets'] and set(item['facets']) <= {*FACETS, 'species'},
                 f'{where}: expect: refuse: facets lists facets of the closed list')
         require(item.get('need', names[0]) in names, f'{where}: expect: refuse: need must name a need')
-    for name in (*expect['use'], *(item['record'] for item in expect.get('refuse', []))):
+    named = [*expect['use'], *(item['record'] for item in expect.get('refuse', []))]
+    # A table or a list in place of an id cannot be looked up, and stopped the program with the name of a Python error.
+    require(all(isinstance(name, str) for name in named),
+            f'{where}: expect: use lists the ids of records as text, and record of an item of refuse is one id as '
+            'text. Only an item of refuse takes need')
+    for name in named:
         require(name in ws.records, f"{where}: expect: there is no record '{name}'")
 
 

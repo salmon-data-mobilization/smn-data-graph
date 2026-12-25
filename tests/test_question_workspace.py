@@ -850,6 +850,32 @@ def test_value_outside_its_range_is_a_fault(tmp_path, base, cell, code):
         assert_fault(result, 'alpha', 'count', whole(3))
 
 
+@pytest.mark.parametrize('cell, code', [
+    ('2e280', 1), ('1e400', 1), ('9' * 281, 1), ('9e-281', 1), ('1e-400', 1),
+    ('9e279', 0), ('1e-280', 0), ('0e400', 0)])
+def test_number_that_a_double_cannot_hold_is_a_fault_with_its_record_number(tmp_path, cell, code):
+    """1e400 stopped the number test with `unexpected ...`, and 1e-400 went into a package as a zero."""
+    result = one_table(tmp_path, [cell]).check()
+    assert result.code == code, result.text
+    if code:
+        assert_fault(result, 'alpha', 'count', 'too large or too small', whole(1), whole(3))
+        assert cell not in result.text
+
+
+@pytest.mark.parametrize('cell, built', [
+    ('99.99999999999999', False), ('0.09999999999999998', False), ('99999999999999991611392', False),
+    ('9.999999999999998', True), ('0.30000000000000004', True)])
+def test_value_that_the_package_cannot_hold_is_a_fault_with_its_record_number(tmp_path, cell, built):
+    """The validator refused these numbers with a text that named no record. Other numbers of 17 digits stay."""
+    result = one_table(tmp_path, [cell]).build('all')
+    if built:
+        assert assert_passes(result).package.table('fish')[1]['value'] == cell
+    else:
+        assert_fault(result, 'alpha', 'count', 'leave_out', whole(1), whole(3))
+        assert cell not in result.text
+        assert not result.package.folder.exists()
+
+
 def test_cell_of_more_than_100000_characters_is_a_fault(tmp_path):
     rows = [['P', 1990, 41, 'x' * 100_001]]
     made = source(rows, record(keys={'flag': 'note'}), columns=('pop', 'year', 'n', 'note'))
@@ -938,6 +964,19 @@ def test_two_rules_that_differ_in_a_population_have_two_ids(workspace):
 ])
 def test_fault_in_a_question(workspace, file, old, new, words):
     assert_fault(plant(workspace, file, old, new), file, *words)
+
+
+@pytest.mark.parametrize('old, new', [
+    ('use = ["river-office/effective-females", "lake-archive/escapement"]',
+     'use = [{ record = "river-office/effective-females", need = "effective_females" }, "lake-archive/escapement"]'),
+    ('use = ["river-office/effective-females", "lake-archive/escapement"]',
+     'use = [["river-office/effective-females"], "lake-archive/escapement"]'),
+    ('record = "field-survey/counts"', 'record = ["field-survey/counts"]'),
+], ids=['use-table', 'use-list', 'refuse-list'])
+def test_record_of_an_expectation_that_is_no_text_is_a_fault(workspace, old, new):
+    """`use` with a table of record and need, as `refuse` takes it, ended as `unexpected TypeError`, with no file."""
+    assert_fault(plant(workspace, FEMALES, old, new), FEMALES, 'expect', 'use lists the ids of records as text',
+                 'Only an item of refuse takes need')
 
 
 @pytest.mark.parametrize('end', ['row_id', 'source', 'not_stated', 'flag', 'part'])

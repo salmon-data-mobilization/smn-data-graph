@@ -435,6 +435,27 @@ def test_same_numbers_in_another_unit_leave_both_sides_out(tmp_path):
         assert total(package.left_out(f'{name}/count', 'unit')) == 12
 
 
+def test_copy_that_is_printed_in_another_unit_is_not_found(tmp_path):
+    """The test compares the numbers as printed, and the manual says so: the same catch in kg and in lb names no copy.
+
+    The two series have the same numbers in the column `value`, with two meanings, and both stay.
+    """
+    values = numbers(1000)
+    pounds = [[place, year, f'{value / 0.45359237:.2f}'] for place, year, value in series('North', values)]
+    sources = {'kilo': source(series('North', values), record(base=CATCH, unit='kg')),
+               'pound': source(pounds, record(base=CATCH, unit='lb', fishery='commercial')),
+               'free': source([['Free', 1990, 77]], record(base=CATCH, unit='kg'))}
+    ask = question('all', [need(base=CATCH, unit='kg')], ['free/count'])
+    package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
+    kilo, pound = (package.rows_of('fish', f'{name}/count') for name in ('kilo', 'pound'))
+    assert [float(row['value']) for row in kilo] == values
+    assert [float(row['value']) for row in pound] == pytest.approx(values, rel=1e-4)
+    for name in ('kilo', 'pound'):
+        assert package.counts(f'{name}/count') == {'used': 12}
+        assert package.population(f'{name}/count', 'North')[7] == 'no copy found'
+    assert {row['same_numbers_as'] for row in kilo + pound} == {'no copy found'}
+
+
 @pytest.mark.parametrize('name', [name for name, case in MEANINGS.items() if not case[2]])
 def test_differences_that_are_no_contradiction_only_mark_the_rows(meanings, name):
     for side, other, place in ((f'{name}-a', f'{name}-b', 'south'), (f'{name}-b', f'{name}-a', 'north')):
@@ -535,6 +556,7 @@ def series_cases(tmp_path_factory, network):  # noqa: F811
         'coho': source(series('X river', numbers(320001)), record(keys={'species': '=coho'}, sex='female')),
         'no-fish-a': source(series('Y', numbers(640001)), record(keys={'species': '?'})),
         'no-fish-b': source(series('Y river', numbers(640001)), record(keys={'species': '?'}, sex='female')),
+        'fish-c': source(series('Y lake', numbers(640001)), record(sex='male')),
         'by-row-a': source([['Z', 1990 + step, 'F', value] for step, value in enumerate(numbers(1280001))],
                            record(sex='=s', codes={'sex': {'F': 'female'}}), columns=('pop', 'year', 's', 'n')),
         'by-row-b': source(series('Z', numbers(1280001))),
@@ -580,6 +602,17 @@ def test_other_and_unknown_species_are_never_compared(series_cases):
     for name in ('pink', 'coho', 'no-fish-a', 'no-fish-b'):
         assert series_cases.counts(f'{name}/count') == {'used': 12}
         assert {mark for _, mark in marks_of(series_cases, f'{name}/count')} == {'no copy found'}
+
+
+def test_series_without_a_stated_species_is_not_testable(series_cases):
+    """Nobody compared these rows, so populations.csv does not say "no copy found" for their twelve different numbers.
+
+    The series of a stated species with the same numbers was compared with all rows of its species, and says so.
+    """
+    assert series_cases.population('no-fish-a/count', 'Y')[7] == 'not testable'
+    assert series_cases.population('no-fish-b/count', 'Y river')[7] == 'not testable'
+    assert series_cases.counts('fish-c/count') == {'used': 12}
+    assert series_cases.population('fish-c/count', 'Y lake')[7] == 'no copy found'
 
 
 def test_meaning_that_varies_by_row_does_not_hide_a_contradiction(series_cases):
@@ -1261,6 +1294,27 @@ def test_join_needs_the_same_authority_population_species_and_year(tmp_path):
         ('spawners', 'left/count', 'P', 'pink'): (1, '1991'), ('spawners', 'left/count', 'P', 'chum'): (1, '1992'),
         ('spawners', 'left/count', 'Lone', 'pink'): (1, '1990'),
         ('children', 'right/count', 'P', 'pink'): (2, '1992'), ('children', 'far/count', 'P', 'pink'): (1, '1991')}
+
+
+def test_join_pairs_two_rows_without_a_species_and_the_reading_sheet_counts_these_pairs(tmp_path):
+    """The two rows can be two species, so a person must see how many pairs have no species. Blank is not pink."""
+    columns = ('pop', 'year', 'species', 'n')
+    keys = {'species': 'species'}
+    left = [['P', 1990, 'pink', 51], ['P', 1991, '', 52], ['P', 1992, '', 53], ['', 1993, 'pink', 54]]
+    right = [['P', 1990, 'pink', 151], ['P', 1991, '', 152], ['P', 1992, 'pink', 153], ['', 1993, 'pink', 154]]
+    for name, rows in (('some', (left, right)), ('none', (left[:1], right[:1]))):
+        workspace = join_workspace(
+            tmp_path / name, {'left': source(rows[0], record(keys=keys), columns=columns, authority='One')},
+            {'right': source(rows[1], record(base=RECRUITS, keys=keys), columns=columns, authority='One')},
+            same_source=False)
+        package = assert_passes(workspace.build('pair')).package
+        pairs = {(unit['species'], unit['year']) for unit in package.table('units')}
+        lines = [line for line in package.readme.splitlines() if 'does not state the species' in line]
+        if name == 'some':
+            assert pairs == {('pink', '1990'), ('not_stated', '1991')}
+            assert len(lines) == 1 and lines[0].startswith('In 1 pairs'), lines
+        else:
+            assert pairs == {('pink', '1990')} and not lines, lines
 
 
 @pytest.mark.parametrize('join, partners', [

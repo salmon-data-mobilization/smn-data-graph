@@ -18,12 +18,13 @@ import pandas as pd
 import pyoxigraph as ox
 from metasalmonpy import (sdp_schema, validate_salmon_datapackage, validate_sdp_reproducibility_manifest,
                           write_salmon_datapackage, write_sdp_reproducibility_manifest)
+from metasalmonpy.resource_types import format_number_token, numeric_token_lossy
 
 from question_package import sources
 from question_package.choose import GROUPS, NO_COPY, rules_of
 from question_package.sources import blank
 from question_package.terms import LIMITS, NOT_TESTED, ROOT, Fault, det, factor, require, sha256_bytes
-from question_package.workspace import KEY, public, review_state, rule_id, state_of, translate
+from question_package.workspace import KEY, public, review_state, rule_id, state_of, stop_at, translate
 
 PROVENANCE = 'reproducibility/provenance'
 LONGEST_CELL = 100_000
@@ -160,6 +161,14 @@ def data_table(ws, found):
         if t[column].isna().all():
             del t[column]
     require(t['row_id'].is_unique, 'a row id occurs two times')
+    # The validator of the package refuses some numbers of 16 digits or more: one just below a power of ten, such as
+    # 99.99999999999999, and a whole number of 29 digits or more. The fault must name the record and its record
+    # numbers here: the validator names the value, which is never printed.
+    refused = [numeric_token_lossy(format_number_token(value)) for value in t['value']]
+    for name, part in t[refused].groupby('record'):
+        stop_at(tables[name]['_']['where'], 'the package cannot hold the value in the unit of the question (its '
+                'validator refuses some numbers of 16 digits or more; take the rows out with leave_out)',
+                part['source_record'], [True] * len(part))
     return t.reset_index(drop=True)
 
 
@@ -660,6 +669,15 @@ def table_sheet(ws, found, table):
     return [*out, '']
 
 
+def silent_pairs(units):
+    """The sentence of the reading sheet for pairs of two rows whose species the source does not state."""
+    silent = int(units['species'].eq('not_stated').sum())
+    if not silent:
+        return []
+    return [f'In {silent} pairs the source does not state the species of the two rows. They are paired by authority, '
+            'population and year alone: check that both rows are about the same species.']
+
+
 def reading_sheet(ws, result, tables, review_digest, left):
     """README.md: what a person who knows the fish must read before a study uses a number.
 
@@ -683,6 +701,7 @@ def reading_sheet(ws, result, tables, review_digest, left):
             f'Review state of the join: {state_of(ws, "join", qid, join)}.',
             *([] if join['same_source'] else ['A left number stands one time for each source of its right number.']),
             'A row without a partner is in left_out.csv.',
+            *silent_pairs(tables['units']),
             MARKS,
             '',
         ]
