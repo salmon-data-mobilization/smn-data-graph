@@ -193,10 +193,12 @@ def test_saved_query_results_agree_with_the_graph(queried, tmp_path, capsys):
 def test_comparison_finds_a_deleted_observation(queried, tmp_path):
     observation = next(select(queried, 'SELECT ?o WHERE { ?o a qb:Observation }'))['o']
     deleted = list(queried.quads_for_pattern(observation, None, None, None))
-    for quad in deleted:
-        queried.remove(quad)
-    _, found = disagreements(queried, QUERIES, tmp_path / 'work')
-    queried.extend(deleted)
+    try:
+        for quad in deleted:
+            queried.remove(quad)
+        _, found = disagreements(queried, QUERIES, tmp_path / 'work')
+    finally:
+        queried.extend(deleted)
     assert '02-classification-by-decade.csv' in found
 
 
