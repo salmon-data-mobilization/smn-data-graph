@@ -303,34 +303,17 @@ def stage_profile() -> dict:
 # ==========================================================================
 
 def crosswalks() -> dict[str, pd.DataFrame]:
-    """metasalmonpy NuSEDS crosswalks + documented corpus corrections/additions."""
-    en = ms.nuseds_enumeration_method_crosswalk().copy()
-    en["source"] = f"metasalmonpy {ms.__version__} nuseds_enumeration_method_crosswalk"
-    en = pd.concat([en, pd.DataFrame([{
-        "nuseds_value": "Net", "method_family": "unknown", "ontology_term": pd.NA,
-        "notes": "[corpus addition] Value in data, absent from crosswalk; no concept found.",
-        "source": "corpus agent"}])], ignore_index=True)
-    em = ms.nuseds_estimate_method_crosswalk().copy()
-    em["source"] = f"metasalmonpy {ms.__version__} nuseds_estimate_method_crosswalk"
-    em = pd.concat([em, pd.DataFrame([
-        {"nuseds_value": "Fence Count", "method_family": "FS", "guidance_interpretation": "Enumeration device/mode",
-         "ontology_term": "gcdfo:FixedStationTally",
-         "notes": "[corpus addition, needs review] Value in data, absent from crosswalk; treated like 'Fixed Site Census'.",
-         "source": "corpus agent"},
-        {"nuseds_value": "Aerial Survey", "method_family": "A", "guidance_interpretation": "Field method stored as estimate method",
-         "ontology_term": pd.NA,
-         "notes": "[corpus addition] Value in data (6 rows), absent from crosswalk; gcdfo:AerialSurveyCount is an enumeration (field) method, not an estimate method, so left unmapped.",
-         "source": "corpus agent"}])], ignore_index=True)
-    ec = ms.nuseds_estimate_classification_crosswalk().copy()
-    ec["source"] = f"metasalmonpy {ms.__version__} nuseds_estimate_classification_crosswalk"
-    ec = pd.concat([ec, pd.DataFrame([
-        {"nuseds_value": "NO SURVEY", "estimate_type": pd.NA, "ontology_term": pd.NA,
-         "notes": "[corpus addition] Value in data (50 rows), absent from crosswalk; treated like 'NO SURVEY THIS YEAR'.",
-         "source": "corpus agent"},
+    """The NuSEDS crosswalks of metasalmonpy, and one row for the blank that the aggregate table names."""
+    xw = {"ESTIMATE_CLASSIFICATION": ms.nuseds_estimate_classification_crosswalk().copy(),
+          "ESTIMATE_METHOD": ms.nuseds_estimate_method_crosswalk().copy(),
+          "primary_enumeration_method": ms.nuseds_enumeration_method_crosswalk().copy()}
+    for name, x in zip(("estimate_classification", "estimate_method", "enumeration_method"), xw.values()):
+        x["source"] = f"metasalmonpy {ms.__version__} nuseds_{name}_crosswalk"
+    xw["ESTIMATE_CLASSIFICATION"] = pd.concat([xw["ESTIMATE_CLASSIFICATION"], pd.DataFrame([
         {"nuseds_value": "MISSING", "estimate_type": pd.NA, "ontology_term": pd.NA,
          "notes": "[corpus addition] Placeholder for blank ESTIMATE_CLASSIFICATION in the aggregate table only (2 source rows).",
          "source": "corpus agent"}])], ignore_index=True)
-    return {"ESTIMATE_CLASSIFICATION": ec, "ESTIMATE_METHOD": em, "primary_enumeration_method": en}
+    return xw
 
 
 CODE_SCHEMES = {  # column -> (code IRI path, gcdfo scheme)
@@ -492,7 +475,7 @@ def write_sssom(codes: pd.DataFrame, outdir: Path, vocab: C.VocabIndex, built: s
             f"# license: {LICENCE}",
             f"# mapping_set_id: {C.BASE}mapping/{SLUG}/{path.split('/')[1]}",
             f"# mapping_set_version: '{built}'",  # the day of the build, as dataset.csv has it
-            f"# mapping_set_description: NuSEDS {col} values in {SLUG} mapped to gcdfo concepts; from metasalmonpy {ms.__version__} crosswalks plus corpus corrections.",
+            f"# mapping_set_description: NuSEDS {col} values in {SLUG} mapped to gcdfo concepts by the crosswalk of metasalmonpy {ms.__version__}, which does not record how each mapping was made.",
             "# sssom_version: '1.1'",
             f"# subject_source: {C.BASE}code/{path}/",
             f"# subject_source_version: '{SLUG} 2026-02-20'",
@@ -512,7 +495,7 @@ def write_sssom(codes: pd.DataFrame, outdir: Path, vocab: C.VocabIndex, built: s
             note = str(r.notes if pd.notna(r.notes) else "").replace("\t", " ").replace("\n", " ")
             note = (note + f" Source: {r.source}.").strip()
             lines.append("\t".join([f"{pfx}:{C.slug_iri(r.nuseds_value)}", r.nuseds_value, pred, obj, label,
-                                    "semapv:ManualMappingCuration", card, f"metasalmonpy {ms.__version__} NuSEDS crosswalk", note]))
+                                    "semapv:UnspecifiedMatching", card, f"metasalmonpy {ms.__version__} NuSEDS crosswalk", note]))
         p = outdir / f"{SLUG}-{path.split('/')[1]}.sssom.tsv"
         p.write_text("\n".join(lines) + "\n")
         paths.append(p)

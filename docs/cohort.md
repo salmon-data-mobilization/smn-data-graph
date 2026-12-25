@@ -6,7 +6,7 @@ Run from the repository root. Use a fresh output directory under ignored `.cache
 
 ```sh
 uv venv --python 3.13 .cache/cohort-env
-uv pip install --python .cache/cohort-env/bin/python 'duckdb==2.0.0' './python[test]' 'netCDF4==1.7.5.1.post1' 'metasalmonpy @ https://github.com/salmon-data-mobilization/metasalmonpy/archive/fcc9a9ee13e72ae1fa73ebd9da6baff6f2710e34.tar.gz'
+uv pip install --python .cache/cohort-env/bin/python 'duckdb==2.0.0' './python[test]' 'netCDF4==1.7.5.1.post1' 'metasalmonpy @ https://github.com/salmon-data-mobilization/metasalmonpy/archive/d6d751dfaa54b072275fabb22c5199b1febed35e.tar.gz'
 example=tests/fixtures/cohort
 receipt_pin=4a1b394e7a9112b54aab5eeb3d973602740e5843982c8f7630bb607f54c66ddb
 rights_pin=845d44cf2157433adac9e1dd0fa8b651b56c9e1536993de95650f01993a02028
@@ -35,7 +35,7 @@ The [Cohort slice workflow](../.github/workflows/cohort.yml) runs these tests on
 
 ## Direct SDP input
 
-With the official MetaSalmonPy 0.6.1 installed (the [CI workflow](../.github/workflows/cohort.yml) pins its commit), run `python -m cohort.slice sdp PACKAGE NEW_OUTPUT --table TABLE_ID --structure STRUCTURE_ID`. The [consumer](../cohort/sdp.py) calls `extract_sdp_observations` for one declared numeric measure. `logical.parquet` retains the SDK components, values and exact packaged tokens. The record numbers are verified against the packaged CSV by all declared components (1-based, header included); all coarser-grain duplicates are retained as witnesses. `gaps.parquet` lists actual blank packaged cells, not hypothetical missing rows or absences in an upstream original. The generated `discovery.nq` cites the resource hash and records. A package fingerprint includes relative member names and bytes. No use, rights or facet mappings are inferred: these source-native rows are not D1/model inputs and the `candidates` command does not accept them.
+With the official MetaSalmonPy 0.6.3 installed (the [CI workflow](../.github/workflows/cohort.yml) pins its commit), run `python -m cohort.slice sdp PACKAGE NEW_OUTPUT --table TABLE_ID --structure STRUCTURE_ID`. The [consumer](../cohort/sdp.py) calls `extract_sdp_observations` for one declared numeric measure. `logical.parquet` retains the SDK components, values and exact packaged tokens. The record numbers are verified against the packaged CSV by all declared components (1-based, header included); all coarser-grain duplicates are retained as witnesses. `gaps.parquet` lists actual blank packaged cells, not hypothetical missing rows or absences in an upstream original. The generated `discovery.nq` cites the resource hash and records. A package fingerprint includes relative member names and bytes. No use, rights or facet mappings are inferred: these source-native rows are not D1/model inputs and the `candidates` command does not accept them.
 
 The supported slice requires a local canonical CSV package without symlinks, at most 16 MiB and 512 entries, and at most 20,000 records and 256 columns per data table. It accepts string, integer and number components, uses indexed matching, and refuses an unreconciled nonblank token, precision mismatch or unsupported type. This is not a streaming SDK or a general SDP validator. Run `python -m unittest discover -s tests -p sdk_cohort_acceptance.py` for the real-SDK synthetic acceptance; the warning about unbound fictional semantics is expected.
 

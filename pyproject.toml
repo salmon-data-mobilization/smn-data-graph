@@ -11,7 +11,7 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-metasalmonpy = { url = "https://github.com/salmon-data-mobilization/metasalmonpy/archive/fcc9a9ee13e72ae1fa73ebd9da6baff6f2710e34.tar.gz" }
+metasalmonpy = { url = "https://github.com/salmon-data-mobilization/metasalmonpy/archive/d6d751dfaa54b072275fabb22c5199b1febed35e.tar.gz" }
 
 [tool.pytest.ini_options]
 pythonpath = ["."]  # So that `pytest` finds the packages of this repository as `python -m pytest` does.
