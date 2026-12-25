@@ -15,25 +15,18 @@ try:
 except ModuleNotFoundError:  # the library is not installed: use the copy in this repository
     sys.path.insert(0, str(ROOT / 'python' / 'src'))
     from salmongraph.io import det
-FACETS = (
-    'property', 'stage', 'level', 'sex', 'adjustment', 'origin', 'scale', 'made_by', 'maturity', 'statistic',
-    'length_type', 'fishery', 'year_basis', 'unit',
-)
+FACETS = ('property', 'stage', 'level', 'sex', 'adjustment', 'origin', 'scale', 'made_by', 'maturity', 'statistic',
+          'length_type', 'fishery', 'year_basis', 'unit')
 LISTS = (*FACETS, 'species')
 LIMITS = ('sex', 'adjustment', 'origin', 'maturity', 'fishery', 'length_type')  # a compound term must not hide these
 SMN, GCDFO = 'https://w3id.org/smn/', 'https://w3id.org/gcdfo/salmon#'
-RDFS, SKOS, OWL = (
-    'http://www.w3.org/2000/01/rdf-schema#',
-    'http://www.w3.org/2004/02/skos/core#',
-    'http://www.w3.org/2002/07/owl#',
-)
+RDFS, SKOS, OWL = ('http://www.w3.org/2000/01/rdf-schema#', 'http://www.w3.org/2004/02/skos/core#',
+                   'http://www.w3.org/2002/07/owl#')
 RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'
 IADOPT = 'https://w3id.org/iadopt/ont/'
 SNAPSHOTS = ROOT / 'competency' / 'snapshots'
-FORM_ONLY = {
-    'species': r'http://purl\.obolibrary\.org/obo/NCBITaxon_[0-9]+',
-    'unit': r'http://qudt\.org/vocab/unit/[A-Za-z0-9_-]+',
-}
+FORM_ONLY = {'species': r'http://purl\.obolibrary\.org/obo/NCBITaxon_[0-9]+',
+             'unit': r'http://qudt\.org/vocab/unit/[A-Za-z0-9_-]+'}
 UNDER = f'<{RDFS}subClassOf>+'
 # One test for each kind of cell. {t} is the term. An ASK query must answer true.
 KIND = {
@@ -96,7 +89,8 @@ def load_meanings():
     """Read the closed list and check its form. The list is part of the program, so a workspace cannot change it."""
     data = (HERE / 'meanings.toml').read_bytes()
     m = tomllib.loads(data.decode('utf-8'))
-    check_keys(m, {*LISTS, 'applies', 'measure', 'factor'}, 'meanings.toml', {*LISTS, 'applies', 'measure', 'factor'})
+    tables = {*LISTS, 'applies', 'measure', 'factor'}
+    check_keys(m, tables, 'meanings.toml', tables)
     for facet in LISTS:
         for value, entry in m[facet].items():
             where = f'meanings.toml: {facet}.{value}'
@@ -109,31 +103,21 @@ def load_meanings():
     for prop, facets in m['applies'].items():
         where = f'meanings.toml: applies.{prop}'
         require(prop in m['property'], f'{where}: not a property of the list')
-        require(
-            isinstance(facets, list) and set(facets) <= set(FACETS[1:]) and {'stage', 'level', 'unit'} <= set(facets),
-            f'{where}: expected facets of the list, with stage, level and unit',
-        )
+        require(isinstance(facets, list) and {'stage', 'level', 'unit'} <= set(facets) <= set(FACETS[1:]),
+                f'{where}: expected facets of the list, with stage, level and unit')
     require(m['applies'].keys() == m['property'].keys(), 'meanings.toml: applies needs one entry for each property')
     for n, measure in enumerate(m['measure']):
         where = f'meanings.toml: measure {n + 1}'
-        check_keys(
-            measure,
-            {'property', 'stage', 'characteristic', 'term', 'entity', 'says'},
-            where,
-            {'property', 'characteristic', 'term', 'entity', 'says'},
-        )
-        require(
-            measure['property'] in m['property'] and measure.get('stage', 'spawner') in m['stage'],
-            f'{where}: unknown property or stage',
-        )
+        needed = {'property', 'characteristic', 'term', 'entity', 'says'}
+        check_keys(measure, {*needed, 'stage'}, where, needed)
+        require(measure['property'] in m['property'] and measure.get('stage', 'spawner') in m['stage'],
+                f'{where}: unknown property or stage')
         for facet, value in measure['says'].items():
             require(facet in FACETS and value in m[facet], f'{where}: says.{facet} is not a value of the list')
     for pair, factor in m['factor'].items():
         units = pair.split(' to ')
-        require(
-            len(units) == 2 and set(units) <= m['unit'].keys() and re.fullmatch(r'[0-9]+(\.[0-9]+)?', str(factor)),
-            f'meanings.toml: factor "{pair}": expected "UNIT to UNIT" with a decimal number as text',
-        )
+        require(len(units) == 2 and set(units) <= m['unit'].keys() and re.fullmatch(r'[0-9]+(\.[0-9]+)?', str(factor)),
+                f'meanings.toml: factor "{pair}": expected "UNIT to UNIT" with a decimal number as text')
     m['sha256'] = sha256_bytes(data)
     return m
 
@@ -143,7 +127,6 @@ class Vocabulary:
 
     def __init__(self, mode):
         self.store, self.sources = ox.Store(), []
-        require(mode in ('main', 'snapshot'), '--vocabulary is main or snapshot')
         for source, address, commit, data in self._main() if mode == 'main' else self._snapshot():
             self.store.load(data, format=ox.RdfFormat.TURTLE)
             self.sources.append(dict(source=source, address=address, commit=commit, sha256=sha256_bytes(data)))
@@ -155,10 +138,8 @@ class Vocabulary:
         pins = json.loads((SNAPSHOTS / 'class-hierarchy.json').read_text(encoding='utf-8'))
         for pin in pins:
             data = (SNAPSHOTS / pin['commit'] / f'{pin["source"]}.ttl').read_bytes()
-            require(
-                sha256_bytes(data) == pin['sha256'],
-                f'vocabulary snapshot {pin["source"]}: the file is not the pinned one',
-            )
+            require(sha256_bytes(data) == pin['sha256'],
+                    f'vocabulary snapshot {pin["source"]}: the file is not the pinned one')
             repository = pin['repository'].replace('https://github.com/', 'https://raw.githubusercontent.com/')
             yield pin['source'], f'{repository}/{pin["commit"]}/{pin["file"]}', pin['commit'], data
 
@@ -173,10 +154,8 @@ class Vocabulary:
 
             index = VocabIndex()
         except (SystemExit, Exception) as error:
-            raise Fault(
-                f'the vocabularies of main could not be read ({type(error).__name__}); '
-                'try again, or use --vocabulary snapshot'
-            ) from None
+            raise Fault(f'the vocabularies of main could not be read ({type(error).__name__}); '
+                        'try again, or use --vocabulary snapshot') from None
         for source, entry in index.sources.items():
             commit = entry['url'].split('/')[5]
             yield source, entry['url'], commit, index.paths[source].read_bytes()
@@ -187,15 +166,10 @@ class Vocabulary:
     def facts(self, term):
         """Address, label and definition of a term: the part of the vocabulary that a record digest depends on."""
         found = {}
-        for key, predicates in (
-            ('label', (f'{SKOS}prefLabel', f'{RDFS}label')),
-            ('definition', (f'{SKOS}definition',)),
-        ):
-            values = sorted(
-                q.object.value
-                for p in predicates
-                for q in self.store.quads_for_pattern(ox.NamedNode(term), ox.NamedNode(p), None, None)
-            )
+        for key, predicates in (('label', (f'{SKOS}prefLabel', f'{RDFS}label')),
+                                ('definition', (f'{SKOS}definition',))):
+            values = sorted(q.object.value for p in predicates
+                            for q in self.store.quads_for_pattern(ox.NamedNode(term), ox.NamedNode(p), None, None))
             found[key] = values[0] if values else ''
         return dict(address=term, **found)
 
@@ -228,13 +202,12 @@ def check_terms(meanings, vocabulary):
                 faults.append(f'meanings.toml: {where}: the address does not have the form of its vocabulary')
             continue
         v, t = vocabulary, f'<{term}>'
+        top = f'{{ {t} <{SKOS}topConceptOf> ?s }} UNION {{ ?s <{SKOS}hasTopConcept> {t} }}'
         if not re.fullmatch(r'https?://[^\s<>"{}|\\^`]+', term) or not v.ask(f'{t} ?p ?o'):
             faults.append(f'meanings.toml: {where}: the term is not in the vocabulary files')
         elif v.ask(f'{t} <{OWL}deprecated> true'):
             faults.append(f'meanings.toml: {where}: the term is deprecated')
-        elif v.ask(f'{t} <{RDF_TYPE}> <{SKOS}ConceptScheme>') or (
-            kind != 'statistic' and v.ask(f'{{ {t} <{SKOS}topConceptOf> ?s }} UNION {{ ?s <{SKOS}hasTopConcept> {t} }}')
-        ):
+        elif v.ask(f'{t} <{RDF_TYPE}> <{SKOS}ConceptScheme>') or (kind != 'statistic' and v.ask(top)):
             faults.append(f'meanings.toml: {where}: the term is a scheme or the top concept of a scheme')
         elif not v.ask(KIND[kind].format(t=term)):
             faults.append(f'meanings.toml: {where}: the term is not of the kind that a {kind} cell needs')

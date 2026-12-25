@@ -1,6 +1,7 @@
 """Choose the rows that answer a question.
 
-Judge each record and row, test for copied numbers, apply overlap rules, join.
+Judge each record and row, test for copied numbers, apply overlap rules, join. All of this runs only on a workspace
+without a fault, so every record has its rows.
 """
 
 from collections import Counter
@@ -11,7 +12,7 @@ import pandas as pd
 from question_package import sources
 from question_package.sources import blank
 from question_package.terms import FACETS, factor, require
-from question_package.workspace import record_digest, review_state
+from question_package.workspace import record_digest, review_state, translate
 
 GROUPS = (
     'left out by the record', 'value missing', 'no year', 'other species', 'facet not accepted', 'contradicted',
@@ -43,8 +44,7 @@ def constant_species(ws, record):
         return '?'
     if not key.startswith('='):
         return None
-    code = sources.clean(key[1:]) or ''
-    return record['codes'].get('species', {}).get(code, code.lower() if code.lower() in ws.meanings['species'] else '?')
+    return translate(ws, record, 'species', sources.clean(key[1:])) or '?'
 
 
 def conflict(facet, value, wanted):
@@ -86,14 +86,7 @@ def refuse_need(ws, question, item):
 def needs_of(ws, question):
     """Each need of a question with the records of its property."""
     for need in question['need']:
-        yield (
-            need,
-            [
-                r
-                for _, r in sorted(ws.records.items())
-                if r['means']['property'] == need['property'] and 'rows' in r['_']
-            ],
-        )
+        yield need, [r for _, r in sorted(ws.records.items()) if r['means']['property'] == need['property']]
 
 
 def unit_faults(ws):
@@ -103,10 +96,9 @@ def unit_faults(ws):
             for record in records:
                 printed = record['means']['unit']
                 if printed in ws.meanings['unit'] and target_unit(ws, need, printed) is None:
-                    yield (
-                        f"{record['_']['where']}: the closed list has no factor from the unit {printed} to "
-                        f"{' or '.join(need['unit'])}, which the need '{need['name']}' of {q['_']['where']} asks for"
-                    )
+                    wanted = f"{' or '.join(need['unit'])}, which the need '{need['name']}' of {q['_']['where']}"
+                    yield (f"{record['_']['where']}: the closed list has no factor from the unit {printed} to "
+                           f'{wanted} asks for')
 
 
 def examine(ws):
@@ -114,35 +106,25 @@ def examine(ws):
     ws.faults += unit_faults(ws)
     if ws.faults:
         return
-    accepted = {
-        r['id']
-        for q in ws.questions.values()
-        for need, records in needs_of(ws, q)
-        for r in records
-        if not judge(ws, need, r)
-    }
-    expected = {item['record'] for q in ws.questions.values() for item in q['expect'].get('refuse', [])}
+    accepted, expected = set(), set()
     for q in ws.questions.values():
+        for need, records in needs_of(ws, q):
+            accepted |= {record['id'] for record in records if not judge(ws, need, record)}
         for item in q['expect'].get('refuse', []):
+            expected.add(item['record'])
             if refuse_need(ws, q, item) is None:
-                ws.faults.append(
-                    f"{q['_']['where']}: expect: refuse: '{item['record']}' is not a record of the property of the need"
-                )
+                ws.faults.append(f"{q['_']['where']}: expect: refuse: '{item['record']}' is not a record of the "
+                                 'property of the need')
     in_rule = set()
     for n, rule in enumerate(ws.rules):
         if accepted & {*rule['part'], rule['whole']}:
             in_rule |= {*rule['part'], rule['whole']}
         for part in rule['part']:
-            if all('rows' in ws.records[name]['_'] for name in (part, rule['whole'])) and not rule_keys(
-                ws, rule, part
-            ) & rule_keys(ws, rule, rule['whole']):
-                ws.faults.append(
-                    f"relations.toml: rule {n + 1}: '{part}' and '{rule['whole']}' share no row with the same "
-                    f'{", ".join(rule["on"])}'
-                )
+            if not rule_keys(ws, rule, part) & rule_keys(ws, rule, rule['whole']):
+                ws.faults.append(f"relations.toml: rule {n + 1}: '{part}' and '{rule['whole']}' share no row with the "
+                                 f'same {", ".join(rule["on"])}')
     for name in sorted(set(ws.records) - accepted - expected - in_rule):
-        if 'rows' in ws.records[name]['_']:
-            ws.faults.append(f'{ws.records[name]["_"]["where"]}: no question needs this record')
+        ws.faults.append(f'{ws.records[name]["_"]["where"]}: no question needs this record')
 
 
 def rule_keys(ws, rule, name):
@@ -194,7 +176,7 @@ def number_test(ws):
         return ws.twins
     parts = []
     for name, record in sorted(ws.records.items()):
-        if record['means']['property'] in TESTED and 'rows' in record['_']:
+        if record['means']['property'] in TESTED:
             rows = record['_']['rows']
             rows = rows[(rows['group'] == '') & ~rows['species'].isin(['?', 'other']) & rows['population'].notna()]
             parts.append(rows.assign(record=name, x=rows['number'].astype(float), place=rows.index))
@@ -210,12 +192,8 @@ def number_test(ws):
     ws.twins['tested'] = testable(data, series)
     db = sources.connect()
     try:
-        db.register(
-            'v',
-            pd.DataFrame(
-                dict(s=data['s'], sp=data['species'], y=data['year'].astype('int64'), x=data['x'], i=data.index)
-            ),
-        )
+        values = dict(s=data['s'], sp=data['species'], y=data['year'].astype('int64'), x=data['x'], i=data.index)
+        db.register('v', pd.DataFrame(values))
         db.execute('create temp table n as select *, cast(floor(ln(x) / ln(1.006)) as bigint) as b from v')
         db.execute(f"""create temp table same as select a.s as sa, c.s as sb, a.y, a.x, a.i as ia, c.i as ib
             from n a join (select s, sp, y, x, i, unnest([b - 1, b, b + 1]) as b from n) c
@@ -271,14 +249,8 @@ def contradictions(ws, data, series, years, contradicted):
         record, population = series.loc[other, 'record'], series.loc[other, 'population']
         for (x, y), facets in differ.items():
             near = ws.records[series.loc[y, 'record']]
-            if (
-                x == one
-                and y != other
-                and not facets
-                and series.loc[y, 'population'] == population
-                and near['source'] == ws.records[record]['source']
-                and near['column'] != ws.records[record]['column']
-            ):
+            if (x == one and y != other and not facets and series.loc[y, 'population'] == population
+                and near['source'] == ws.records[record]['source'] and near['column'] != ws.records[record]['column']):
                 return True
         return False
 
@@ -347,9 +319,8 @@ def apply_overlap(ws, question, d):
             for key, rows in by_key(part, rule['on']).items():
                 if key not in wholes:
                     continue
-                if not rule.get('partly') and d.loc[rows, 'value'].sum() > d.loc[wholes[key], 'value'].sum() * (
-                    1 + TOLERANCE
-                ):
+                too_large = d.loc[rows, 'value'].sum() > d.loc[wholes[key], 'value'].sum() * (1 + TOLERANCE)
+                if too_large and not rule.get('partly'):
                     smaller |= {*rows, *wholes[key]}
                 if mark:
                     for i in rows:
@@ -371,13 +342,8 @@ def select_need(ws, question, need, records):
     for record in records:
         reasons = judge(ws, need, record)
         rows = record['_']['rows']
-        entry = dict(
-            need=need['name'],
-            record=record['id'],
-            conflicts=sorted(reasons),
-            reasons=[reasons[f] for f in (*FACETS, 'species') if f in reasons],
-            open_rows=len(rows),
-        )
+        entry = dict(need=need['name'], record=record['id'], conflicts=sorted(reasons),
+                     reasons=[reasons[f] for f in (*FACETS, 'species') if f in reasons], open_rows=len(rows))
         if reasons:
             entry.update(verdict='refused', refused=len(rows), frame=rows)
         else:
@@ -402,12 +368,8 @@ def select_need(ws, question, need, records):
             require(sum(groups.values()) == entry['open_rows'], f'{entry["record"]}: the groups of rows do not add up')
         entry['digest'] = record_digest(ws, ws.records[entry['record']])
         entry['review'] = review_state(ws, 'record', entry['record'], entry['digest'])[0]
-    return dict(
-        need=need,
-        decisions=decisions,
-        rows=d,
-        used=d[d['group'] == 'used'].sort_values(['record', 'source_record']) if len(d) else d,
-    )
+    return dict(need=need, decisions=decisions, rows=d,
+                used=d[d['group'] == 'used'].sort_values(['record', 'source_record']) if len(d) else d)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -423,23 +385,16 @@ def join_rows(question, left, right):
     join = question['join']
     keys = ['authority', 'population', 'species', 'year', *(['source'] if join['same_source'] else [])]
     where = f'{question["_"]["where"]}: join'
-    partners = {}
-    for i, key in zip(right.index, right[keys].itertuples(index=False, name=None), strict=True):
-        partners.setdefault(key, []).append(i)
-    pairs, taken = [], Counter()
+    partners, pairs, taken = by_key(right, keys), [], Counter()
     for i, key in zip(left.index, left[keys].itertuples(index=False, name=None), strict=True):
         found = [] if any(blank(k) for k in key) else partners.get(key, [])
-        require(
-            len({right.at[j, 'source'] for j in found}) == len(found),
-            f'{where}: a left row has more than one right row from one source',
-        )
+        require(len({right.at[j, 'source'] for j in found}) == len(found),
+                f'{where}: a left row has more than one right row from one source')
         for j in found:
             taken[j] += 1
             bases = (left.at[i, 'm_year_basis'], right.at[j, 'm_year_basis'])
-            require(
-                bases[0] == bases[1] or bases == ('spawning', 'brood'),
-                f'{where}: the year bases {bases[0]} and {bases[1]} are not the same year',
-            )
+            require(bases[0] == bases[1] or bases == ('spawning', 'brood'),
+                    f'{where}: the year bases {bases[0]} and {bases[1]} are not the same year')
             pairs.append((i, j))
     require(all(n == 1 for n in taken.values()), f'{where}: a right row has more than one left row')
     return pairs
@@ -468,25 +423,20 @@ def check_expectations(ws, result):
     decisions = {(d['need'], d['record']): d for found in needs.values() for d in found['decisions']}
     require('none' not in expect, f'{where}: expect: none was expected, but every need has rows')
     for name in expect['use']:
-        require(
-            any(d['record'] == name and d.get('used') for d in decisions.values()),
-            f"{where}: expect: '{name}' gives no row in the package",
-        )
+        require(any(d['record'] == name and d.get('used') for d in decisions.values()),
+                f"{where}: expect: '{name}' gives no row in the package")
     for item in expect.get('refuse', []):
         found = decisions.get((refuse_need(ws, question, item), item['record']))
         require(found and found['verdict'] == 'refused', f"{where}: expect: '{item['record']}' is not refused")
-        require(
-            found['conflicts'] == sorted(item['facets']),
-            f"{where}: expect: '{item['record']}' is refused for {', '.join(found['conflicts'])}, not for "
-            f'{", ".join(sorted(item["facets"]))}',
-        )
+        require(found['conflicts'] == sorted(item['facets']),
+                f"{where}: expect: '{item['record']}' is refused for {', '.join(found['conflicts'])}, not for "
+                f'{", ".join(sorted(item["facets"]))}')
 
 
 def verdict_lines(result):
     """One line for each need and record: verdict, reasons, digest and review state. No cell."""
     for name, found in result['needs'].items():
         for d in found['decisions']:
-            rows = ', '.join(
-                f'{group} {d[group.replace(" ", "_")]}' for group in GROUPS if d.get(group.replace(' ', '_'))
-            )
+            counts = {group: d.get(group.replace(' ', '_')) for group in GROUPS}
+            rows = ', '.join(f'{group} {n}' for group, n in counts.items() if n)
             yield f'{name}: {d["record"]}: {d["verdict"]}: {d["reason"] or rows}; digest {d["digest"]}; {d["review"]}'

@@ -16,19 +16,14 @@ from urllib.parse import quote
 import numpy as np
 import pandas as pd
 import pyoxigraph as ox
-from metasalmonpy import (
-    sdp_schema,
-    validate_salmon_datapackage,
-    validate_sdp_reproducibility_manifest,
-    write_salmon_datapackage,
-    write_sdp_reproducibility_manifest,
-)
+from metasalmonpy import (sdp_schema, validate_salmon_datapackage, validate_sdp_reproducibility_manifest,
+                          write_salmon_datapackage, write_sdp_reproducibility_manifest)
 
 from question_package import sources
 from question_package.choose import GROUPS, NO_COPY
 from question_package.sources import blank
 from question_package.terms import LIMITS, NOT_TESTED, ROOT, Fault, det, factor, require, sha256_bytes
-from question_package.workspace import public, review_state, rule_id, state_of
+from question_package.workspace import public, review_state, rule_id, state_of, translate
 
 PROVENANCE = 'reproducibility/provenance'
 LONGEST_CELL = 100_000
@@ -36,16 +31,20 @@ SDK_LICENCES = ('CC-BY-4.0', 'Open Government Licence - Canada', 'MIT')
 OWN_TERMS = 'Each source has its own terms: see reproducibility/provenance/sources.csv.'
 NOT_READ = 'When this package was built, no person had read it.'
 NO_TERM = 'No shared term states this meaning.'
-DICTIONARY = (
-    'dataset_id', 'table_id', 'column_name', 'column_label', 'column_description', 'column_role', 'value_type',
-    'required', 'unit_label', 'unit_iri', 'term_iri', 'term_type', 'property_iri', 'entity_iri', 'constraint_iri',
-    'statistical_modifier_iri',
-)
-OUTSIDE = {
-    'not_stated': 'The source does not state it.',
-    'stated_outside_the_list': 'The source states a value that the closed list does not have. '
-    'See the record in records.json.',
-}
+POPULATION = ['record', 'population', 'species']  # one population of one record: a row of populations.csv
+DICTIONARY = ('dataset_id', 'table_id', 'column_name', 'column_label', 'column_description', 'column_role',
+              'value_type', 'required', 'unit_label', 'unit_iri', 'term_iri', 'term_type', 'property_iri', 'entity_iri',
+              'constraint_iri', 'statistical_modifier_iri')
+OUTSIDE = {'not_stated': 'The source does not state it.',
+           'stated_outside_the_list': 'The source states a value that the closed list does not have. '
+           'See the record in records.json.'}
+# What one row is, for a table of a need and for the joined table. The SDP has no shared term for either.
+ONE_NUMBER = dict(
+    description='One row is one number of one source for one population and year. Do not add the rows: see README.md.',
+    observation_unit='one printed number of one source', observation_unit_iri='', primary_key='row_id')
+ONE_PAIR = dict(description='One row is one pair of a left and a right number with the same key.',
+                observation_unit='one pair of numbers', observation_unit_iri='', primary_key='unit_id')
+ROLES = dict(row_id='identifier', unit_id='identifier', year='temporal')  # every other column starts as an attribute
 TEXT = dict(
     row_id='The record and the record number of the source cell behind this number.',
     record='The meaning record that selected this number.',
@@ -55,6 +54,7 @@ TEXT = dict(
     region='The region, as the source prints it.',
     part='The part of the population or year that the row is about.',
     species='The species.',
+    year='The year of the row.',
     unit='The unit of the column value.',
     printed_value='The number as the source prints it.',
     printed_unit='The unit in which the source prints the number.',
@@ -78,14 +78,14 @@ def build(ws, result, target):
     target = Path(target).absolute()
     require(not target.exists() and target.parent.is_dir(), 'NEW_PACKAGE must be a new name in a folder that exists')
     inside = [ws.path, *(s['folder'] for s in ws.sources.values())]
-    require(
-        not any(target.resolve().is_relative_to(folder) for folder in inside),
-        'NEW_PACKAGE must not be inside the workspace or a source folder',
-    )
+    require(not any(target.resolve().is_relative_to(folder) for folder in inside),
+            'NEW_PACKAGE must not be inside the workspace or a source folder')
     work = Path(tempfile.mkdtemp(prefix='.question-package-', dir=target.parent))
     try:
         folder = work / 'package'
         tables = {name: data_table(ws, found) for name, found in result['needs'].items()}
+        for found in result['needs'].values():
+            found['terms'] = value_terms(ws, found)  # the dictionary, the links and the reading sheet all use them
         if result['pairs'] is not None:
             tables['units'] = units_table(result)
         write_sdp(ws, result, tables, folder)
@@ -134,11 +134,9 @@ def data_table(ws, found):
     t['source_words'] = source_words(ws, used)
     unknown = used[[f'm_{f}' for f in facets]].eq('?').assign(species=used['species'].eq('?')).to_numpy()
     kinds, which = np.unique(unknown, axis=0, return_inverse=True)
-    texts = np.array(
-        ['; '.join(f for f, u in zip([*facets, 'species'], kind, strict=True) if u) or 'none' for kind in kinds],
-        dtype=object,
-    )
-    t['not_stated'] = texts[which.ravel()]
+    names = [*facets, 'species']
+    texts = ['; '.join(f for f, u in zip(names, kind, strict=True) if u) or 'none' for kind in kinds]
+    t['not_stated'] = np.array(texts, dtype=object)[which.ravel()]
     if used['also_counted_in'].ne('none').any():
         t['also_counted_in'] = used['also_counted_in']
     t['same_numbers_as'], t['source_flag'] = used['same_numbers_as'], used['flag']
@@ -160,24 +158,13 @@ def units_table(result):
     rows = []
     for i, j in result['pairs']:
         a, b = left.loc[i], right.loc[j]
-        row = dict(
-            unit_id=f'{a["row_id"]}+{b["row_id"]}',
-            authority=a['authority'],
-            population=a['population'],
-            species=a['species'],
-            year=a['year'],
-        )
+        row = dict(unit_id=f'{a["row_id"]}+{b["row_id"]}', authority=a['authority'], population=a['population'],
+                   species=a['species'], year=a['year'])
         for name, side, facets in ((join['left'], a, left), (join['right'], b, right)):
             unknown = [c[2:] for c in facets.columns if c.startswith('m_') and side[c] == '?']
-            row.update(
-                {
-                    name: side['value'],
-                    f'{name}_row_id': side['row_id'],
-                    f'{name}_source': side['source'],
+            row |= {name: side['value'], f'{name}_row_id': side['row_id'], f'{name}_source': side['source'],
                     f'{name}_not_stated': '; '.join(unknown) or 'none',
-                    f'{name}_flag': None if blank(side['flag']) else side['flag'],
-                }
-            )
+                    f'{name}_flag': None if blank(side['flag']) else side['flag']}
         rows.append(row)
     t = pd.DataFrame(rows).sort_values('unit_id').reset_index(drop=True)
     t['year'] = t['year'].astype('Int64')
@@ -190,12 +177,6 @@ def value_terms(ws, found):
 
     If the term does not say a limit of the rows, the cells stay blank and the description names the nearest term.
     """
-    if 'terms' not in found:
-        found['terms'] = find_terms(ws, found)
-    return dict(found['terms'])
-
-
-def find_terms(ws, found):
     m, need, used = ws.meanings, found['need'], found['used']
     unit = m['unit'][used['unit'].iloc[0]]
     cells = dict(unit_label=unit['label'], unit_iri=unit['term'] if unit.get('fit') == 'same' else '')
@@ -203,11 +184,8 @@ def find_terms(ws, found):
     measure = next((x for x in m['measure'] if x['property'] == need['property'] and stages == {x.get('stage')}), None)
     what = f'{m["property"][need["property"]]["label"]}, in {unit["label"]}'
     if not measure:
-        return dict(
-            cells,
-            column_role='attribute',
-            column_description=f'{NO_TERM} It is: {what}. No compound term exists for this property and stage.',
-        )
+        return dict(cells, column_role='attribute',
+                    column_description=f'{NO_TERM} It is: {what}. No compound term exists for this property and stage.')
     missing = [] if cells['unit_iri'] else ['unit: no shared term']
     values = {f: set(used[f'm_{f}']) for f in m['applies'][need['property']] if f != 'unit'}
     values['unit'] = set(used['unit'])
@@ -219,89 +197,56 @@ def find_terms(ws, found):
             if value != said and not (said is None and m[facet].get(value, {}).get('all')):
                 missing.append(f'{facet}: {shown(value)}')
     if missing:
-        text = (
-            f'{NO_TERM} It is: {what}, with {"; ".join(dict.fromkeys(missing))}. '
-            f'The nearest term, {measure["term"]}, does not mean the same: do not join on it.'
-        )
+        text = (f'{NO_TERM} It is: {what}, with {"; ".join(dict.fromkeys(missing))}. '
+                f'The nearest term, {measure["term"]}, does not mean the same: do not join on it.')
         return dict(cells, column_role='attribute', column_description=text)
     constant = {f: next(iter(v)) for f, v in values.items() if len(v) == 1}
     terms = {f: m[f][v]['term'] for f, v in constant.items() if m[f].get(v, {}).get('fit') == 'same'}
-    return dict(
-        cells,
-        column_role='measurement',
-        column_description=f'{what[0].upper()}{what[1:]}.',
-        term_iri=measure['term'],
-        term_type=ws.vocabulary.term_type(measure['term']),
-        property_iri=measure['characteristic'],
-        entity_iri=measure['entity'],
-        constraint_iri=';'.join(terms[f] for f in ('stage', 'origin', 'year_basis') if f in terms),
-        statistical_modifier_iri=terms.get('statistic', ''),
-    )
+    return dict(cells, column_role='measurement', column_description=f'{what[0].upper()}{what[1:]}.',
+                term_iri=measure['term'], term_type=ws.vocabulary.term_type(measure['term']),
+                property_iri=measure['characteristic'], entity_iri=measure['entity'],
+                constraint_iri=';'.join(terms[f] for f in ('stage', 'origin', 'year_basis') if f in terms),
+                statistical_modifier_iri=terms.get('statistic', ''))
+
+
+def value_type(table, column):
+    """The SDP type of a column: a year and a record number are whole, a value is a number, all else is text."""
+    if column in ('year', 'source_record'):
+        return 'integer'
+    return 'number' if str(table[column].dtype) == 'float64' else 'string'
 
 
 def dictionary(ws, result, tables):
     """The column dictionary and the code lists. Only the 16 columns of the SDP dictionary are written."""
     qid, rows, codes = result['question']['id'], [], []
     for name, table in tables.items():
-        found = result['needs'].get(name)
-        facets = facets_of(ws, found) if found else []
+        found = result['needs'].get(name)  # None for the joined table
+        coded = [*facets_of(ws, found), 'species'] if found else []
         for column in table.columns:
-            entry = dict.fromkeys(DICTIONARY, '')
-            kind = (
-                'integer'
-                if column in ('year', 'source_record')
-                else 'number'
-                if str(table[column].dtype) == 'float64'
-                else 'string'
-            )
-            entry.update(
-                dataset_id=qid,
-                table_id=name,
-                column_name=column,
-                column_label=column.replace('_', ' '),
-                required=False,
-                value_type=kind,
-                column_role='identifier'
-                if column in ('row_id', 'unit_id')
-                else 'temporal'
-                if column == 'year'
-                else 'attribute',
-                column_description=TEXT.get(
-                    column, f'{column.replace("_", " ")} of the joined table: see the table of that need.'
-                ),
-            )
-            if column == 'year':
-                bases = sorted(set(found['used']['m_year_basis'])) if found else []
-                entry['column_description'] = 'The year of the row.' + (
-                    f' Year basis: {", ".join(map(shown, bases))}.' if bases else ''
-                )
+            label = column.replace('_', ' ')
+            entry = dict.fromkeys(DICTIONARY, '') | dict(
+                dataset_id=qid, table_id=name, column_name=column, column_label=label, required=False,
+                value_type=value_type(table, column), column_role=ROLES.get(column, 'attribute'),
+                column_description=TEXT.get(column, f'{label} of the joined table: see the table of that need.'))
+            if found and column == 'year':
+                bases = sorted(set(found['used']['m_year_basis']))
+                entry['column_description'] += f' Year basis: {", ".join(map(shown, bases))}.'
             if found and column == 'value':
-                entry.update(value_terms(ws, found))
-            if found and (column in facets or column == 'species'):
-                entry.update(
-                    column_role='categorical',
-                    column_description=TEXT.get(column, f'The {column} of the row, in the words of the closed list.'),
-                )
+                entry.update(found['terms'])
+            if column in coded:
+                words = f'The {column} of the row, in the words of the closed list.'
+                entry.update(column_role='categorical', column_description=TEXT.get(column, words))
                 for value in sorted(set(table[column])):
                     listed = ws.meanings[column].get(value, {})
                     term = listed['term'] if listed.get('fit') == 'same' else ''
-                    codes.append(
-                        dict(
-                            dataset_id=qid,
-                            table_id=name,
-                            column_name=column,
-                            code_value=value,
-                            code_label=listed.get('label', value.replace('_', ' ')),
-                            code_description=OUTSIDE.get(value, listed.get('label', '')),
-                            term_iri=term,
-                            term_type=term and ws.vocabulary.term_type(term),
-                        )
-                    )
+                    codes.append(dict(
+                        dataset_id=qid, table_id=name, column_name=column, code_value=value,
+                        code_label=listed.get('label', value.replace('_', ' ')),
+                        code_description=OUTSIDE.get(value, listed.get('label', '')),
+                        term_iri=term, term_type=term and ws.vocabulary.term_type(term)))
             if not found and column in result['needs']:
-                entry.update(
-                    value_type='number',
-                    column_description=f'The value of the row of the table {column} that {column}_row_id names.',
-                )
+                entry['value_type'] = 'number'
+                entry['column_description'] = f'The value of the row of the table {column} that {column}_row_id names.'
             rows.append(entry)
     return pd.DataFrame(rows, columns=list(DICTIONARY)), pd.DataFrame(codes) if codes else None
 
@@ -312,58 +257,30 @@ def write_sdp(ws, result, tables, folder):
     for name, table in tables.items():
         for column in table.columns:
             if table[column].dtype == object or str(table[column].dtype) in ('str', 'string'):
-                require(
-                    not table[column].astype('string').str.len().gt(LONGEST_CELL).any(),
-                    f'{name}: a cell of {column} is longer than 100,000 characters',
-                )
+                require(not table[column].astype('string').str.len().gt(LONGEST_CELL).any(),
+                        f'{name}: a cell of {column} is longer than 100,000 characters')
     used = used_sources(ws, result)
     licences = {ws.sources[s]['license'] for s in used}
     licence = next(iter(licences)) if len(licences) == 1 and licences <= set(SDK_LICENCES) else ''
     years = pd.concat([t['year'] for t in tables.values()])
-    dataset = pd.DataFrame(
-        [
-            dict(
-                dataset_id=qid,
-                title=question['ask'],
-                description=f'{question["ask"]} {NOT_READ} Read README.md before you use a number. Local use only.',
-                creator=ws.package['creator'],
-                contact_name=ws.package['contact_name'],
-                contact_email=ws.package['contact_email'],
-                license=licence,
-                temporal_start=str(int(years.min())),
-                temporal_end=str(int(years.max())),
-                source_citation='; '.join(ws.sources[s]['citation'] for s in used),
-                provenance_note=('' if licence else OWN_TERMS + ' ')
-                + 'The trace of every number is in reproducibility/provenance/.',
-            )
-        ]
-    )
-    one_row = 'One row is one number of one source for one population and year. Do not add the rows: see README.md.'
-    meta = pd.DataFrame(
-        [
-            dict(
-                dataset_id=qid,
-                table_id=name,
-                file_name=f'data/{name}.csv',
-                table_label=name.replace('_', ' '),
-                description=one_row
-                if name in result['needs']
-                else 'One row is one pair of a left and a right number with the same key.',
-                observation_unit='one printed number of one source'
-                if name in result['needs']
-                else 'one pair of numbers',
-                observation_unit_iri='',
-                primary_key='row_id' if name in result['needs'] else 'unit_id',
-            )
-            for name in tables
-        ]
-    )
+    dataset = dict(
+        dataset_id=qid, title=question['ask'],
+        description=f'{question["ask"]} {NOT_READ} Read README.md before you use a number. Local use only.',
+        creator=ws.package['creator'], contact_name=ws.package['contact_name'],
+        contact_email=ws.package['contact_email'], license=licence,
+        temporal_start=str(int(years.min())), temporal_end=str(int(years.max())),
+        source_citation='; '.join(ws.sources[s]['citation'] for s in used),
+        provenance_note=('' if licence else OWN_TERMS + ' ')
+        + 'The trace of every number is in reproducibility/provenance/.')
+    meta = [dict(dataset_id=qid, table_id=name, file_name=f'data/{name}.csv', table_label=name.replace('_', ' '),
+                 **(ONE_NUMBER if name in result['needs'] else ONE_PAIR)) for name in tables]
     columns, codes = dictionary(ws, result, tables)
     sdp_schema.set_sdp_schema_source('vendored')
     with warnings.catch_warnings():
         warnings.simplefilter('error')
         try:
-            write_salmon_datapackage(tables, dataset, meta, columns, codes, path=str(folder))
+            write_salmon_datapackage(tables, pd.DataFrame([dataset]), pd.DataFrame(meta), columns, codes,
+                                     path=str(folder))
         except (ValueError, Warning) as error:
             raise Fault(f'the package writer refused the package ({type(error).__name__})') from None
 
@@ -391,83 +308,45 @@ def ranges(years):
 def left_out(ws, result):
     """What the package leaves out and why. A closed row gives only a count for its hold: no population and no year."""
     out, tables = [], set()
+
+    def add(need, record, population, species, reason, rows):
+        population = '' if blank(population) else population
+        out.append([need, record, population, species, reason, len(rows), ranges(rows['year'])])
+
     for name, found in result['needs'].items():
-        rows = found['rows']
-        rest = rows[rows['group'] != 'used'] if len(rows) else rows
-        for (record, population, species, group, why), part in rest.groupby(
-            ['record', 'population', 'species', 'group', 'why'], dropna=False
-        ):
-            out.append(
-                [
-                    name,
-                    record,
-                    '' if blank(population) else population,
-                    species,
-                    why or group,
-                    len(part),
-                    ranges(part['year']),
-                ]
-            )
+        rest = found['rows'][found['rows']['group'] != 'used']
+        kinds = rest.groupby([*POPULATION, 'group', 'why'], dropna=False)
+        for (record, population, species, group, why), part in kinds:
+            add(name, record, population, species, why or group, part)
         for d in found['decisions']:
             tables.add(ws.records[d['record']]['_']['table'])
             if d['verdict'] == 'refused':
                 good = d['frame'][d['frame']['group'] == '']
-                out += [
-                    [name, d['record'], '', '', f'refused: {reason}', len(good), ranges(good['year'])]
-                    for reason in d['reasons']
-                ]
+                for reason in d['reasons']:
+                    add(name, d['record'], '', '', f'refused: {reason}', good)
     if result['pairs'] is not None:
         join = result['question']['join']
         for side, place in (('left', 0), ('right', 1)):
             used, paired = result['needs'][join[side]]['used'], {pair[place] for pair in result['pairs']}
-            alone = used[~used.index.isin(paired)]
-            for (record, population, species), part in alone.groupby(['record', 'population', 'species'], dropna=False):
-                out.append(
-                    [
-                        join[side],
-                        record,
-                        '' if blank(population) else population,
-                        species,
-                        'no partner in the joined table',
-                        len(part),
-                        ranges(part['year']),
-                    ]
-                )
-    holds = [
-        ['', '', '', '', f'closed by hold {hold["id"]}: {hold["why"]}', hold['rows'], '']
-        for table in tables
-        for hold in table.holds
-    ]
+            for (record, population, species), part in used[~used.index.isin(paired)].groupby(POPULATION, dropna=False):
+                add(join[side], record, population, species, 'no partner in the joined table', part)
+    holds = [['', '', '', '', f'closed by hold {hold["id"]}: {hold["why"]}', hold['rows'], ''] for table in tables
+             for hold in table.holds]
     return sorted(out) + sorted(holds)
 
 
 def populations(ws, result):
-    """Each population of the package.
-
-    Its years, the copies that the number test found, and what changes between years.
-    """
+    """Each population of the package: its years, the copies that the number test found, and what changes."""
     out, tested = [], ws.twins['tested']
     for name, found in result['needs'].items():
-        for (record, population, species), part in found['used'].groupby(
-            ['record', 'population', 'species'], dropna=False
-        ):
-            change = changes_between_years(part, facets_of(ws, found))
+        for (record, population, species), part in found['used'].groupby(POPULATION, dropna=False):
             testable = any((record, population, p, species) in tested for p in part['part'].fillna('').unique())
-            copies = '; '.join(sorted(set(part['same_numbers_as']))) if testable else 'not testable'
-            out.append(
-                [
-                    name,
-                    record,
-                    '' if blank(population) else population,
-                    species,
-                    int(part['year'].min()),
-                    int(part['year'].max()),
-                    part['year'].nunique(),
-                    copies,
-                    change,
-                ]
-            )
-    return sorted(out, key=lambda row: [str(cell) for cell in row[:4]])
+            out.append(dict(
+                need=name, record=record, population='' if blank(population) else population, species=species,
+                first_year=int(part['year'].min()), last_year=int(part['year'].max()), years=part['year'].nunique(),
+                copies_found='; '.join(sorted(set(part['same_numbers_as']))) if testable else 'not testable',
+                changes_between_years=changes_between_years(part, facets_of(ws, found))))
+    return sorted(out, key=lambda row: [str(row[key]) for key in ('need', 'record', 'population', 'species')])
 
 
 def changes_between_years(part, facets):
@@ -503,12 +382,11 @@ def program_commit():
     head = git('rev-parse', 'HEAD')
     if head.returncode:
         return 'unknown'
-    return head.stdout.strip() + (
-        '-dirty' if git('status', '--porcelain', '--', 'question_package').stdout.strip() else ''
-    )
+    changed = git('status', '--porcelain', '--', 'question_package').stdout.strip()
+    return head.stdout.strip() + ('-dirty' if changed else '')
 
 
-def links(ws, result, tables):
+def links(ws, result):
     """Question, package, tables, records and variables as RDF. No measured number and no population goes here."""
     qid, graph, quads = result['question']['id'], ox.NamedNode(f'{OWN}graph:{result["question"]["id"]}'), []
 
@@ -537,7 +415,7 @@ def links(ws, result, tables):
                 add(package, f'{PROV}wasDerivedFrom', table)
             if d['verdict'] == 'refused':
                 add(record, f'{OWN}refusedFor', f'{qid}/{name}: {d["reason"]}')
-        cells, variable = value_terms(ws, found), node('variable', f'{qid}/{name}')
+        cells, variable = found['terms'], node('variable', f'{qid}/{name}')
         add(variable, A, ox.NamedNode(f'{IOP}Variable'))
         add(variable, f'{DCT}description', cells['column_description'])
         add(package, f'{DCT}hasPart', variable)
@@ -545,13 +423,16 @@ def links(ws, result, tables):
             add(variable, f'{DCT}conformsTo', ox.NamedNode(cells['term_iri']))
             add(variable, f'{IOP}hasProperty', ox.NamedNode(cells['property_iri']))
             add(variable, f'{IOP}hasObjectOfInterest', ox.NamedNode(cells['entity_iri']))
-            for term in filter(None, [*cells['constraint_iri'].split(';'), cells['statistical_modifier_iri']]):
-                add(
-                    variable,
-                    f'{IOP}hasConstraint' if term in cells['constraint_iri'] else f'{IOP}hasStatisticalModifier',
-                    ox.NamedNode(term),
-                )
+            for term in filter(None, cells['constraint_iri'].split(';')):
+                add(variable, f'{IOP}hasConstraint', ox.NamedNode(term))
+            if cells['statistical_modifier_iri']:
+                add(variable, f'{IOP}hasStatisticalModifier', ox.NamedNode(cells['statistical_modifier_iri']))
     return det.nquads_bytes(quads)
+
+
+def write_rows(file, rows):
+    """Write rows that are dicts with the same keys. The keys are the header: no value stands under a wrong name."""
+    det.write_csv(file, list(rows[0]), [list(row.values()) for row in rows])
 
 
 def write_provenance(ws, result, tables, folder):
@@ -560,93 +441,33 @@ def write_provenance(ws, result, tables, folder):
     out.mkdir(parents=True)
     (out / 'question.toml').write_text(question['_']['text'], encoding='utf-8')
     decisions = [d for found in result['needs'].values() for d in found['decisions']]
-    kept = sorted(
-        {d['record'] for d in decisions if d.get('used')}
-        | {item['record'] for item in question['expect'].get('refuse', [])}
-    )
+    kept = sorted({d['record'] for d in decisions if d.get('used')}
+                  | {item['record'] for item in question['expect'].get('refuse', [])})
     states = {d['record']: (d['digest'], d['review']) for d in decisions}
-    det.write_json(
-        out / 'records.json',
-        [
-            dict(public(ws.records[name]), sha256=states[name][0], review=states[name][1])
-            for name in kept
-            if name in states
-        ],
-    )
+    records = [dict(public(ws.records[name]), sha256=states[name][0], review=states[name][1]) for name in kept]
+    det.write_json(out / 'records.json', records)
     rows = []
-    for name in used_sources(ws, result):
-        source = ws.sources[name]
+    for table in sorted({ws.records[d['record']]['_']['table'] for d in decisions if d.get('used')},
+                        key=lambda t: (t.source, t.name)):
+        source = ws.sources[table.source]
         documents = '; '.join(f'{entry["file"]} {entry["sha256"]}' for _, entry in sorted(source['documents'].items()))
-        for table in sorted(
-            {ws.records[d['record']]['_']['table'] for d in decisions if d.get('used')}, key=lambda t: t.id
-        ):
-            if table.source == name:
-                rows.append(
-                    [
-                        name,
-                        table.name,
-                        source['title'],
-                        source['publisher'],
-                        source['citation'],
-                        source['landing_page'],
-                        source['license'],
-                        source['redistribution'],
-                        table.file,
-                        table.sha256,
-                        table.publisher_file,
-                        documents,
-                    ]
-                )
-    det.write_csv(
-        out / 'sources.csv',
-        [
-            'source',
-            'table',
-            'title',
-            'publisher',
-            'citation',
-            'landing_page',
-            'licence',
-            'redistribution',
-            'file_name',
-            'sha256',
-            'publisher_file',
-            'documents',
-        ],
-        rows,
-    )
+        rows.append(dict(
+            source=table.source, table=table.name, title=source['title'], publisher=source['publisher'],
+            citation=source['citation'], landing_page=source['landing_page'], licence=source['license'],
+            redistribution=source['redistribution'], file_name=table.file, sha256=table.sha256,
+            publisher_file=table.publisher_file, documents=documents))
+    write_rows(out / 'sources.csv', rows)
     groups = [g.replace(' ', '_') for g in ('open rows', *GROUPS)]
     det.write_csv(
-        out / 'decisions.csv',
-        ['need', 'record', 'verdict', 'reason', *groups, 'refused'],
-        sorted(
-            [d['need'], d['record'], d['verdict'], d['reason'], *(d.get(g, 0) for g in groups), d['refused']]
-            for d in decisions
-        ),
-    )
-    det.write_csv(
-        out / 'left_out.csv',
-        ['need', 'record', 'population', 'species', 'reason', 'rows', 'years'],
-        left_out(ws, result),
-    )
-    det.write_csv(
-        out / 'populations.csv',
-        [
-            'need',
-            'record',
-            'population',
-            'species',
-            'first_year',
-            'last_year',
-            'years',
-            'copies_found',
-            'changes_between_years',
-        ],
-        populations(ws, result),
-    )
-    (out / 'links.nq').write_bytes(links(ws, result, tables))
+        out / 'decisions.csv', ['need', 'record', 'verdict', 'reason', *groups, 'refused'],
+        sorted([d['need'], d['record'], d['verdict'], d['reason'], *(d.get(g, 0) for g in groups), d['refused']]
+               for d in decisions))
+    left = left_out(ws, result)
+    det.write_csv(out / 'left_out.csv', ['need', 'record', 'population', 'species', 'reason', 'rows', 'years'], left)
+    write_rows(out / 'populations.csv', populations(ws, result))
+    (out / 'links.nq').write_bytes(links(ws, result))
     data = {f'data/{name}.csv': det.sha256_file(folder / 'data' / f'{name}.csv') for name in tables}
-    (folder / 'README.md').write_text(reading_sheet(ws, result, tables, data), encoding='utf-8')
+    (folder / 'README.md').write_text(reading_sheet(ws, result, tables, data, left), encoding='utf-8')
     det.write_json(
         out / 'build.json',
         dict(
@@ -658,13 +479,8 @@ def write_provenance(ws, result, tables, folder):
             vocabularies=ws.vocabulary.sources,
             libraries={name: version(name) for name in ('duckdb', 'pandas', 'pyoxigraph', 'metasalmonpy')}
             | {'python': platform.python_version()},
-            sha256=dict(
-                question=question['_']['sha256'],
-                closed_list=ws.meanings['sha256'],
-                holds=ws.holds_sha256,
-                relations=ws.digest('relations.toml'),
-                reviews=ws.digest('reviews.csv'),
-            ),
+            sha256=dict(question=question['_']['sha256'], closed_list=ws.meanings['sha256'], holds=ws.holds_sha256,
+                        relations=ws.digest('relations.toml'), reviews=ws.digest('reviews.csv')),
             not_tested=[
                 NOT_TESTED,
                 'A key that is an expression (sql:) is not computed again in the second reading.',
@@ -676,20 +492,14 @@ def write_provenance(ws, result, tables, folder):
     for file in sorted(out.iterdir()):
         if file.suffix == '.csv':
             with file.open(encoding='utf-8', newline='') as handle:
-                require(
-                    all(len(cell) <= LONGEST_CELL for row in csv.reader(handle) for cell in row),
-                    f'{file.name}: a cell is longer than 100,000 characters',
-                )
-    artifacts = pd.DataFrame(
-        [
-            dict(path=f'{PROVENANCE}/{f.name}', role='provenance', media_type=MEDIA[f.suffix])
-            for f in sorted(out.iterdir())
-        ]
-    )
+                require(all(len(cell) <= LONGEST_CELL for row in csv.reader(handle) for cell in row),
+                        f'{file.name}: a cell is longer than 100,000 characters')
+    files = [dict(path=f'{PROVENANCE}/{f.name}', role='provenance', media_type=MEDIA[f.suffix])
+             for f in sorted(out.iterdir())]
     with warnings.catch_warnings():
         warnings.simplefilter('error')
         try:
-            write_sdp_reproducibility_manifest(folder, artifacts)
+            write_sdp_reproducibility_manifest(folder, pd.DataFrame(files))
             require(validate_sdp_reproducibility_manifest(folder), 'the reproducibility manifest is not valid')
             validate_salmon_datapackage(folder, require_iris=False)
         except (ValueError, Warning) as error:
@@ -718,102 +528,80 @@ def capped(lines, limit, file):
 
 
 def top(counter, limit=8):
-    """The most frequent entries of a count, in a fixed order, and how many more there are."""
+    """The most frequent entries of a count as one text, in a fixed order, and how many more there are."""
     items = sorted(counter.items(), key=lambda item: (-item[1], str(item[0])))
-    return [f'{name}: {n} rows' for name, n in items[:limit]] + (
-        [f'and {len(items) - limit} more: see the CSV files'] if len(items) > limit else []
-    )
+    more = [f'and {len(items) - limit} more: see the CSV files'] if len(items) > limit else []
+    return '; '.join([f'{name}: {n} rows' for name, n in items[:limit]] + more)
 
 
-def reading_sheet(ws, result, tables, data):
+def table_sheet(ws, found, table):
+    """The part of the reading sheet for the table of one need."""
+    used, cells = found['used'], found['terms']
+    out = [
+        f'## Table {found["need"]["name"]}: {len(used)} rows',
+        '',
+        'One row is one number that one source prints for one population and year'
+        + (', or for a part of them.' if 'part' in table else '.'),
+        f'The value: {cells["column_description"]}',
+        '',
+        '**Do not add the rows.** Sources can count the same fish, at different levels and as copies of one '
+        'another.',
+        f'Rows of each level and source: {top(Counter(used["m_level"].map(shown) + ", " + used["source"]))}.',
+    ]
+    if 'also_counted_in' in table:
+        also = int(table['also_counted_in'].ne('none').sum())
+        out.append(f'{also} rows are also counted in another record: see the column also_counted_in.')
+    twins = int(table['same_numbers_as'].ne(NO_COPY).sum())
+    if twins:
+        out.append(f'{twins} rows are in a series that another series repeats. These sources print the same numbers. '
+                   'Count them as one line of evidence. See populations.csv.')
+    out += ['', 'Sources used (the first 12; all are in decisions.csv):']
+    reviews = {d['record']: d['review'] for d in found['decisions']}
+    for record, part in list(used.groupby('record'))[:12]:
+        entry, zeros = ws.records[record], int(part['value'].eq(0).sum())
+        out.append(f'- {record} ({reviews[record]}): {len(part)} rows, {part["population"].nunique()} populations, '
+                   f'{int(part["year"].min())} to {int(part["year"].max())}, {zeros} zero values. '
+                   f'One row: {entry["row"]}')
+        out += [f'  - Warning: {warning}' for warning in entry.get('warnings', [])]
+        repeats = entry['_']['repeats']
+        if repeats:
+            out.append(f'  - {repeats} rows of this record repeat the key of population, species, year and part.')
+    refused = [f'- {d["record"]}: {d["reason"]}' for d in found['decisions'] if d['verdict'] == 'refused']
+    out += ['', 'Sources refused:', *(capped(refused, 12, 'decisions.csv') or ['- none'])]
+    gaps = Counter(f for cell in table['not_stated'] if cell != 'none' for f in cell.split('; '))
+    out += ['', f'Not stated by the source: {top(gaps) or "nothing"}.']
+    if 'm_scale' in used:
+        out.append(f'Scale of the rows: {top(Counter(used["m_scale"].map(shown)))}. '
+                   'A relative row shows change in one place only. It is not a number of fish.')
+    if 'm_made_by' in used:
+        out.append(f'How the numbers were made: {top(Counter(used["m_made_by"].map(shown)))}.')
+    rest = found['rows'][found['rows']['group'] != 'used']
+    out.append(f'Left out: {top(Counter(rest["group"])) or "no open row"}. See left_out.csv.')
+    decades = used.assign(decade=(used['year'].astype(int) // 10) * 10).groupby('decade')['population'].nunique()
+    out.append('Populations in each decade: ' + '; '.join(f'{decade}s: {n}' for decade, n in decades.items()) + '.')
+    if decades.nunique() > 1:
+        out.append('The set of populations changes over time. '
+                   'Do not add or average over populations by year without a fixed set.')
+    if 'source_flag' in table:
+        out.append(f'Most frequent source flags: {top(Counter(table["source_flag"].dropna()), 5)}.')
+    if cells['column_role'] != 'measurement':
+        out.append('This table has a meaning without a shared term: see the value above.')
+    return [*out, '']
+
+
+def reading_sheet(ws, result, tables, data, left):
     """README.md: what a person who knows the fish must read before a study uses a number.
 
     Long lists stay in the CSV files.
     """
     question, qid = result['question'], result['question']['id']
     review = review_state(ws, 'package', qid, data_digest(data))[1]
-    first = (
-        f'{review["reviewer"]} read this package on {review["date"]}: {review["verdict"]}.'
-        if review
-        else 'No person has read this package.'
-    )
+    first = 'No person has read this package.'
+    if review:
+        first = f'{review["reviewer"]} read this package on {review["date"]}: {review["verdict"]}.'
     out = [first, '', f'# {qid}', '', f'Question: {question["ask"]}', '']
     for name, found in result['needs'].items():
-        used, table = found['used'], tables[name]
-        cells = value_terms(ws, found)
-        out += [
-            f'## Table {name}: {len(used)} rows',
-            '',
-            'One row is one number that one source prints for one population and year'
-            + (', or for a part of them.' if 'part' in table else '.'),
-            f'The value: {cells["column_description"]}',
-            '',
-            '**Do not add the rows.** Sources can count the same fish, at different levels and as copies of one '
-            'another.',
-            'Rows of each level and source: '
-            + '; '.join(top(Counter(used['m_level'].map(shown) + ', ' + used['source'])))
-            + '.',
-        ]
-        if 'also_counted_in' in table:
-            out.append(
-                f'{int(table["also_counted_in"].ne("none").sum())} rows are also counted in another record: see the '
-                f'column also_counted_in.'
-            )
-        twins = int(table['same_numbers_as'].ne(NO_COPY).sum())
-        if twins:
-            out.append(
-                f'{twins} rows are in a series that another series repeats. These sources print the same numbers. '
-                'Count them as one line of evidence. See populations.csv.'
-            )
-        out += ['', 'Sources used (the first 12; all are in decisions.csv):']
-        for record, part in list(used.groupby('record'))[:12]:
-            entry = ws.records[record]
-            review_text = next(d['review'] for d in found['decisions'] if d['record'] == record)
-            zeros = int(part['value'].eq(0).sum())
-            out.append(
-                f'- {record} ({review_text}): {len(part)} rows, {part["population"].nunique()} populations, '
-                f'{int(part["year"].min())} '
-                f'to {int(part["year"].max())}, {zeros} zero values. One row: {entry["row"]}'
-            )
-            out += [f'  - Warning: {warning}' for warning in entry.get('warnings', [])]
-            if entry['_']['repeats']:
-                out.append(
-                    f'  - {entry["_"]["repeats"]} rows of this record repeat the key of population, species, year '
-                    f'and part.'
-                )
-        refused = [d for d in found['decisions'] if d['verdict'] == 'refused']
-        out += ['', 'Sources refused:'] + (
-            capped([f'- {d["record"]}: {d["reason"]}' for d in refused], 12, 'decisions.csv') or ['- none']
-        )
-        gaps = Counter(f for cell in table['not_stated'] if cell != 'none' for f in cell.split('; '))
-        out += ['', 'Not stated by the source: ' + ('; '.join(top(gaps)) if gaps else 'nothing') + '.']
-        if 'm_scale' in used:
-            scale = Counter(used['m_scale'].map(shown))
-            out.append(
-                'Scale of the rows: '
-                + '; '.join(top(scale))
-                + '. A relative row shows change in one place only. It is not a number of fish.'
-            )
-        if 'm_made_by' in used:
-            out.append('How the numbers were made: ' + '; '.join(top(Counter(used['m_made_by'].map(shown)))) + '.')
-        rest = found['rows'][found['rows']['group'] != 'used'] if len(found['rows']) else found['rows']
-        out.append(
-            'Left out: '
-            + ('; '.join(top(Counter(rest['group']))) if len(rest) else 'no open row')
-            + '. See left_out.csv.'
-        )
-        decades = used.assign(decade=(used['year'].astype(int) // 10) * 10).groupby('decade')['population'].nunique()
-        out.append('Populations in each decade: ' + '; '.join(f'{decade}s: {n}' for decade, n in decades.items()) + '.')
-        if decades.nunique() > 1:
-            out.append(
-                'The set of populations changes over time. Do not add or average over populations by year without a '
-                'fixed set.'
-            )
-        if 'source_flag' in table:
-            out.append('Most frequent source flags: ' + '; '.join(top(Counter(table['source_flag'].dropna()), 5)) + '.')
-        if cells['column_role'] != 'measurement':
-            out.append('This table has a meaning without a shared term: see the value above.')
-        out.append('')
+        out += table_sheet(ws, found, tables[name])
     if 'units' in tables:
         join = question['join']
         out += [
@@ -825,24 +613,13 @@ def reading_sheet(ws, result, tables, data):
             'A row without a partner is in left_out.csv.',
             '',
         ]
-    holds = [row for row in left_out(ws, result) if row[4].startswith('closed by hold')]
-    out += ['## Closed rows', ''] + (
-        capped([f'- {row[5]} rows: {row[4]}' for row in holds], 12, 'left_out.csv')
-        or ['- No hold closes a row of the tables that were read.']
-    )
-    rules = [
-        rule
-        for rule in ws.rules
-        if {*rule['part'], rule['whole']} & {d['record'] for f in result['needs'].values() for d in f['decisions']}
-    ]
-    out += ['', '## Overlap rules that were applied', ''] + (
-        capped(
-            [f'- {rule_id(rule)} ({state_of(ws, "within", rule_id(rule), rule)}): {rule["why"]}' for rule in rules],
-            12,
-            'relations.toml',
-        )
-        or ['- none']
-    )
+    holds = [f'- {row[5]} rows: {row[4]}' for row in left if row[4].startswith('closed by hold')]
+    none = ['- No hold closes a row of the tables that were read.']
+    out += ['## Closed rows', '', *(capped(holds, 12, 'left_out.csv') or none)]
+    judged = {d['record'] for found in result['needs'].values() for d in found['decisions']}
+    rules = [f'- {rule_id(rule)} ({state_of(ws, "within", rule_id(rule), rule)}): {rule["why"]}'
+             for rule in ws.rules if judged & {*rule['part'], rule['whole']}]
+    out += ['', '## Overlap rules that were applied', '', *(capped(rules, 12, 'relations.toml') or ['- none'])]
     out += [
         '',
         '## What a person must check',
@@ -853,9 +630,8 @@ def reading_sheet(ws, result, tables, data):
         '- Does a printed zero mean that no fish were there, or that nobody looked?',
         '- No row does not mean no fish.',
         '',
-        'Checked with metasalmonpy '
-        + version('metasalmonpy')
-        + ': validate_salmon_datapackage(require_iris=False), warnings as errors.',
+        f'Checked with metasalmonpy {version("metasalmonpy")}: validate_salmon_datapackage(require_iris=False), '
+        'warnings as errors.',
         f'Repeat the build: python -m question_package build WORKSPACE {qid} NEW_PACKAGE --trusted-holds-sha256 DIGEST',
         '',
         'Local use only.',
@@ -876,35 +652,27 @@ def read_csv(file):
 def second_reading(ws, result, folder):
     """Compare every row of the package with the source file, read by another reader. Any difference stops the build."""
     again, written = {}, {}
-    known = {value.lower(): value for value in ws.meanings['species']}
     for name, found in result['needs'].items():
         written[name] = rows = read_csv(folder / 'data' / f'{name}.csv')
-        require(
-            sorted(r['row_id'] for r in rows) == sorted(found['used']['row_id']),
-            f'second reading: {name}: the rows are not the expected rows',
-        )
+        require(sorted(r['row_id'] for r in rows) == sorted(found['used']['row_id']),
+                f'second reading: {name}: the rows are not the expected rows')
         for row in rows:
             record = ws.records[row['record']]
             table = record['_']['table']
             if table.id not in again:
                 frame = sources.second_read(table)
                 again[table.id] = {column: frame[column].tolist() for column in table.frame.columns if column in frame}
-            require(
-                row['row_id'] == f'{row["record"]}#{row["source_record"]}',
-                f'second reading: {name}: a row id does not name its cell',
-            )
-            differences = compare(ws, record, row, again[table.id], int(row['source_record']) - 2, known)
-            require(
-                not differences,
-                f'second reading: {name}: record {row["source_record"]} of {table.id} differs in '
-                f'{", ".join(differences)}',
-            )
-    again.clear()
+            require(row['row_id'] == f'{row["record"]}#{row["source_record"]}',
+                    f'second reading: {name}: a row id does not name its cell')
+            differences = compare(ws, record, row, again[table.id], int(row['source_record']) - 2)
+            require(not differences,
+                    f'second reading: {name}: record {row["source_record"]} of {table.id} differs in '
+                    f'{", ".join(differences)}')
     if result['pairs'] is not None:
         check_units(result['question'], written, read_csv(folder / 'data' / 'units.csv'))
 
 
-def compare(ws, record, row, source, place, known):
+def compare(ws, record, row, source, place):
     """The fields of one package row that the source, read again, does not confirm."""
 
     def cell(column):
@@ -912,16 +680,13 @@ def compare(ws, record, row, source, place, known):
         return '' if blank(value) else value
 
     def key(name):
+        """A key as the source prints it. None for an expression: it is not computed again (build.json says so)."""
         value = record['keys'][name]
-        return (
-            None
-            if value.startswith('sql:')
-            else value[1:]
-            if value.startswith('=')
-            else ''
-            if value == '?'
-            else cell(value)
-        )
+        if value.startswith('sql:'):
+            return None
+        if value.startswith('='):
+            return value[1:]
+        return '' if value == '?' else cell(value)
 
     differences, printed = [], cell(record['column'])
     if printed != row['printed_value']:
@@ -936,9 +701,8 @@ def compare(ws, record, row, source, place, known):
     if population is not None and (sources.clean(population) or '') != row['population']:
         differences.append('population')
     if species is not None:
-        code = sources.clean(species)
-        found = '?' if code is None else record['codes'].get('species', {}).get(code, known.get(code.lower()))
-        if {'?': 'not_stated'}.get(found, found) != row['species']:
+        found = translate(ws, record, 'species', sources.clean(species))
+        if found is None or shown(found) != row['species']:
             differences.append('species')
     return differences
 
@@ -951,11 +715,7 @@ def check_units(question, written, units):
     partners = {}
     for row in right:
         partners.setdefault(tuple(row[n] for n in names), []).append(row)
-    expected = sorted(
-        (f'{a["row_id"]}+{b["row_id"]}', a['value'], b['value'])
-        for a in left
-        if all(a[n] for n in names)
-        for b in partners.get(tuple(a[n] for n in names), [])
-    )
+    expected = sorted((f'{a["row_id"]}+{b["row_id"]}', a['value'], b['value']) for a in left
+                      if all(a[n] for n in names) for b in partners.get(tuple(a[n] for n in names), []))
     found = sorted((u['unit_id'], u[join['left']], u[join['right']]) for u in units)
     require(found == expected, 'second reading: the joined table is not the join of the data tables')

@@ -12,37 +12,21 @@ import pandas as pd
 
 from question_package import sources
 from question_package.sources import ROW, blank
-from question_package.terms import (
-    FACETS,
-    Fault,
-    Vocabulary,
-    check_keys,
-    check_terms,
-    det,
-    load_meanings,
-    read_toml,
-    require,
-    sha256_bytes,
-    text,
-)
+from question_package.terms import (FACETS, Fault, Vocabulary, check_keys, check_terms, det, load_meanings, read_toml,
+                                    require, sha256_bytes, text)
 
 TOP = {'workspace.toml', 'sources.toml', 'holds.toml', 'relations.toml', 'reviews.csv'}
-RECORD_KEYS = {
-    'id', 'table', 'column', 'where', 'row', 'means', 'keys', 'codes', 'leave_out', 'upstream', 'warnings', 'evidence',
-}
+RECORD_KEYS = {'id', 'table', 'column', 'where', 'row', 'means', 'keys', 'codes', 'leave_out', 'upstream', 'warnings',
+               'evidence'}
 KEYS = ('population', 'year', 'species', 'region', 'part', 'flag')
 ON = ('population', 'species', 'region', 'year')
 NO_QUOTE = ('property', 'level')
 NOT_NEGATIVE = ('abundance', 'catch', 'recruits', 'releases', 'length', 'weight')
-REVIEW = (
-    'kind', 'id', 'sha256', 'test', 'test_output_sha256', 'author_family', 'reviewer', 'reviewer_family', 'verdict',
-    'date',
-)
+REVIEW = ('kind', 'id', 'sha256', 'test', 'test_output_sha256', 'author_family', 'reviewer', 'reviewer_family',
+          'verdict', 'date')
 NAME = '[a-z][a-z0-9-]*'
 # a need names a table and a column of the joined table
-TAKEN = (
-    'units', 'unit_id', 'authority', 'population', 'species', 'year',
-)
+TAKEN = ('units', 'unit_id', 'authority', 'population', 'species', 'year')
 
 
 class Workspace:
@@ -126,21 +110,13 @@ def known_files(ws):
 
     A workspace cannot bring its own closed list or a second holds file.
     """
-    faults = [
-        f'{f.name}: the workspace has no place for this file'
-        for f in sorted(ws.path.iterdir())
-        if f.suffix in ('.toml', '.csv') and f.name not in TOP
-    ]
+    faults = [f'{f.name}: the workspace has no place for this file' for f in sorted(ws.path.iterdir())
+              if f.suffix in ('.toml', '.csv') and f.name not in TOP]
     for folder in ('records', 'questions'):
-        faults += [
-            f'{folder}/{f.name}: only .toml files of this kind go here'
-            for f in sorted((ws.path / folder).glob('*.csv'))
-        ]
-        faults += [
-            f'{folder}/{f.name}: the file name is the id: lower-case letters, digits and hyphens'
-            for f in sorted((ws.path / folder).glob('*.toml'))
-            if not re.fullmatch(NAME, f.stem)
-        ]
+        faults += [f'{folder}/{f.name}: only .toml files of this kind go here'
+                   for f in sorted((ws.path / folder).glob('*.csv'))]
+        faults += [f'{folder}/{f.name}: the file name is the id: lower-case letters, digits and hyphens'
+                   for f in sorted((ws.path / folder).glob('*.toml')) if not re.fullmatch(NAME, f.stem)]
     require(not faults, '\n'.join(faults))
 
 
@@ -172,14 +148,11 @@ def load_package(ws):
 
 def pin_table(ws, source, name, pin):
     """Check the pin of one table. A table that holds.toml names must exist, or the gate has a hole that nobody sees."""
-    require(
-        source in ws.sources and name in ws.sources[source]['tables'],
-        f'holds.toml: table {source}/{name}: sources.toml has no such table',
-    )
+    require(source in ws.sources and name in ws.sources[source]['tables'],
+            f'holds.toml: table {source}/{name}: sources.toml has no such table')
     table = sources.Table(source, name, ws.sources[source]['tables'][name], pin)
     table.needed = table.check_holds()
     ws.tables[table.id] = table
-    return table
 
 
 def mask_table(ws, table):
@@ -196,10 +169,8 @@ def load_record_file(ws, file):
     where = f'records/{file.name}'
     data = read_toml(file, where)
     check_keys(data, {'source', 'authority', 'record'}, where, {'source', 'authority', 'record'})
-    require(
-        data['source'] == file.stem and data['source'] in ws.sources,
-        f'{where}: source must be the file name and a source of sources.toml',
-    )
+    require(data['source'] == file.stem and data['source'] in ws.sources,
+            f'{where}: source must be the file name and a source of sources.toml')
     text(data['authority'], f'{where}: authority')
     require(isinstance(data['record'], list) and data['record'], f'{where}: expected one [[record]] or more')
     for raw in data['record']:
@@ -208,10 +179,8 @@ def load_record_file(ws, file):
 
 def load_record(ws, file, data, raw):
     """Check the form of one record and parse its expressions. No expression runs here."""
-    require(
-        isinstance(raw, dict) and re.fullmatch(NAME, str(raw.get('id'))),
-        f'{file}: a record needs an id of lower-case letters, digits and hyphens',
-    )
+    require(isinstance(raw, dict) and re.fullmatch(NAME, str(raw.get('id'))),
+            f'{file}: a record needs an id of lower-case letters, digits and hyphens')
     where = f"{file}: record '{raw['id']}'"
     check_keys(raw, RECORD_KEYS, where, RECORD_KEYS - {'where', 'codes', 'leave_out', 'warnings'})
     record = dict(raw, id=f'{data["source"]}/{raw["id"]}', source=data['source'], authority=data['authority'])
@@ -221,50 +190,43 @@ def load_record(ws, file, data, raw):
     require(table, f"{where}: holds.toml does not name the table '{record['table']}', so no record can read it")
     require(record['column'] in table.header, f"{where}: the table has no column '{record['column']}'")
     text(record['row'], f'{where}: row')
-    require(
-        isinstance(record['upstream'], list)
-        and record['upstream']
-        and all(isinstance(u, str) and u.strip() for u in record['upstream']),
-        f'{where}: upstream lists the known origins of the numbers, or is ["?"]',
-    )
-    require(
-        isinstance(record.get('warnings', []), list)
-        and all(isinstance(w, str) and w.strip() for w in record.get('warnings', [])),
-        f'{where}: warnings is a list of sentences',
-    )
+    require(isinstance(record['upstream'], list) and record['upstream']
+            and all(isinstance(u, str) and u.strip() for u in record['upstream']),
+            f'{where}: upstream lists the known origins of the numbers, or is ["?"]')
+    require(isinstance(record.get('warnings', []), list)
+            and all(isinstance(w, str) and w.strip() for w in record.get('warnings', [])),
+            f'{where}: warnings is a list of sentences')
     by_row = check_means(ws, record, table, where)
-    columns = dict(value={record['column']}, filter=set(), key=set(by_row.values()))
+    filters, key_columns = set(), set(by_row.values())  # the columns that the filters and the keys read
     if 'where' in record:
-        columns['filter'] |= sources.guard(record['where'], table.header, f'{where}: where')
+        filters |= sources.guard(record['where'], table.header, f'{where}: where')
     if 'leave_out' in record:
         check_keys(record['leave_out'], {'where', 'why'}, f'{where}: leave_out', {'where', 'why'})
         text(record['leave_out']['why'], f'{where}: leave_out: why')
-        columns['filter'] |= sources.guard(record['leave_out']['where'], table.header, f'{where}: leave_out')
+        filters |= sources.guard(record['leave_out']['where'], table.header, f'{where}: leave_out')
     check_keys(record['keys'], KEYS, f'{where}: keys', KEYS[:3])
     for key, value in record['keys'].items():
         place = f'{where}: keys: {key}'
         text(value, place)
         if value.startswith('sql:'):
-            columns['key'] |= sources.guard(value[4:], table.header, place)
+            key_columns |= sources.guard(value[4:], table.header, place)
         elif not value.startswith('=') and value != '?':
             require(value in table.header, f"{place}: the table has no column '{value}'")
-            columns['key'].add(value)
+            key_columns.add(value)
     check_codes(ws, record, by_row, where)
     require(isinstance(record['evidence'], list), f'{where}: evidence is a list')
     for n, item in enumerate(record['evidence']):
         check_keys(item, {'for', 'says', 'in', 'at'}, f'{where}: evidence {n + 1}', {'for', 'says', 'in', 'at'})
-    table.needed |= columns['value'] | columns['filter'] | columns['key']
-    record['_'] = dict(where=where, table=table, columns=columns, by_row=by_row)
+    table.needed |= {record['column']} | filters | key_columns
+    record['_'] = dict(where=where, table=table, filters=filters, key_columns=key_columns, by_row=by_row)
     ws.records[record['id']] = record
 
 
 def check_means(ws, record, table, where):
     """Every facet that applies is given, and no other. Return the facets that vary by row, with their columns."""
     means, m = record['means'], ws.meanings
-    require(
-        isinstance(means, dict) and means.get('property') in m['property'],
-        f'{where}: means: property must be a value of the closed list',
-    )
+    require(isinstance(means, dict) and means.get('property') in m['property'],
+            f'{where}: means: property must be a value of the closed list')
     applies = ['property', *m['applies'][means['property']]]
     check_keys(means, applies, f'{where}: means', applies)
     by_row = {}
@@ -272,21 +234,17 @@ def check_means(ws, record, table, where):
         place = f'{where}: means: {facet}'
         text(value, place)
         if value.startswith('='):
-            require(
-                facet not in ('property', 'stage', 'level', 'unit'),
-                f'{place}: this facet cannot vary by row; write one record for each value',
-            )
+            require(facet not in ('property', 'stage', 'level', 'unit'),
+                    f'{place}: this facet cannot vary by row; write one record for each value')
             require(value[1:] in table.header, f"{place}: the table has no column '{value[1:]}'")
             by_row[facet] = value[1:]
         elif value.startswith('!'):
             require(value[1:].strip() and facet != 'property', f'{place}: write the words of the source after "!"')
         else:
             require(value == '?' or value in m[facet], f"{place}: '{value}' is not in the closed list")
-    require(
-        not (means['stage'] == 'spawner' and means['year_basis'] == 'brood'),
-        f'{where}: means: a spawner count has the year basis "spawning", not "brood": the brood year is the spawning '
-        f'year of the parents',
-    )
+    require(not (means['stage'] == 'spawner' and means['year_basis'] == 'brood'),
+            f'{where}: means: a spawner count has the year basis "spawning", not "brood": the brood year is the '
+            f'spawning year of the parents')
     return by_row
 
 
@@ -297,11 +255,9 @@ def check_codes(ws, record, by_row, where):
         allowed = {*ws.meanings[facet], '?'} | ({'other'} if facet == 'species' else set())
         require(isinstance(table, dict) and table, f'{where}: codes: {facet}: expected a table of codes')
         for code, value in table.items():
-            require(
-                isinstance(value, str)
-                and (value in allowed or (value.startswith('!') and value[1:].strip() and facet != 'species')),
-                f"{where}: codes: {facet}: the value of the code '{code}' is not in the closed list",
-            )
+            require(isinstance(value, str)
+                    and (value in allowed or (value.startswith('!') and value[1:].strip() and facet != 'species')),
+                    f"{where}: codes: {facet}: the value of the code '{code}' is not in the closed list")
     for facet in by_row:
         require(facet in codes, f'{where}: codes: the facet {facet} varies by row, so its codes must be translated')
 
@@ -312,27 +268,18 @@ def read_rows(ws, record, db):
     A row whose value cell is closed is removed before any record text runs, so a filter cannot test a closed number.
     """
     info = record['_']
-    where, table, columns = info['where'], info['table'], info['columns']
+    where, table = info['where'], info['table']
     require(table.id in ws.tables, f'{where}: its table cannot be used')
     open_value = ~table.closed[record['column']]
-    for column in sorted(columns['filter']):
+    for column in sorted(info['filters']):
         hidden = int((table.closed[column] & open_value).sum())
-        require(
-            not hidden,
-            f"{where}: a filter reads the column '{column}', which a hold closes in {hidden} rows where the value is "
-            f'open',
-        )
-    items = {
-        'w': sources.wrapped(record['where']) if 'where' in record else 'true',
-        'lo': sources.wrapped(record['leave_out']['where']) if 'leave_out' in record else 'false',
-    }
-    items.update(
-        {
-            f'k_{key}': f'cast({sources.wrapped(value[4:])} as varchar)'
-            for key, value in record['keys'].items()
-            if value.startswith('sql:')
-        }
-    )
+        require(not hidden, f"{where}: a filter reads the column '{column}', which a hold closes in {hidden} rows "
+                f'where the value is open')
+    items = {'w': sources.wrapped(record['where']) if 'where' in record else 'true',
+             'lo': sources.wrapped(record['leave_out']['where']) if 'leave_out' in record else 'false'}
+    for key, value in record['keys'].items():
+        if value.startswith('sql:'):
+            items[f'k_{key}'] = f'cast({sources.wrapped(value[4:])} as varchar)'
     db.register('t', table.frame[open_value])
     try:
         listed = ', '.join(f'{expression} as {name}' for name, expression in items.items())
@@ -341,13 +288,10 @@ def read_rows(ws, record, db):
         db.unregister('t')
     passing = found[found['w'].astype('boolean').fillna(False).to_numpy(dtype=bool)]
     places = passing[ROW].to_numpy() - 2
-    for column in sorted(columns['key']):
+    for column in sorted(info['key_columns']):
         hidden = int(table.closed[column][places].sum())
-        require(
-            not hidden,
-            f"{where}: a key or a facet reads the column '{column}', which a hold closes in {hidden} rows where the "
-            f'value is open',
-        )
+        require(not hidden, f"{where}: a key or a facet reads the column '{column}', which a hold closes in {hidden} "
+                f'rows where the value is open')
     require('where' not in record or len(places), f'{where}: where matches no open row')
     taken = table.frame.iloc[places]
     rows = pd.DataFrame({'source_record': passing[ROW].to_numpy()})
@@ -368,62 +312,62 @@ def read_rows(ws, record, db):
     info['rows'] = parse_rows(ws, record, rows, left)
 
 
-def some(numbers):
-    """A count and up to five record numbers: enough to find the cells, and never a cell itself."""
-    listed = ', '.join(str(n) for n in list(numbers)[:5])
-    return f'{len(numbers)} cells (record {listed}{", ..." if len(numbers) > 5 else ""})'
+def stop_at(where, words, records, bad):
+    """Stop if a cell is bad, with a count and up to five record numbers: enough to find the cells, never a cell."""
+    found = [str(n) for n, b in zip(records, bad, strict=True) if b]
+    listed = ', '.join(found[:5]) + (', ...' if len(found) > 5 else '')
+    require(not found, f'{where}: {words} in {len(found)} cells (record {listed})')
+
+
+def translate(ws, record, facet, code):
+    """What a printed code means: '?' if it is blank, None if no list has it.
+
+    The code list of the record comes first. A species can also be a word of the closed list, in any case.
+    """
+    if blank(code):
+        return '?'
+    found = record['codes'].get(facet, {}).get(code)
+    if found is None and facet == 'species' and code.lower() in ws.meanings['species']:
+        return code.lower()
+    return found
+
+
+def is_none(values):
+    """A mask of rows: True where a value is None."""
+    return np.array([value is None for value in values], dtype=bool)
 
 
 def parse_rows(ws, record, rows, left):
     """Apply the parse rules to the rows that the record does not leave out, and translate the codes."""
-    where, means = record['_']['where'], record['means']
+    where, means, at, keep = record['_']['where'], record['means'], rows['source_record'], ~left
     numbers = [sources.number(cell) for cell in rows['cell']]
     years = [sources.year(cell) for cell in rows['year']]
-    keep = ~left
-    bad = [
-        n
-        for n, cell, value, k in zip(rows['source_record'], rows['cell'], numbers, keep, strict=True)
-        if k and not blank(cell) and value is None
-    ]
-    require(not bad, f'{where}: the value is not a number in {some(bad)}')
-    bad = [
-        n
-        for n, cell, value, k in zip(rows['source_record'], rows['year'], years, keep, strict=True)
-        if k and not blank(cell) and value is None
-    ]
-    require(not bad, f'{where}: the year is not a whole year from 1800 to 2100 in {some(bad)}')
+    no_number, no_year = is_none(numbers), is_none(years)
+    printed = ~np.array([blank(cell) for cell in rows['cell']], dtype=bool)
+    stop_at(where, 'the value is not a number', at, keep & printed & no_number)
+    printed = ~np.array([blank(cell) for cell in rows['year']], dtype=bool)
+    stop_at(where, 'the year is not a whole year from 1800 to 2100', at, keep & printed & no_year)
     top = {'proportion': 1, 'percent': 100}.get(means['unit'])
     low = means['property'] in NOT_NEGATIVE or top is not None
-    bad = [
-        n
-        for n, value, k in zip(rows['source_record'], numbers, keep, strict=True)
-        if k and value is not None and ((low and value < 0) or (top is not None and value > top))
-    ]
-    require(not bad, f'{where}: the value is outside the range of its property and unit in {some(bad)}')
-    has_number = keep & np.array([value is not None for value in numbers], dtype=bool)
+    outside = [v is not None and ((low and v < 0) or (top is not None and v > top)) for v in numbers]
+    stop_at(where, 'the value is outside the range of its property and unit', at, keep & np.array(outside, dtype=bool))
+    has_number = keep & ~no_number
     for facet in ('species', *record['_']['by_row']):
         column = 'species' if facet == 'species' else f'code_{facet}'
-        codes = record['codes'].get(facet, {})
-        known = {v.lower(): v for v in ws.meanings['species']} if facet == 'species' else {}
-        translated = ['?' if blank(code) else codes.get(code, known.get(code.lower())) for code in rows[column]]
-        bad = [
-            n for n, value, k in zip(rows['source_record'], translated, has_number, strict=True) if k and value is None
-        ]
-        require(not bad, f'{where}: a printed code of {facet} is not in the code list in {some(bad)}')
+        translated = [translate(ws, record, facet, code) for code in rows[column]]
+        stop_at(where, f'a printed code of {facet} is not in the code list', at, has_number & is_none(translated))
         rows[facet if facet == 'species' else f'facet_{facet}'] = [value or '?' for value in translated]
     rows['number'], rows['year'] = pd.Series(numbers, dtype=object), pd.array(years, dtype='Int64')
     rows['group'] = ''
-    rows.loc[rows['year'].isna().to_numpy(), 'group'] = 'no year'
-    rows.loc[np.array([value is None for value in numbers], dtype=bool), 'group'] = 'value missing'
+    rows.loc[no_year, 'group'] = 'no year'
+    rows.loc[no_number, 'group'] = 'value missing'
     rows.loc[left, 'group'] = 'left out by the record'
     good = rows[rows['group'] == '']
     repeats = int(good.duplicated(['population', 'species', 'year', 'part'], keep=False).sum())
     record['_']['repeats'] = repeats
-    require(
-        not repeats or not record['row'].lower().startswith('one value for this'),
-        f'{where}: {repeats} rows repeat the key of population, species, year and part, so row must say what one row '
-        f'is',
-    )
+    require(not repeats or not record['row'].lower().startswith('one value for this'),
+            f'{where}: {repeats} rows repeat the key of population, species, year and part, so row must say what one '
+            f'row is')
     return rows
 
 
@@ -440,11 +384,8 @@ def document(ws, source, name):
     SHA-256 to the reader of the package.
     """
     if (source, name) not in ws.documents:
-        tables = [
-            (t['path'], ws.pins.get((s, n), {}).get('sha256'))
-            for s, entry in ws.sources.items()
-            for n, t in entry['tables'].items()
-        ]
+        tables = [(table['path'], ws.pins.get((s, n), {}).get('sha256'))
+                  for s, entry in ws.sources.items() for n, table in entry['tables'].items()]
         raw = sources.read_document(source, ws.sources[source], name, tables)
         joined = [plain(re.sub(r'-[ \t]*\r?\n[ \t]*', glue, raw)) for glue in ('', '-')]
         cells = {plain(cell) for line in raw.splitlines() for cell in [line, *next(csv.reader(io.StringIO(line)), [])]}
@@ -458,25 +399,17 @@ def check_evidence(ws, record):
     where, means, quoted = record['_']['where'], record['means'], set()
     for n, item in enumerate(record['evidence']):
         place = f'{where}: evidence {n + 1}'
-        require(
-            isinstance(item['for'], list) and item['for'] and set(item['for']) <= set(means),
-            f'{place}: for lists facets of this record',
-        )
+        require(isinstance(item['for'], list) and item['for'] and set(item['for']) <= set(means),
+                f'{place}: for lists facets of this record')
         says = plain(text(item['says'], f'{place}: says'))
         text(item['at'], f'{place}: at')
-        require(
-            item['in'] in ws.sources[record['source']]['documents'],
-            f'{place}: in must name a document of the source in sources.toml',
-        )
-        require(
-            '[agent]' not in says.lower() and 'missing metadata' not in says.lower(),
-            f'{place}: the text was not written by the publisher',
-        )
+        require(item['in'] in ws.sources[record['source']]['documents'],
+                f'{place}: in must name a document of the source in sources.toml')
+        require('[agent]' not in says.lower() and 'missing metadata' not in says.lower(),
+                f'{place}: the text was not written by the publisher')
         joined, cells = document(ws, record['source'], item['in'])
-        require(
-            len(says.split()) >= 3 or says in cells,
-            f'{place}: the quote is too short: three words or more, or a whole line or cell',
-        )
+        require(len(says.split()) >= 3 or says in cells,
+                f'{place}: the quote is too short: three words or more, or a whole line or cell')
         require(any(says in form for form in joined), f'{place}: the quote is not in the document')
         quoted |= set(item['for'])
     missing = [f for f in FACETS if f in means and means[f] != '?' and f not in NO_QUOTE and f not in quoted]
@@ -496,14 +429,10 @@ def one_meaning_for_a_cell(ws):
         for b in ready[n + 1 :]:
             if (a['_']['table'], a['column']) != (b['_']['table'], b['column']):
                 continue
-            used = [
-                set(r['_']['rows'].loc[r['_']['rows']['group'] != 'left out by the record', 'source_record'])
-                for r in (a, b)
-            ]
-            only_year = rest(a) == rest(b) and (a['keys']['year'], a['means']['year_basis']) != (
-                b['keys']['year'],
-                b['means']['year_basis'],
-            )
+            used = [set(r['_']['rows'].loc[r['_']['rows']['group'] != 'left out by the record', 'source_record'])
+                    for r in (a, b)]
+            years = [(r['keys']['year'], r['means']['year_basis']) for r in (a, b)]
+            only_year = rest(a) == rest(b) and years[0] != years[1]
             if used[0] & used[1] and not only_year:
                 faults.append(f"records '{a['id']}' and '{b['id']}' give {len(used[0] & used[1])} cells two meanings")
     require(not faults, '\n'.join(faults))
@@ -522,12 +451,10 @@ def record_digest(ws, record):
     if record['id'] not in ws.digests:
         m = ws.meanings
         used = {'property': {record['means']['property']: m['property'][record['means']['property']]}}
-        values = [(f, v) for f, v in record['means'].items()] + [
-            (f, v) for f, table in record['codes'].items() for v in table.values()
-        ]
-        values += [
-            ('species', k.lower()) for k in [record['keys']['species'][1:]] if record['keys']['species'].startswith('=')
-        ]
+        values = [*record['means'].items()]
+        values += [(facet, value) for facet, table in record['codes'].items() for value in table.values()]
+        if record['keys']['species'].startswith('='):
+            values.append(('species', record['keys']['species'][1:].lower()))
         for facet, value in values:
             if value in m[facet]:
                 used.setdefault(facet, {})[value] = m[facet][value]
@@ -535,15 +462,10 @@ def record_digest(ws, record):
         terms = {entry['term'] for entries in used.values() for entry in entries.values() if 'term' in entry}
         terms |= {x[cell] for x in measures for cell in ('characteristic', 'term', 'entity')}
         cited = sorted({item['in'] for item in record['evidence']})
-        body = dict(
-            record=public(record),
-            table_sha256=record['_']['table'].sha256,
-            documents={name: ws.sources[record['source']]['documents'][name]['sha256'] for name in cited},
-            applies=m['applies'][record['means']['property']],
-            meanings=used,
-            measures=measures,
-            terms=[ws.vocabulary.facts(term) for term in sorted(terms)],
-        )
+        body = dict(record=public(record), table_sha256=record['_']['table'].sha256,
+                    documents={name: ws.sources[record['source']]['documents'][name]['sha256'] for name in cited},
+                    applies=m['applies'][record['means']['property']], meanings=used, measures=measures,
+                    terms=[ws.vocabulary.facts(term) for term in sorted(terms)])
         ws.digests[record['id']] = sha256_bytes(det.json_bytes(body))
     return ws.digests[record['id']]
 
@@ -577,25 +499,17 @@ def load_rules(ws):
     for n, rule in enumerate(data['within']):
         where = f'relations.toml: rule {n + 1}'
         try:
-            check_keys(
-                rule, {'part', 'whole', 'on', 'population', 'partly', 'why'}, where, {'part', 'whole', 'on', 'why'}
-            )
+            needed = {'part', 'whole', 'on', 'why'}
+            check_keys(rule, {*needed, 'population', 'partly'}, where, needed)
             text(rule['why'], f'{where}: why')
-            require(
-                isinstance(rule['part'], list)
-                and rule['part']
-                and isinstance(rule['on'], list)
-                and rule['on']
-                and set(rule['on']) <= set(ON),
-                f'{where}: part is a list of record ids, and on a list from {", ".join(ON)}',
-            )
+            require(isinstance(rule['part'], list) and rule['part'] and isinstance(rule['on'], list) and rule['on']
+                    and set(rule['on']) <= set(ON),
+                    f'{where}: part is a list of record ids, and on a list from {", ".join(ON)}')
             for name in (*rule['part'], rule['whole']):
                 require(name in ws.records, f"{where}: there is no record '{name}'")
             require(rule['whole'] not in rule['part'], f'{where}: a record is on both sides')
-            require(
-                rule.get('partly', True) is True and isinstance(rule.get('population', ''), str),
-                f'{where}: partly is true or absent',
-            )
+            require(rule.get('partly', True) is True and isinstance(rule.get('population', ''), str),
+                    f'{where}: partly is true or absent')
             ws.rules.append(rule)
         except Fault as error:
             faults.append(str(error))
@@ -607,9 +521,8 @@ def load_rules(ws):
     def reaches(start, goal, seen=()):
         return any(n == goal or (n not in seen and reaches(n, goal, (*seen, n))) for n in above.get(start, ()))
 
-    faults += [
-        f"relations.toml: the rules form a circle through '{name}'" for name in sorted(above) if reaches(name, name)
-    ]
+    circles = [name for name in sorted(above) if reaches(name, name)]
+    faults += [f"relations.toml: the rules form a circle through '{name}'" for name in circles]
     require(not faults, '\n'.join(faults))
 
 
@@ -624,16 +537,12 @@ def load_question(ws, file):
     require(isinstance(q['need'], list) and q['need'], f'{where}: expected one [[need]] or more')
     names = []
     for need in q['need']:
-        require(
-            isinstance(need, dict) and need.get('property') in m['property'],
-            f'{where}: a need has one property of the closed list',
-        )
+        require(isinstance(need, dict) and need.get('property') in m['property'],
+                f'{where}: a need has one property of the closed list')
         place = f"{where}: need '{need.get('name')}'"
-        require(
-            re.fullmatch('[a-z][a-z0-9_]*', str(need.get('name'))) and need['name'] not in (*TAKEN, *names),
-            f'{place}: a need has its own name of lower-case letters, digits and "_"; these names are taken: '
-            f'{", ".join(TAKEN)}',
-        )
+        require(re.fullmatch('[a-z][a-z0-9_]*', str(need.get('name'))) and need['name'] not in (*TAKEN, *names),
+                f'{place}: a need has its own name of lower-case letters, digits and "_"; these names are taken: '
+                f'{", ".join(TAKEN)}')
         names.append(need['name'])
         applies = [*m['applies'][need['property']], 'species']
         check_keys(need, ['name', 'property', *applies], place, ['name', 'property', *applies])
@@ -643,27 +552,18 @@ def load_question(ws, file):
                 require(facet not in ('stage', 'unit'), f'{place}: {facet} cannot be "any"')
                 continue
             wanted = need[facet] = [wanted] if isinstance(wanted, str) else wanted
-            require(
-                isinstance(wanted, list)
-                and wanted
-                and len(set(wanted)) == len(wanted)
-                and all(v in m[facet] or (v == '?' and facet not in ('unit', 'species')) for v in wanted),
-                f'{place}: {facet} has a value that is not in the closed list',
-            )
-        require(
-            need['level'] != 'any' and len(need['level']) == 1 or q.get('overlap') == 'mark',
-            f'{place}: a need that accepts two or more levels needs overlap = "mark" in the question',
-        )
+            require(isinstance(wanted, list) and wanted and len(set(wanted)) == len(wanted)
+                    and all(v in m[facet] or (v == '?' and facet not in ('unit', 'species')) for v in wanted),
+                    f'{place}: {facet} has a value that is not in the closed list')
+        require(need['level'] != 'any' and len(need['level']) == 1 or q.get('overlap') == 'mark',
+                f'{place}: a need that accepts two or more levels needs overlap = "mark" in the question')
     check_expect(ws, q, where)
     if 'join' in q:
         join = q['join']
-        check_keys(
-            join, {'left', 'right', 'same_source', 'assumption'}, f'{where}: join', {'left', 'right', 'assumption'}
-        )
-        require(
-            join['left'] in names and join['right'] in names and join['left'] != join['right'],
-            f'{where}: join: left and right name two needs',
-        )
+        needed = {'left', 'right', 'assumption'}
+        check_keys(join, {*needed, 'same_source'}, f'{where}: join', needed)
+        require(join['left'] in names and join['right'] in names and join['left'] != join['right'],
+                f'{where}: join: left and right name two needs')
         require(isinstance(join.setdefault('same_source', True), bool), f'{where}: join: same_source is true or false')
         text(join['assumption'], f'{where}: join: assumption')
     q['_'] = dict(where=where, sha256=det.sha256_file(file), text=file.read_text(encoding='utf-8'))
@@ -674,10 +574,8 @@ def check_expect(ws, q, where):
     """The question states its own test: the records that must answer it, and the nearest one that must not."""
     expect, names = q['expect'], [need['name'] for need in q['need']]
     check_keys(expect, {'use', 'refuse', 'no_near_miss', 'none'}, f'{where}: expect', {'use'})
-    require(
-        isinstance(expect['use'], list) and len({'refuse', 'no_near_miss', 'none'} & expect.keys()) == 1,
-        f'{where}: expect has use, and one of refuse, no_near_miss and none',
-    )
+    require(isinstance(expect['use'], list) and len({'refuse', 'no_near_miss', 'none'} & expect.keys()) == 1,
+            f'{where}: expect has use, and one of refuse, no_near_miss and none')
     for key in ('no_near_miss', 'none'):
         if key in expect:
             text(expect[key], f'{where}: expect: {key}')
@@ -685,10 +583,8 @@ def check_expect(ws, q, where):
     require('none' in expect or expect['use'], f'{where}: expect: use names one record or more')
     for item in expect.get('refuse', []):
         check_keys(item, {'record', 'facets', 'need'}, f'{where}: expect: refuse', {'record', 'facets'})
-        require(
-            isinstance(item['facets'], list) and item['facets'] and set(item['facets']) <= {*FACETS, 'species'},
-            f'{where}: expect: refuse: facets lists facets of the closed list',
-        )
+        require(isinstance(item['facets'], list) and item['facets'] and set(item['facets']) <= {*FACETS, 'species'},
+                f'{where}: expect: refuse: facets lists facets of the closed list')
         require(item.get('need', names[0]) in names, f'{where}: expect: refuse: need must name a need')
     for name in (*expect['use'], *(item['record'] for item in expect.get('refuse', []))):
         require(name in ws.records, f"{where}: expect: there is no record '{name}'")
@@ -701,29 +597,20 @@ def load_reviews(ws):
         return
     rows = list(csv.reader(io.StringIO(file.read_text(encoding='utf-8'), newline='')))
     require(rows and tuple(rows[0]) == REVIEW, f'reviews.csv: the columns are {", ".join(REVIEW)}')
-    known = dict(
-        record=set(ws.records),
-        within={rule_id(r) for r in ws.rules},
-        join={k for k, q in ws.questions.items() if 'join' in q},
-        package=set(ws.questions),
-    )
+    known = dict(record=set(ws.records), within={rule_id(r) for r in ws.rules},
+                 join={k for k, q in ws.questions.items() if 'join' in q}, package=set(ws.questions))
     for n, cells in enumerate(rows[1:]):
         where = f'reviews.csv: record {n + 2}'
         require(len(cells) == len(REVIEW) and all(c.strip() for c in cells), f'{where}: every cell is filled')
         row = dict(zip(REVIEW, cells, strict=True))
         require(row['kind'] in known and row['id'] in known[row['kind']], f'{where}: the kind or the id is not known')
         require(row['test'] in ws.questions, f'{where}: test names a question')
-        require(
-            all(re.fullmatch('[0-9a-f]{64}', row[k]) for k in ('sha256', 'test_output_sha256')),
-            f'{where}: a digest is 64 hexadecimal digits',
-        )
-        require(
-            row['verdict'] in ('accept', 'reject') and is_date(row['date']),
-            f'{where}: verdict is accept or reject, and date is a day of the calendar as YYYY-MM-DD',
-        )
-        require(
-            row['kind'] != 'package' or row['reviewer_family'] == 'person', f'{where}: only a person reviews a package'
-        )
+        require(all(re.fullmatch('[0-9a-f]{64}', row[k]) for k in ('sha256', 'test_output_sha256')),
+                f'{where}: a digest is 64 hexadecimal digits')
+        require(row['verdict'] in ('accept', 'reject') and is_date(row['date']),
+                f'{where}: verdict is accept or reject, and date is a day of the calendar as YYYY-MM-DD')
+        require(row['kind'] != 'package' or row['reviewer_family'] == 'person',
+                f'{where}: only a person reviews a package')
         ws.reviews.append(row)
 
 
@@ -754,13 +641,7 @@ def review_state(ws, kind, name, digest):
 
 def counts(ws):
     """What `check` says that it tested."""
-    found = dict(
-        sources=len(ws.sources),
-        tables=len(ws.tables),
-        holds=sum(len(pin['hold']) for pin in ws.pins.values()),
-        records=len(ws.records),
-        rules=len(ws.rules),
-        questions=len(ws.questions),
-        reviews=len(ws.reviews),
-    )
+    found = dict(sources=len(ws.sources), tables=len(ws.tables),
+                 holds=sum(len(pin['hold']) for pin in ws.pins.values()), records=len(ws.records), rules=len(ws.rules),
+                 questions=len(ws.questions), reviews=len(ws.reviews))
     return ', '.join(f'{n} {name}' for name, n in found.items())

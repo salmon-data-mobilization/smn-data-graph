@@ -30,16 +30,12 @@ SETTINGS = (
     'enable_external_access=false',
     'lock_configuration=true',
 )
-NODES = {
-    'CONSTANT', 'COLUMN_REF', 'COMPARISON', 'CONJUNCTION', 'CAST', 'TYPE', 'OPERATOR', 'CASE', 'BETWEEN', 'FUNCTION',
-}
-FUNCTIONS = {
-    'year', 'try_strptime', '||', '~~', '!~~', '~~*', '!~~*', 'substr', 'left', 'right', 'trim', 'replace',
-    'regexp_full_match', 'regexp_extract', 'nullif', 'coalesce', 'concat_ws', 'lower', 'upper',
-}
-SOURCE_KEYS = {
-    'title', 'publisher', 'citation', 'landing_page', 'license', 'redistribution', 'folder', 'tables', 'documents',
-}
+NODES = {'CONSTANT', 'COLUMN_REF', 'COMPARISON', 'CONJUNCTION', 'CAST', 'TYPE', 'OPERATOR', 'CASE', 'BETWEEN',
+         'FUNCTION'}
+FUNCTIONS = {'year', 'try_strptime', '||', '~~', '!~~', '~~*', '!~~*', 'substr', 'left', 'right', 'trim', 'replace',
+             'regexp_full_match', 'regexp_extract', 'nullif', 'coalesce', 'concat_ws', 'lower', 'upper'}
+SOURCE_KEYS = {'title', 'publisher', 'citation', 'landing_page', 'license', 'redistribution', 'folder', 'tables',
+               'documents'}
 HOLD_KEYS = {'where', 'rows', 'open_columns', 'why'}
 
 
@@ -92,10 +88,8 @@ def guard(expression, columns, where):
     except duckdb.Error as error:
         raise Fault(f'{where}: the expression cannot be parsed ({type(error).__name__})') from None
     tree = json.loads(found[0][0])
-    require(
-        not tree.get('error') and len(tree['statements']) == 1,
-        f'{where}: expected one expression that DuckDB can parse',
-    )
+    require(not tree.get('error') and len(tree['statements']) == 1,
+            f'{where}: expected one expression that DuckDB can parse')
     node = tree['statements'][0]['node']
     plain = (
         node.get('type') == 'SELECT_NODE'
@@ -134,14 +128,9 @@ def walk(node, columns, where, used):
         if kind == 'FUNCTION':
             name = node['function_name'].lower()
             require(name in FUNCTIONS, f"{where}: the function '{name}' is not allowed")
-            require(
-                node.get('filter') is None
-                and not node.get('distinct')
-                and not node['order_bys']['orders']
-                and not node.get('schema')
-                and not node.get('catalog'),
-                f"{where}: the function '{name}' has a clause that is not allowed",
-            )
+            require(node.get('filter') is None and not node.get('distinct') and not node['order_bys']['orders']
+                    and not node.get('schema') and not node.get('catalog'),
+                    f"{where}: the function '{name}' has a clause that is not allowed")
     for value in node.values():
         walk(value, columns, where, used)
 
@@ -152,12 +141,7 @@ def blank(value):
 
 
 def clean(cell):
-    """A cell as holds, keys and codes see it.
-
-    No outer, double or no-break space, and None if the source left it blank.
-    """
-    if blank(cell):
-        return None
+    """The text of a cell as holds, keys and codes see it: no outer, double or no-break space, and None if blank."""
     cell = ' '.join(cell.replace('\u00a0', ' ').split())
     return None if cell.lower() in MISSING else cell
 
@@ -199,10 +183,8 @@ def locate_source(workspace, name, source):
             for key in keys:
                 text(entry[key], f'{where}: {kind}.{item}: {key}')
             entry['path'] = source['folder'] / entry['file']
-            require(
-                entry['path'].is_file() and inside(entry['path'], source['folder']),
-                f'{where}: {kind}.{item}: the file is missing or is not inside the folder of the source',
-            )
+            require(entry['path'].is_file() and inside(entry['path'], source['folder']),
+                    f'{where}: {kind}.{item}: the file is missing or is not inside the folder of the source')
     return source
 
 
@@ -211,10 +193,8 @@ def describe_source(name, source):
     where = f"sources.toml: source '{name}'"
     for key in sorted(SOURCE_KEYS - {'tables', 'documents', 'folder'}):
         text(source[key], f'{where}: {key}')
-    require(
-        source['redistribution'] in ('confirmed', 'unconfirmed'),
-        f'{where}: redistribution is "confirmed" or "unconfirmed"',
-    )
+    require(source['redistribution'] in ('confirmed', 'unconfirmed'),
+            f'{where}: redistribution is "confirmed" or "unconfirmed"')
 
 
 def load_holds(workspace, trusted):
@@ -247,20 +227,14 @@ def load_holds(workspace, trusted):
             place = f'{where}: hold {n + 1}'
             check_keys(hold, HOLD_KEYS, place, HOLD_KEYS)
             text(hold['why'], f'{place}: why')
-            require(
-                type(hold['rows']) is int and hold['rows'] > 0,
-                f'{place}: rows is the exact number of rows that the hold closes',
-            )
-            require(
-                isinstance(hold['open_columns'], list) and all(isinstance(c, str) for c in hold['open_columns']),
-                f'{place}: open_columns is a list of column names',
-            )
+            require(type(hold['rows']) is int and hold['rows'] > 0,
+                    f'{place}: rows is the exact number of rows that the hold closes')
+            require(isinstance(hold['open_columns'], list) and all(isinstance(c, str) for c in hold['open_columns']),
+                    f'{place}: open_columns is a list of column names')
         twin = pinned.setdefault(entry['sha256'], key)
-        require(
-            twin == key,
-            f'{where}: it has the same SHA-256 as the table {twin[0]}/{twin[1]}; a second name for a table would '
-            f'open the rows that its holds close',
-        )
+        require(twin == key,
+                f'{where}: it has the same SHA-256 as the table {twin[0]}/{twin[1]}; a second name for a table would '
+                f'open the rows that its holds close')
         tables[key] = entry
     return tables, sha256_bytes(data)
 
@@ -303,23 +277,19 @@ class Table:
         # A publisher's file can have columns without a name. The file must not change, so they stay: nothing can
         # name them, and so no hold, record or key can read them.
         self.header = [name for name in self.cells if name]
-        require(
-            not any(name.startswith(ROW) for name in self.header),
-            f'{self.where}: a column has a name that the program keeps for itself',
-        )
+        require(not any(name.startswith(ROW) for name in self.header),
+                f'{self.where}: a column has a name that the program keeps for itself')
         self.holds, self.frame, self.closed, self.printed, self.rows = pin['hold'], None, {}, {}, 0
 
     def check_holds(self):
         """Parse each hold before a row is loaded, and return the columns that the holds read."""
         needed = set()
         for n, hold in enumerate(self.holds):
+            where = f'holds.toml: {self.where}: hold {n + 1}'
             hold['id'] = f'{self.id}#{n + 1}'
-            hold['columns'] = guard(hold['where'], self.header, f'holds.toml: {self.where}: hold {n + 1}')
+            needed |= guard(hold['where'], self.header, where)
             for column in hold['open_columns']:
-                require(
-                    column in self.header, f"holds.toml: {self.where}: hold {n + 1}: the table has no column '{column}'"
-                )
-            needed |= hold['columns']
+                require(column in self.header, f"{where}: the table has no column '{column}'")
         return needed
 
     def load(self, columns):
@@ -330,9 +300,8 @@ class Table:
         try:
             for row in records_of(self.content)[1]:
                 self.rows += 1
-                require(
-                    len(row) == width, f'{self.where}: record {self.rows + 1} does not have one cell for each column'
-                )
+                require(len(row) == width,
+                        f'{self.where}: record {self.rows + 1} does not have one cell for each column')
                 for column, place in zip(columns, places, strict=True):
                     taken[column].append(row[place])
         except csv.Error:
@@ -363,9 +332,8 @@ class Table:
                 where = f'holds.toml: hold {hold["id"]}'
                 hit = run(db, f'select cast({wrapped(hold["where"])} as boolean) as hit from t', where)['hit']
                 shut = ~hit.astype('boolean').eq(False).fillna(False).to_numpy(dtype=bool)
-                require(
-                    int(shut.sum()) == hold['rows'], f'{where}: it does not close the number of rows that it states'
-                )
+                require(int(shut.sum()) == hold['rows'],
+                        f'{where}: it does not close the number of rows that it states')
                 for column in raw.columns:
                     if column not in hold['open_columns']:
                         closed[column] |= shut
@@ -403,8 +371,6 @@ def read_document(source_id, source, name, tables):
     where = f"sources.toml: source '{source_id}': documents.{name}"
     require(sha256_bytes(data) == entry['sha256'], f'{where}: the file is not the one that sources.toml pins')
     for path, pin in tables:
-        require(
-            entry['sha256'] != pin and entry['path'].resolve() != path.resolve(),
-            f'{where}: a file that is a table of a source cannot be a document',
-        )
+        require(entry['sha256'] != pin and entry['path'].resolve() != path.resolve(),
+                f'{where}: a file that is a table of a source cannot be a document')
     return decode(data)[0]

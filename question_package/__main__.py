@@ -26,18 +26,16 @@ class Parser(argparse.ArgumentParser):
 def arguments(argv):
     parser = Parser(prog='python -m question_package', description='Build one traced package for one question.')
     commands = parser.add_subparsers(dest='command', required=True)
-    for name, extra in (('check', ()), ('build', ('new_package',))):
+    for name in ('check', 'build'):
         command = commands.add_parser(name)
         command.add_argument('workspace')
-        command.add_argument('question', **({'nargs': '?'} if name == 'check' else {}))
-        for argument in extra:
-            command.add_argument(argument)
-        command.add_argument(
-            '--trusted-holds-sha256',
-            required=True,
-            metavar='DIGEST',
-            help='SHA-256 of holds.toml, from a record outside the workspace',
-        )
+        if name == 'check':
+            command.add_argument('question', nargs='?')
+        else:
+            command.add_argument('question')
+            command.add_argument('new_package')
+        command.add_argument('--trusted-holds-sha256', required=True, metavar='DIGEST',
+                             help='SHA-256 of holds.toml, from a record outside the workspace')
         command.add_argument('--vocabulary', choices=('main', 'snapshot'), default='main')
     return parser.parse_args(argv)
 
