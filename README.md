@@ -9,7 +9,7 @@ This repository joins published Pacific salmon datasets and keeps the source, th
 3. **A model run, in another program.** This repository fits no models. A separate program reads the bundle and scores predictions on held-out years.
 4. **The result back to the graph.** One command writes a statement of the computed result, with the hashes of its data and code ([computed-result.md](docs/computed-result.md)).
 
-Releases, bundles and results stay local. The repository holds code, tests on invented data and documents; source data stay with their publishers.
+Releases, bundles and results stay local. The repository holds code, tests on invented data and documents; source data stay with their publishers. It also holds one data graph, from the first build: the [NuSEDS graph](docs/nuseds-graph.md), with yearly numbers for Pacific salmon Conservation Units in Canada.
 
 [docs/entrypoints.md](docs/entrypoints.md) lists every feature with its command and its document. The commands are deterministic and need no AI model or API key. Approving a mapping also needs a recorded review by a second AI family ([ADR-0003](docs/adr/0003-graph-shape-and-internal-approval.md), decision 6). The [architecture decisions](docs/adr/) say why it works this way: start with ADR-0003.
 

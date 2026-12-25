@@ -37,7 +37,7 @@ import metasalmonpy as ms  # noqa: E402
 SLUG = "psf-nuseds-cleaned"
 DATASET_ID = "psf_nuseds_cleaned"
 MAIN_T = "nuseds_cuid_streamid"
-CUBE_T = "cu_year_spawners"
+CUBE_T = "cu_year_largest_estimates"
 RAW = C.ROOT / "data/raw" / SLUG
 PKG = C.ROOT / "packages" / SLUG
 GRAPH_FILE = C.ROOT / "graph" / f"{SLUG}.trig"
@@ -180,8 +180,11 @@ CUBE_COLS = [
     ("Year", "temporal", "integer", None, "Analysis year", "NuSEDS analysis (return/spawning) year."),
     ("ESTIMATE_CLASSIFICATION", "categorical", "string", None, "Estimate classification",
      "NuSEDS estimate classification of the contributing stream estimates ('MISSING' where blank)."),
-    ("spawner_abundance", "measurement", "number", INDIV, "Sum of stream MAX_ESTIMATE",
-     "Sum of MAX_ESTIMATE over the CU's stream sites with a non-missing estimate of this classification in this year. Not always a spawner count: a MAX_ESTIMATE value can also count removed fish or the total return to the river. Not infilled or expanded; NOT the PSE CU-level spawner abundance."),
+    # Brett approved the name "largest NuSEDS estimate (spawners or total return)" on 2026-12-25. stage_package fills in the counts.
+    ("largest_estimate", "measurement", "number", INDIV, "Sum over stream sites of the largest NuSEDS estimate (spawners or total return)",
+     "Sum of MAX_ESTIMATE over the stream sites of a Conservation Unit, for one year and estimate classification; sites with no value are left out. "
+     "MAX_ESTIMATE is the largest of eight NuSEDS fields, and in most source records ({total_return:,} of {records:,}) it is the total return to the river, "
+     "because the spawner fields are empty. Not infilled or expanded; not the PSE CU-level abundance series."),
     ("n_sites", "measurement", "integer", NUM, "Number of stream sites",
      "Number of PSE stream sites (streamid) contributing a non-missing MAX_ESTIMATE."),
 ]
@@ -194,9 +197,9 @@ SPAWNER_COLS = {  # columns given term gcdfo:SpawnerAbundance, with extra constr
 }
 # Counts of salmon that are not always spawners. Their term is the parent class of gcdfo:SpawnerAbundance,
 # and they have no spawner constraint. smn:Abundance is their property, so it cannot also be their term.
-MIXED_COUNT_COLS = ("MAX_ESTIMATE", "spawner_abundance")
+MIXED_COUNT_COLS = ("MAX_ESTIMATE", "largest_estimate")
 MIXED_COUNT_GAP = ("mixed count scope: spawners, removals or total return to river",
-                   "PSF defines MAX_ESTIMATE as the maximum of 8 NuSEDS fields, and spawner_abundance sums it over stream "
+                   "PSF defines MAX_ESTIMATE as the maximum of 8 NuSEDS fields, and largest_estimate sums it over stream "
                    "sites. A value can therefore count spawners, removed fish or the total return to the river, so "
                    "smn:SpawnerStageContext is not true of every value. A term would have to say that a value can be any "
                    "of these counts, and name them. Without such a term, each MAX_ESTIMATE value would have to name the "
@@ -291,12 +294,6 @@ def crosswalks() -> dict[str, pd.DataFrame]:
     """metasalmonpy NuSEDS crosswalks + documented corpus corrections/additions."""
     en = ms.nuseds_enumeration_method_crosswalk().copy()
     en["source"] = "metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk"
-    # Correction: gcdfo:EnumerationMethod does not exist in gcdfo. Methods map to
-    # specific gcdfo concepts (ADR-0001 D13), and "Based on Angling Catch" has none,
-    # so it is left unmapped and recorded as a gap until hub item B-76 is ruled.
-    bad = en["ontology_term"] == "gcdfo:EnumerationMethod"
-    en.loc[bad, "ontology_term"] = pd.NA
-    en.loc[bad, "notes"] = en.loc[bad, "notes"] + " [corpus fix: gcdfo:EnumerationMethod does not exist; no specific gcdfo concept, so unmapped (gap, hub B-76)]"
     en = pd.concat([en, pd.DataFrame([{
         "nuseds_value": "Net", "method_family": "unknown", "ontology_term": pd.NA,
         "notes": "[corpus addition] Value in data, absent from crosswalk; no concept found.",
@@ -506,12 +503,17 @@ def stage_package() -> dict:
     main = c.execute("SELECT * FROM src").df()
     c.execute("""CREATE TABLE cube AS SELECT cuid, FULL_CU_IN_PSE, cu_name_pse, SPECIES, SPECIES_QUALIFIED,
                  regionid, region, Year, coalesce(ESTIMATE_CLASSIFICATION, 'MISSING') AS ESTIMATE_CLASSIFICATION,
-                 sum(MAX_ESTIMATE) AS spawner_abundance, count(DISTINCT streamid) AS n_sites
+                 sum(MAX_ESTIMATE) AS largest_estimate, count(DISTINCT streamid) AS n_sites
                  FROM src WHERE cuid IS NOT NULL AND MAX_ESTIMATE IS NOT NULL
                  GROUP BY ALL ORDER BY cuid, Year, ESTIMATE_CLASSIFICATION""")
     assert c.execute("SELECT count(*) = count(DISTINCT (cuid, Year, ESTIMATE_CLASSIFICATION)) FROM cube").fetchone()[0]
     cube = c.execute("SELECT * FROM cube").df()
     dict_df = pd.concat([build_dict(COLS, MAIN_T, psf_meta), build_dict(CUBE_COLS, CUBE_T, psf_meta)], ignore_index=True)
+    total_return, records = c.execute("""SELECT count(*) FILTER (MAX_ESTIMATE = TOTAL_RETURN_TO_RIVER AND
+                 coalesce(NATURAL_ADULT_SPAWNERS, NATURAL_JACK_SPAWNERS, NATURAL_SPAWNERS_TOTAL) IS NULL), count(*)
+                 FROM src WHERE cuid IS NOT NULL AND MAX_ESTIMATE IS NOT NULL""").fetchone()
+    i = dict_df.index[dict_df.column_name == "largest_estimate"][0]
+    dict_df.loc[i, "column_description"] = dict_df.loc[i, "column_description"].format(total_return=total_return, records=records)
     codes = pd.concat([build_codes(c, dict_df[dict_df.table_id == MAIN_T], MAIN_T, "src", vocab),
                        build_codes(c, dict_df[dict_df.table_id == CUBE_T], CUBE_T, "cube", vocab)], ignore_index=True)
     with warnings.catch_warnings():
@@ -527,7 +529,7 @@ def stage_package() -> dict:
         ("DFO NuSEDS escapement (spawner survey) records cleaned by the Pacific Salmon Foundation and matched to "
          "Conservation Units (cuid) and PSE stream IDs (streamid). One row per population x stream x year. "
          "Repackaged as a Salmon Data Package by the salmon-demo-corpus pipeline; values are unchanged from the source "
-         "CSV apart from the derived column primary_enumeration_method. Table cu_year_spawners is a corpus-derived "
+         "CSV apart from the derived column primary_enumeration_method. Table cu_year_largest_estimates is a corpus-derived "
          "aggregate (sum of MAX_ESTIMATE by CU, year and estimate classification)."),
         "Bruno Carturan (ORCID 0000-0001-6811-1063); Stephanie Peacock (ORCID 0000-0001-5016-2153); Pacific Salmon Foundation",
         "Pacific Salmon Foundation (Salmon Watersheds Program)", "MISSING METADATA: no contact email in Zenodo record",
@@ -629,6 +631,7 @@ def stage_graph() -> dict:
     c = con()
     M, MP, ID, CB, PV = (GRAPHS[k] for k in ("metadata", "mappings", "identity", "cube", "provenance"))
     D = NS["def"]
+    largest = dict_df.set_index("column_name").loc["largest_estimate"]
 
     # ---- corpus vocabulary (provisional) -------------------------------------------------
     for p, kind, label, comment in [
@@ -651,12 +654,12 @@ def stage_graph() -> dict:
         ("conservationUnit", "qb:DimensionProperty", "conservation unit", "Cube dimension: PSE Conservation Unit."),
         ("species", "qb:DimensionProperty", "species", "Cube dimension: species (NCBITaxon IRI)."),
         ("estimateClassification", "qb:DimensionProperty", "estimate classification", "Cube dimension: NuSEDS ESTIMATE_CLASSIFICATION code (mapped to gcdfo estimate types in the mappings graph)."),
-        ("spawnerAbundance", "qb:MeasureProperty", "sum of stream MAX_ESTIMATE", "Sum of stream-level MAX_ESTIMATE (not infilled or expanded). Not always a spawner count: a MAX_ESTIMATE value can also count removed fish or the total return to the river."),
+        ("largestEstimate", "qb:MeasureProperty", largest.column_label, largest.column_description),
         ("siteCount", "qb:MeasureProperty", "number of stream sites", "Number of stream sites contributing an estimate."),
         ("unitMeasure", "qb:AttributeProperty", "unit of measure", "QUDT unit of the measure."),
     ]:
         add_def(g, D + p, kind, label, comment, M)
-    g.add(D + "spawnerAbundance", "qb:concept", "smn:Abundance", M)
+    g.add(D + "largestEstimate", "qb:concept", "smn:Abundance", M)
     g.add(D + "conservationUnit", "rdfs:range", "gcdfo:ConservationUnit", M)
     g.add(D + "conservationUnit", "rdfs:subPropertyOf", "gcdfo:hasConservationUnit", M)
     g.add(D + "estimateClassification", "qb:codeList", C.BASE + "code/nuseds/estimate-classification", M)
@@ -850,9 +853,11 @@ def stage_graph() -> dict:
             continue
         g.add(tax, "rdfs:label", L(sci), ID)
         g.add(tax, "skos:altLabel", L(f"{sp} salmon", lang="en"), ID)
+    # Two streams have two StatArea values: GFE_ID 220 (29 and 29K) and 2489 (23 and 24). The graph gives one of them,
+    # and max() makes it the same one in every build.
     streams = c.execute("""SELECT GFE_ID, any_value(sys_nm), any_value(GAZETTED_NAME), any_value(WATERBODY),
                            any_value(GFE_TYPE), any_value(Y_LAT), any_value(X_LONGT), any_value(WATERSHED_CDE),
-                           any_value(FWA_WATERSHED_CDE), any_value(StatArea)
+                           any_value(FWA_WATERSHED_CDE), max(StatArea)
                            FROM src GROUP BY GFE_ID""").fetchall()
     for (gfe, nm, gaz, wb, gtype, lat, lon, wsc, fwa, sa) in streams:
         s = ident("stream", "dfo-nuseds-gfe", gfe)
@@ -903,7 +908,7 @@ def stage_graph() -> dict:
                 g.add(p, "gcdfo:hasConservationUnit", ident("cu", "psf", cu), ID)
 
     # ---- RDF Data Cube --------------------------------------------------------------------------
-    qbds = f"{C.BASE}cube/{SLUG}/cu-year-spawners"
+    qbds = f"{C.BASE}cube/{SLUG}/cu-year-largest-estimates"
     dsd = f"{qbds}/structure"
     g.add(qbds, "rdf:type", "qb:DataSet", CB)
     g.add(qbds, "rdfs:label", L("Sum of MAX_ESTIMATE by CU, species, year and estimate classification (PSF cleaned NuSEDS)", lang="en"), CB)
@@ -916,7 +921,7 @@ def stage_graph() -> dict:
     g.add(dsd, "rdf:type", "qb:DataStructureDefinition", CB)
     for i, (prop, kind) in enumerate([(D + "conservationUnit", "qb:dimension"), (D + "species", "qb:dimension"),
                                       ("smn:returnYear", "qb:dimension"), (D + "estimateClassification", "qb:dimension"),
-                                      (D + "spawnerAbundance", "qb:measure"), (D + "siteCount", "qb:measure"),
+                                      (D + "largestEstimate", "qb:measure"), (D + "siteCount", "qb:measure"),
                                       (D + "unitMeasure", "qb:attribute")], 1):
         comp = f"{dsd}/component/{i}"
         g.add(dsd, "qb:component", comp, CB)
@@ -932,7 +937,7 @@ def stage_graph() -> dict:
         g.add(o, D + "species", C.NCBI_TAXON[r.SPECIES][1], CB)
         g.add(o, "smn:returnYear", L(str(int(r.Year)), "xsd:gYear"), CB)
         g.add(o, D + "estimateClassification", code_iri("ESTIMATE_CLASSIFICATION", r.ESTIMATE_CLASSIFICATION), CB)
-        g.add(o, D + "spawnerAbundance", L(float(r.spawner_abundance)), CB)
+        g.add(o, D + "largestEstimate", L(float(r.largest_estimate)), CB)
         g.add(o, D + "siteCount", L(int(r.n_sites)), CB)
 
     # ---- write -------------------------------------------------------------------------------------

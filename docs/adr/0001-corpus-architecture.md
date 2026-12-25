@@ -1,8 +1,6 @@
 # ADR-0001: Architecture and governance of the salmon data corpus
 
-- **Status:** decisions D1–D9 and D11–D12 **accepted** (Brett Johnson, 2026-10-23).
-  D10 (namespace) is **proposed**. D13 (method placement) **defers** to hub item
-  B-76.
+- **Status:** decisions D1–D9 and D11–D13 **accepted** (Brett Johnson, 2026-10-23). D10 (namespace) is **proposed**.
 - **Date:** 2026-10-23
 - **Deciders:** Brett Johnson. This record was drafted by a Claude Code session
   from Brett's written rulings in that session.
@@ -218,13 +216,9 @@ This is the evidence for D9's second claim.
 
 ### D13. Enumeration and estimate methods
 
-On 2026-10-23 Brett stated that enumeration and estimate methods were developed in
-gcdfo and should stay there. The open choice is recorded in hub item B-76: where
-gcdfo's method branches hang, and whether `smn:EnumerationMethod` stays the
-shared parent. B-148, which is blocked on B-76, records the related failure. Until
-B-76 is ruled, the corpus maps NuSEDS method values to the **specific gcdfo
-concepts**. The one value with no specific concept ("Based on Angling Catch")
-maps to nothing and is recorded as a gap.
+On 2026-10-23 Brett ruled that enumeration and estimate methods stay in gcdfo, where they were developed. gcdfo declares its own top concept `gcdfo:EnumerationMethod` again, as an exact match of `smn:EnumerationMethod`, and `gcdfo:EstimateMethod` is a `sosa:Procedure`. Question Q73 in metasalmon's `knowledge/questions.md` records the ruling, which settled hub items B-76 and B-148. gcdfo `main` has both changes since 2026-12-23 ([dfo-salmon-ontology pull request 89](https://github.com/dfo-pacific-science/dfo-salmon-ontology/pull/89)).
+
+The corpus maps NuSEDS method values to the **specific gcdfo concepts**. "Based on Angling Catch" has no specific concept, so it maps to the broader `gcdfo:EnumerationMethod`. Earlier builds mapped it to nothing and recorded a gap.
 
 ## Consequences
 
