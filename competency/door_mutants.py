@@ -8,6 +8,8 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent
 REPORT = 'test_release_report'
+HIERARCHY = 'test_class_hierarchy'
+SOURCES = 'test_both_ontologies_give_edges'
 SCOPE = 'test_register_and_release_boundaries'
 CONTROL = 'test_bad_control_writes_nothing'
 INPUT = 'test_inconsistent_inputs_fail_closed'
@@ -38,12 +40,18 @@ MUTANTS = [
      "targeted.update(reports[key]['conforming'])", SCOPE),
     ('age literals counted as assignments', 'FILTER(isIRI(?o) &&', 'FILTER(true &&', SCOPE),
     ('observed properties omitted', "'sosa:observedProperty')}", "'rdf:type')}", SCOPE),
-    ('profile counted as release', ' if g != PROFILE', '', SCOPE),
-    ('profile not loaded', 'writer.load(profile, RdfFormat.TURTLE, to_graph=PROFILE)', 'pass', SCOPE),
+    ('profile counted as release', ' if g not in RESERVED', '', SCOPE),
+    ('profile not loaded', 'store.load(profile, RdfFormat.TURTLE, to_graph=PROFILE)', 'pass', SCOPE),
     ('profile digest ignored', "sha256(profile).hexdigest() != pin['sha256']", 'False', SCOPE),
     ('blank nodes randomly renamed', 'rename_blank_nodes=False', 'rename_blank_nodes=True', SCOPE),
     ('orphan shape ignored', 'if not questions or set(questions) !=', 'if not questions and set(questions) !=', INPUT),
-    ('profile overwrites release graph', 'if writer.contains_named_graph(PROFILE):', 'if False:', INPUT),
+    ('register overwrites release graph', 'if any(store.contains_named_graph(g) for g in RESERVED):', 'if False:', INPUT),
+    ('hierarchy overwrites release graph', 'contains_named_graph(g) for g in RESERVED)', 'contains_named_graph(g) for g in [PROFILE])', INPUT),
+    ('class hierarchy not loaded', 'store.extend(class_hierarchy())', 'pass', HIERARCHY),
+    ('smn hierarchy not loaded', "'snapshots/class-hierarchy.json').read_bytes()):", "'snapshots/class-hierarchy.json').read_bytes())[1:]:", SOURCES),
+    ('gcdfo hierarchy not loaded', "'snapshots/class-hierarchy.json').read_bytes()):", "'snapshots/class-hierarchy.json').read_bytes())[:1]:", SOURCES),
+    ('hierarchy digest ignored', "sha256(data).hexdigest() != pin['sha256']", 'False', HIERARCHY),
+    ('whole ontology loaded', ' if q.predicate.value == str(RDFS.subClassOf)', '', HIERARCHY),
     ('unbound answer accepted', 'if subject is None:', 'if False:', INPUT),
     ('input rewritten', 'load_view(writer, file)', "load_view(writer, file)\n            view.write_bytes(b'')", REPORT),
     ('earlier report overwritten', "raise FileExistsError('use a new output directory')",

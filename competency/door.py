@@ -8,14 +8,16 @@ from tempfile import TemporaryDirectory
 import tomllib
 
 from oxrdflib import OxigraphStore
-from pyoxigraph import DefaultGraph, NamedNode, RdfFormat, Store, parse
+from pyoxigraph import DefaultGraph, NamedNode, Quad, RdfFormat, Store, parse
 from pyshacl import ShapesGraph, validate
-from rdflib import Dataset, Graph, RDF, SH, URIRef
+from rdflib import Dataset, Graph, RDF, RDFS, SH, URIRef
 from rdflib.graph import DATASET_DEFAULT_GRAPH_ID
 
 
 ROOT = Path(__file__).resolve().parent
 PROFILE = NamedNode('urn:smn:door:pinned-profile')
+HIERARCHY = NamedNode('urn:smn:door:class-hierarchy')
+RESERVED = {PROFILE, HIERARCHY}
 PREFIXES = json.loads((ROOT / 'prefixes.json').read_bytes())
 SPARQL = ''.join(f'PREFIX {k}: <{v}>\n' for k, v in PREFIXES.items())
 CANDIDATES = {p: f'?s {p} ?o' for p in (
@@ -28,6 +30,28 @@ CANDIDATES['rdf:value (age notation/basis)'] = '''?s rdf:value ?o . FILTER(isIRI
 def load_view(store, file):
     # Preserve N-Quads blank-node labels across runs; never rewrite input bytes.
     store.bulk_extend(parse(file, RdfFormat.N_QUADS, rename_blank_nodes=False))
+
+
+def class_hierarchy():
+    """Read the asserted subclass edges from the pinned smn and gcdfo files.
+
+    The rest of each file stays out of the store, so no ontology term becomes a record or an answer.
+    """
+    edges = set()
+    for pin in json.loads((ROOT / 'snapshots/class-hierarchy.json').read_bytes()):
+        data = (ROOT / 'snapshots' / pin['commit'] / Path(pin['file']).name).read_bytes()
+        if sha256(data).hexdigest() != pin['sha256']:
+            raise ValueError(f"{pin['source']}: class hierarchy pin mismatch")
+        edges.update(Quad(q.subject, q.predicate, q.object, HIERARCHY) for q in parse(data, RdfFormat.TURTLE)
+                     if q.predicate.value == str(RDFS.subClassOf))
+    return edges
+
+
+def load_register(store, profile):
+    if any(store.contains_named_graph(g) for g in RESERVED):
+        raise ValueError('release graph collides with a reserved register graph')
+    store.load(profile, RdfFormat.TURTLE, to_graph=PROFILE)
+    store.extend(class_hierarchy())
 
 
 def dataset(store):
@@ -125,8 +149,8 @@ def question_report(data, key, question):
 
 
 def coverage(store, targets):
-    # Only the release contributes candidates, even though the questions and shapes see its profile.
-    graphs = [DefaultGraph(), *(g for g in store.named_graphs() if g != PROFILE)]
+    # Only the release contributes candidates, even though the questions and shapes see the register graphs.
+    graphs = [DefaultGraph(), *(g for g in store.named_graphs() if g not in RESERVED)]
     by_predicate, candidates = {}, set()
     for predicate, pattern in CANDIDATES.items():
         result = store.query(SPARQL + 'SELECT DISTINCT ?s WHERE { ' + pattern + ' }', default_graph=graphs)
@@ -148,9 +172,7 @@ def run(view, output):
         writer = Store(db)
         with view.open('rb') as file:
             load_view(writer, file)
-        if writer.contains_named_graph(PROFILE):
-            raise ValueError('release graph collides with the reserved profile graph')
-        writer.load(profile, RdfFormat.TURTLE, to_graph=PROFILE)
+        load_register(writer, profile)
         writer.flush()
         del writer
         store = Store.read_only(str(db))
