@@ -132,12 +132,13 @@ def named_rows(rule, name, rows):
 def species_keys(ws, rule, part, rows):
     """The rows of one side of a rule, with a species that meets only the same species.
 
-    If a row of the two records states a species, two rows that state none can be about two species. Then they meet
-    only if they are two cells of one row of the source, so "not stated" gets the number of that row, or is blank. If
-    no row states a species, the rows meet by the other keys.
+    If a good row of the two records states a species, two rows that state none can be about two species. Then they
+    meet only if they are two cells of one row of the source, so "not stated" gets the number of that row, or is blank.
+    If no good row states a species, the rows meet by the other keys.
     """
     records = [ws.records[name]['_'] for name in (part, rule['whole'])]
-    if all(record['rows']['species'].eq('?').all() for record in records):
+    good = [record['rows'].loc[record['rows']['group'] == '', 'species'] for record in records]
+    if all(species.eq('?').all() for species in good):
         return rows
     one_table = records[0]['table'].id == records[1]['table'].id
     silent = [f'? {n}' if one_table else None for n in rows['source_record']]
@@ -263,40 +264,44 @@ def contradictions(ws, data, series, years, contradicted):
 
     The program does not say which is wrong.
     """
-    # The facets in which a pair differs, and those that the second series of a pair does not state in a row that it
-    # shares with the first one.
-    differ, silent = {}, {}
-    strong = []
+    # For each pair: the facets in which it differs, the facets that the second series does not state in a row that it
+    # shares with the first one, the equal years, and those of them in which the meanings differ.
+    differ, silent, equal, apart_in = {}, {}, {}, {}
     for (sa, sb), found in years.groupby(['sa', 'sb']):
         a, b = (ws.records[series.loc[s, 'record']] for s in (sa, sb))
-        facets, years_apart = set(), 0
+        facets, years_apart = set(), set()
         for ia, ib in zip(found['ia'], found['ib'], strict=True):
             said = [meaning(r, r['_']['rows'].loc[data.loc[i, 'place']]) for r, i in ((a, ia), (b, ib))]
             apart = differing(*said)
             facets |= set(apart)
-            years_apart += bool(apart)
+            years_apart |= {data.loc[ia, 'year']} if apart else set()
             for pair, means in zip(((sb, sa), (sa, sb)), said, strict=True):
                 silent.setdefault(pair, set()).update(f for f, value in means.items() if value[0] in '?!')
         differ[sa, sb] = differ[sb, sa] = [f for f in DIFFER if f in facets]
-        if years_apart >= 10:
-            strong += [(sa, sb), (sb, sa)]
+        equal[sa, sb] = equal[sb, sa] = set(data.loc[found['ia'], 'year'])
+        apart_in[sa, sb] = apart_in[sb, sa] = years_apart
 
     def explained(one, other):
-        """True if the source of `other` prints the same numbers in other cells, with the meaning of `one`.
+        """True if fewer than ten years with another meaning stay, when the source of `other` prints the numbers of a
+        year also in other cells, with the meaning of `one`.
 
-        The other cells must state each facet in which the pair differs: "not stated" is not the same meaning.
+        The other cells must state each facet in which the pair differs: "not stated" is not the same meaning. They
+        explain only their own years.
         """
+        left = set(apart_in[one, other])
         record, population = ws.records[series.loc[other, 'record']], series.loc[other, 'population']
         for (x, y), facets in differ.items():
+            if x != one or facets:
+                continue
             near = ws.records[series.loc[y, 'record']]
-            if (x == one and not facets and series.loc[y, 'population'] == population
+            if (series.loc[y, 'population'] == population
                 and near['source'] == record['source']
                 and (near is record or apart_from_year(near) != apart_from_year(record))
                 and not silent[x, y] & set(differ[one, other])):
-                return True
-        return False
+                left -= equal[x, y]
+        return len(left) < 10
 
-    for sa, sb in sorted(strong):
+    for sa, sb in sorted(apart_in):
         a, b = (ws.records[series.loc[s, 'record']] for s in (sa, sb))
         if a['source'] != b['source'] and not explained(sa, sb) and not explained(sb, sa):
             record, population, _, _ = series.loc[sb]
@@ -319,8 +324,9 @@ def rows_of(ws, need, record):
     # As fractions, because Decimal rounds a product to 28 digits, and a number that is rounded two times can be one
     # step wrong. A row that is out has no value: its number can be larger than any program can hold.
     by = Fraction(factor(ws.meanings, means['unit'], unit))
-    values = [None if group else float(Fraction(n) * by) for n, group in zip(d['number'], d['group'], strict=True)]
-    d['value'] = pd.array(values, dtype='Float64').astype('float64')
+    exact = [None if group else Fraction(n) * by for n, group in zip(d['number'], d['group'], strict=True)]
+    d['exact'] = pd.Series(exact, d.index, object)
+    d['value'] = pd.array([None if n is None else float(n) for n in exact], dtype='Float64').astype('float64')
     d['record'], d['source'], d['authority'] = record['id'], record['source'], record['authority']
     d['unit'], d['printed_unit'] = unit, means['unit']
     d['row_id'] = [f'{record["id"]}#{n}' for n in d['source_record']]
@@ -384,7 +390,7 @@ def apply_overlap(ws, question, d):
                        if i not in met and (blank(key) or column == 'species' and key.startswith('? '))]
     for (_, *whole), rows in added.items():
         # As fractions: as floats, 200 * 1.005 is less than 201, and exactly 0.5% more counted as too much.
-        parts, total = (sum(Fraction(str(v)) for v in d.loc[at, 'value']) for at in (sorted(rows), whole))
+        parts, total = (sum(d.loc[at, 'exact']) for at in (sorted(rows), whole))
         if parts > total * (1 + TOLERANCE):
             too_small |= {*rows, *whole}
     # A part goes out only if its whole stays: a whole that one part disproves is no reason to lose the other parts.

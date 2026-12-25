@@ -65,8 +65,9 @@ TEXT = dict(
     printed_unit='The unit in which the source prints the number.',
     source_words='The codes that the source prints for the facets that vary by row.',
     not_stated='The facets that the source does not state for this row, or none.',
-    also_counted_in='Other records that count the same fish as this row, or none. Do not add such rows. "not known": a '
-    'key of an overlap rule is blank. A row of the other record that it could meet can then say none.',
+    also_counted_in='Other records in this table that count the same fish as this row, or none. Do not add such rows. '
+    '"not known": a key of an overlap rule is blank. A row of the other record that it could meet can then say none. '
+    'A record in another table of the package is not named here: see the overlap rules in README.md.',
     same_numbers_as=f'Other series that print the same numbers. "{NO_COPY}" does not show that the evidence is '
     f'independent. The words also stand where the test could not run: see "not testable" in populations.csv. '
     'Only years in which both numbers are above 20 are counted.',
@@ -588,6 +589,15 @@ def top(counter, limit=8):
     return '; '.join([f'{name}: {n} rows' for name, n in items[:limit]] + more)
 
 
+def two_tables(result, rule):
+    """A sentence for the parts of a rule that are in another table than their whole. A rule works inside one table."""
+    tables, whole = [set(f['used']['record']) for f in result['needs'].values() if len(f['used'])], rule['whole']
+    apart = [part for part in rule['part'] if any(part in t for t in tables) and any(whole in t for t in tables)
+             and not any({part, whole} <= t for t in tables)]
+    return (f' Here {whole} is in another table than {" and ".join(apart)}, so for them this rule leaves no row '
+            'out and marks no row. The tables count the same fish.' if apart else '')
+
+
 def table_sheet(ws, found, table):
     """The part of the reading sheet for the table of one need."""
     used, cells = found['used'], found['terms']
@@ -709,7 +719,7 @@ def reading_sheet(ws, result, tables, review_digest, left):
     none = ['- No hold closes a row of the tables that were read.']
     out += ['## Rows with closed cells', '', *(capped(holds, 12, 'left_out.csv') or none)]
     rules = [f'- {rule_id(rule)} ({state_of(ws, "within", rule_id(rule), rule)}): {rule["why"]}'
-             for rule in rules_of(ws, result)]
+             + two_tables(result, rule) for rule in rules_of(ws, result)]
     out += ['', '## Overlap rules that name these records', '', *(rules or ['- none'])]
     contradicted = any(found['rows']['group'].eq('contradicted').any() for found in result['needs'].values())
     parts = Counter(record for found in result['needs'].values() if len(found['used'])

@@ -15,6 +15,7 @@ import tomllib
 
 from question_package.terms import Fault, check_keys, read_toml, require, sha256_bytes, text
 
+TOP = {'workspace.toml', 'sources.toml', 'holds.toml', 'relations.toml', 'reviews.csv'}  # the files of a workspace
 MISSING = {'', 'na', 'n/a', 'null', 'nd', '.'}
 NUMBER = re.compile(r'[+-]?([0-9]+|[0-9]{1,3}(,[0-9]{3})+)(\.[0-9]+)?([eE][+-]?[0-9]+)?')
 YEARS = (1800, 2100)
@@ -177,6 +178,21 @@ def read_sources(workspace):
     return data
 
 
+def own_file(workspace, path):
+    """True for a file that the program reads as a part of the workspace, for example holds.toml or a record file."""
+    folder, name = path.resolve().parent, path.resolve().name
+    return folder == workspace.resolve() and name in TOP or folder in [(workspace / part).resolve()
+                                                                       for part in ('records', 'questions')]
+
+
+def table_files(workspace, source):
+    """The files that a source names as its tables, also if the source has a fault. None of them can be a document."""
+    tables = source.get('tables') if isinstance(source, dict) else None
+    entries = tables.values() if isinstance(tables, dict) else ()
+    return {(workspace / str(source.get('folder')) / str(entry.get('file'))).resolve()
+            for entry in entries if isinstance(entry, dict)}
+
+
 def locate_source(workspace, name, source):
     """Check the form of one source and find its files. A source that fails here cannot be used at all."""
     where = f"sources.toml: source '{name}'"
@@ -194,6 +210,8 @@ def locate_source(workspace, name, source):
             entry['path'] = source['folder'] / entry['file']
             require(entry['path'].is_file() and inside(entry['path'], source['folder']),
                     f'{where}: {kind}.{item}: the file is missing or is not inside the folder of the source')
+            require(not own_file(workspace, entry['path']),
+                    f'{where}: {kind}.{item}: a file of this workspace is no file of a publisher')
     return source
 
 
@@ -385,7 +403,7 @@ def second_read(table):
     return frame
 
 
-def read_document(source_id, source, name, tables, pinned):
+def read_document(source_id, source, name, table_files, pinned):
     """The text of a publisher's document. A table is never a document.
 
     A quote test on a table would answer guesses about cells. holds.toml names a table by its bytes, so it stays
@@ -395,6 +413,6 @@ def read_document(source_id, source, name, tables, pinned):
     data = entry['path'].read_bytes()
     where = f"sources.toml: source '{source_id}': documents.{name}"
     require(sha256_bytes(data) == entry['sha256'], f'{where}: the file is not the one that sources.toml pins')
-    require(entry['sha256'] not in pinned and entry['path'].resolve() not in {path.resolve() for path in tables},
+    require(entry['sha256'] not in pinned and entry['path'].resolve() not in table_files,
             f'{where}: a file that is a table of a source cannot be a document')
     return decode(data)[0]

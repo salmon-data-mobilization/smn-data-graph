@@ -12,11 +12,10 @@ import numpy as np
 import pandas as pd
 
 from question_package import sources
-from question_package.sources import ROW, blank
+from question_package.sources import ROW, TOP, blank
 from question_package.terms import (FACETS, Fault, Vocabulary, check_keys, check_terms, det, load_meanings, read_toml,
                                     require, sha256_bytes, text)
 
-TOP = {'workspace.toml', 'sources.toml', 'holds.toml', 'relations.toml', 'reviews.csv'}
 RECORD_KEYS = {'id', 'table', 'column', 'where', 'row', 'means', 'keys', 'codes', 'leave_out', 'upstream', 'warnings',
                'evidence'}
 KEYS = ('population', 'year', 'species', 'region', 'part', 'flag')
@@ -135,8 +134,9 @@ def load_sources(ws):
     The fault of such a source is listed one time. Its tables and records are then not read, because every fault
     that they would give is the same fault again.
     """
-    broken = set()
-    for name, source in sorted((ws.attempt(sources.read_sources, ws.path) or {}).items()):
+    broken, found = set(), ws.attempt(sources.read_sources, ws.path) or {}
+    ws.table_files = {file for source in found.values() for file in sources.table_files(ws.path, source)}
+    for name, source in sorted(found.items()):
         if ws.attempt(sources.locate_source, ws.path, name, source) is None:
             broken.add(name)
             continue
@@ -400,6 +400,14 @@ def plain(words):
     return ' '.join(words.split())
 
 
+def cells_of(line):
+    """The cells of a line of a document. A web page can have a line that is too long for the CSV reader: no cells."""
+    try:
+        return next(csv.reader(io.StringIO(line)), [])
+    except csv.Error:
+        return []
+
+
 def document(ws, source, name):
     """The text of a document in the two forms that a line-end hyphen can mean, and its whole lines and cells.
 
@@ -407,11 +415,10 @@ def document(ws, source, name):
     SHA-256 to the reader of the package.
     """
     if (source, name) not in ws.documents:
-        tables = [table['path'] for entry in ws.sources.values() for table in entry['tables'].values()]
         pinned = {pin['sha256'] for pin in ws.pins.values()}
-        raw = sources.read_document(source, ws.sources[source], name, tables, pinned)
+        raw = sources.read_document(source, ws.sources[source], name, ws.table_files, pinned)
         joined = [plain(re.sub(r'-[ \t]*\r?\n[ \t]*', glue, raw)) for glue in ('', '-')]
-        cells = {plain(cell) for line in raw.splitlines() for cell in [line, *next(csv.reader(io.StringIO(line)), [])]}
+        cells = {plain(cell) for line in raw.splitlines() for cell in [line, *cells_of(line)]}
         cells |= {plain(cell) for line in raw.splitlines() for cell in line.split('\t')}
         ws.documents[source, name] = (joined, cells)
     return ws.documents[source, name]

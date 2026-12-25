@@ -914,6 +914,34 @@ def test_contradiction_is_explained_by_other_rows_of_the_same_record(tmp_path, k
     assert package.counts('bb/count') == {'used' if explained else 'contradicted': 24}
 
 
+@pytest.mark.parametrize('case, left, out', [
+    ('one record', 14, True), ('two records', 14, True), ('all years two times but some', 10, True),
+    ('all years two times but some', 9, False), ('two explaining records', 0, False),
+])
+def test_other_cells_explain_only_their_own_years(tmp_path, case, left, out):
+    """bb prints natural fish until a year, and all fish from this year. The first years excused the later ones if bb
+    had a record for each. Two records that together print each year a second time do explain all years."""
+    values, columns = numbers(5001, 24), ('pop', 'year', 'kind', 'n')
+    rows = [['P', 1990 + step, 'N' if step < 24 - left else 'T', value] for step, value in enumerate(values)]
+    both = [record('total', where='"kind" = \'T\''), record('natural', where='"kind" = \'N\'', origin='natural')]
+    if case == 'one record':
+        both = [record('total', origin='=kind', codes={'origin': {'T': 'all', 'N': 'natural'}})]
+    if case == 'all years two times but some':
+        rows = [['P', 1990 + step, kind, value] for step, value in enumerate(values)
+                for kind in ('TN' if step < 24 - left else 'T')]
+    if case == 'two explaining records':
+        rows = [['P', 1990 + step, kind, value] for step, value in enumerate(values)
+                for kind in ('T', 'early' if step < 12 else 'late')]
+        both = both[:1] + [record(name, where=f'"kind" = \'{name}\'', origin='natural') for name in ('early', 'late')]
+    made = {'aa': source(series('P', values), record(origin='natural')), 'bb': source(rows, *both, columns=columns),
+            'free': source([['R', 1990, 77]])}
+    package = assert_passes(make_workspace(tmp_path, made, [question('all', [need()], ['free/count'])]).build(
+        'all')).package
+    group = 'contradicted' if out else 'used'
+    assert package.counts('aa/count') == {group: 24}
+    assert package.counts('bb/total') == {group: left if case == 'two records' else 24}
+
+
 def test_reason_names_the_other_series_one_time(tmp_path):
     """The other series can be two parts of one population, which give the same words. A name can hold a semicolon."""
     values = numbers(5001)
@@ -1233,6 +1261,23 @@ def test_species_that_no_row_states_is_no_gap_of_a_rule(tmp_path):
     assert 'cannot tell' not in package.readme and 'also_counted_in' not in package.table('fish')[0]
 
 
+@pytest.mark.parametrize('out', ['where', 'leave_out', 'no number', 'no year'])
+def test_species_of_a_row_that_does_not_count_is_no_reason_for_a_blank_key(tmp_path, out):
+    """`where` and `leave_out` keep the same good rows. With `leave_out`, the pink row stopped the rule."""
+    columns, keys = ('pop', 'year', 'kind', 'n'), {'species': 'kind'}
+    pink = ['P', '' if out == 'no year' else 1992, 'pink', '' if out == 'no number' else 7]
+    how = {'where': {'where': 'coalesce("kind", \'\') <> \'pink\''},
+           'leave_out': {'leave_out': {'where': '"kind" = \'pink\'', 'why': 'Another species.'}}}.get(out, {})
+    made = {'big': source([['P', 1990, '', 200], ['P', 1991, '', 210]], record(base=CATCH, keys=keys), columns=columns),
+            'small': source([['P', 1990, '', 50], ['P', 1991, '', 60], pink], record(base=CATCH, keys=keys, **how),
+                            columns=columns)}
+    within = {'part': ['small/count'], 'whole': 'big/count', 'on': ['population', 'species', 'year'], 'why': 'A test.'}
+    ask = question('catch', [need(base=CATCH)], ['big/count'])
+    package = assert_passes(make_workspace(tmp_path, made, [ask], [within]).build('catch')).package
+    assert package.counts('big/count') == {'used': 2}
+    assert package.counts('small/count')['inside'] == 2
+
+
 @pytest.mark.parametrize('mode', ['default', 'mark'])
 def test_species_that_only_one_wide_row_does_not_state_still_matches(tmp_path, mode):
     """The whole and the part stand in one row of the source, so both lack the species and count the same fish."""
@@ -1302,6 +1347,37 @@ def test_piece_of_a_part_needs_a_record_of_its_own(tmp_path, own_record):
         assert kept(assert_passes(result).package) == [('total', 'All', '1990')]
     else:
         assert result.code == 2 and 'parts larger than their whole 3' in result.text
+
+
+@pytest.mark.parametrize('unit', ['lb', 'kg'])
+def test_unit_of_the_question_does_not_change_which_parts_are_too_large(tmp_path, unit):
+    """The part is larger by exactly 0.5%. In kg, the two rounded values were a little more than 0.5% apart."""
+    columns = ('pop', 'year', 'total', 'middle')
+    records = [record(name, base=CATCH, column=name, unit='lb') for name in ('total', 'middle')]
+    made = {'book': source([['P', 1990, '2824.79', '2838.91395']], *records, columns=columns)}
+    ask = question('catch', [need(base=CATCH, unit=[unit])], ['book/total'])
+    package = assert_passes(make_workspace(tmp_path, made, [ask], [rule('middle', 'total')]).build('catch')).package
+    assert package.counts('book/total') == {'used': 1}
+    assert package.counts('book/middle') == {'inside': 1}
+
+
+def test_rule_between_two_tables_says_that_it_marks_nothing(tmp_path):
+    """The stock said "none" in also_counted_in, and its region was in the other table of the same package."""
+    names = ('region', 'stock', 'sport')
+    records = [record(name, base=CATCH, column=name, level='region' if name == 'region' else 'stock') for name in names]
+    made = {'book': source([['P', 1990, 100, 60, 10], ['P', 1991, 101, 61, '']], *records,
+                           columns=('pop', 'year', *names))}
+    ask = question('catch', [need('stocks', base=CATCH), need('regions', base=CATCH, level='region')],
+                   ['book/region', 'book/stock'])
+    rules = [rule('stock sport', 'region'), rule('sport', 'stock', partly=True)]
+    package = assert_passes(make_workspace(tmp_path, made, [ask], rules).build('catch')).package
+    assert [row['also_counted_in'] for row in package.table('stocks')] == ['book/stock', 'book/sport', 'none']
+    text = package.column('stocks', 'also_counted_in')['column_description']
+    assert text.startswith('Other records in this table that count') and 'in another table of the package' in text
+    rules = package.readme.split('## Overlap rules that name these records')[1]
+    inside, apart = [line for line in rules.splitlines() if line.startswith('- book/')]
+    assert 'Here book/region is in another table than book/stock and book/sport, so for them this rule' in apart
+    assert inside.startswith('- book/sport in book/stock (') and 'another table' not in inside
 
 
 def test_rule_names_exact_records_and_a_rule_can_name_one_population(tmp_path):

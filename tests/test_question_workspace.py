@@ -204,6 +204,49 @@ def test_table_with_a_hold_is_no_document_of_another_source(tmp_path, case, word
     assert 'the quote' not in result.text
 
 
+@pytest.mark.parametrize('words', ['Closed Creek', 'Closed Crick'], ids=['right', 'wrong'])
+def test_new_edition_of_a_table_is_no_document_if_its_source_has_a_fault(tmp_path, words):
+    """The bytes are not the pinned ones, so only the path in sources.toml says that the file is a table."""
+    guess = record()
+    guess['evidence'][0] |= {'says': words, 'in': 'leak'}
+    made = {'alpha': source([['Closed Creek', 1990, 41]]), 'beta': source([['Q', 1990, 43]], guess, folder='sources')}
+    workspace = make_workspace(tmp_path, made, [question('all', [need()], ['beta/count'])])
+    table = workspace.path('sources/alpha/t.csv')
+    table.write_text(table.read_text(encoding='utf-8') + 'New Creek,1991,42\n', encoding='utf-8')
+    data = tomllib.loads(workspace.read('sources.toml'))
+    data['alpha']['unknown'] = 'x'
+    data['beta']['folder'] = 'sources'
+    for kind in ('tables', 'documents'):
+        for entry in data['beta'][kind].values():
+            entry['file'] = f'beta/{entry["file"]}'
+    data['beta']['documents']['leak'] = {'file': 'alpha/t.csv', 'sha256': sha256(table.read_bytes())}
+    write_toml(workspace.path('sources.toml'), data)
+    result = workspace.check()
+    assert_fault(result, "source 'beta': documents.leak: a file that is a table of a source cannot be a document")
+    assert 'the quote' not in result.text
+
+
+@pytest.mark.parametrize('file', ['holds.toml', 'workspace.toml', 'records/river-office.toml', 'questions/{question}'])
+def test_file_of_the_workspace_is_no_file_of_a_publisher(workspace, file):
+    """holds.toml as a document told if a name is in a hold. The words of a record are our own words."""
+    file = file.format(question=sorted(f.name for f in workspace.path('questions').glob('*.toml'))[0])
+    workspace.write('sources.toml', workspace.read('sources.toml').replace(
+        'folder = "sources/coast-digest"', 'folder = "."').replace('file = "spawners.csv"',
+        'file = "sources/coast-digest/spawners.csv"').replace('file = "notes.txt"', f'file = "{file}"'))
+    workspace.pin()
+    assert_fault(workspace.check(), 'coast-digest', 'notes', 'a file of this workspace is no file of a publisher')
+
+
+@pytest.mark.parametrize('line', ['<p>{words}</p><img src="data:image/png;base64,{long}">', '"{words} {long}"'])
+def test_document_can_have_a_very_long_line(workspace, line):
+    """A web page that is saved as one file holds its pictures. The CSV reader stops at a cell of 131,072 characters."""
+    file = workspace.path('sources/coast-digest/notes.txt')
+    words = file.read_text(encoding='utf-8')
+    file.write_text(words + line.format(words='More of the same.', long='QUFB' * 50_000) + '\n', encoding='utf-8')
+    workspace.pin()
+    assert_passes(workspace.check())
+
+
 @pytest.mark.parametrize('name', ['annual.csv', 'dictionary.txt'])
 def test_path_that_leaves_the_folder_of_the_source_is_a_fault(workspace, name):
     """The file outside has the right bytes, so only the place is wrong."""
