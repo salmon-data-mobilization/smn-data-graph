@@ -756,7 +756,7 @@ def stage_graph() -> dict:
             g.add(col, D + "variable", var, M)
             g.add(var, "rdf:type", "iop:Variable", M)
             g.add(var, "rdfs:label", L(f"{r.column_label} ({r.column_name})", lang="en"), M)
-            g.add(var, "skos:broadMatch", term, M)
+            g.add(var, "dcterms:type", term, M)  # The term is a class, and a SKOS match is only for two list entries.
             rows = dec[(dec.table_id == r.table_id) & (dec.column_name == r.column_name)]
             pmap = {"property": "iop:hasProperty", "entity": "iop:hasObjectOfInterest",
                     "constraint": "iop:hasConstraint", "statistical_modifier": "iop:hasStatisticalModifier"}
