@@ -390,7 +390,8 @@ def decompositions(dict_df: pd.DataFrame) -> pd.DataFrame:
         comps = [("property", "matched", NS["smn"] + "Abundance", "Abundance", ""),
                  ("entity", "matched", NS["smn"] + "SalmonGroup", "Salmon group", "Each value counts a group of salmon, not one fish."),
                  ("constraint", *scope)]
-        extra = SPAWNER_COLS.get(r.column_name, [])
+        # A column in neither list stops the build with a KeyError: do not assume that it counts spawners.
+        extra = [] if r.column_name in MIXED_COUNT_COLS else SPAWNER_COLS[r.column_name]
         for g in extra:
             comps.append(("constraint", "gap", "", g, f"No smn/gcdfo concept found for '{g}'."))
         if r.column_name in ("MAX_ESTIMATE",):
