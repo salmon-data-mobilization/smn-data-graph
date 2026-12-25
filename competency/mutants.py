@@ -16,11 +16,16 @@ def answers(q):
                   {expected_term(t) for t in q['near_miss']})
 
 
+# The guards of the branch that accepts a described property in place of the variable.
+STATED = 'FILTER NOT EXISTS { %s iadopt:hasProperty ?stated }'
+UNTYPED = 'FILTER NOT EXISTS { %s a iadopt:Variable }'
+
+
 def run():
     questions = {p.stem: read(p) for p in FILES}
     log = []
 
-    def mutate(label, qid, before, after, source='query', check=None):
+    def mutate(label, qid, before, after, source='query', check=None, count=1):
         q = questions[qid]
         if source == 'shape':
             source_text = (ROOT/'shapes'/f'{qid}.ttl').read_text()
@@ -42,7 +47,7 @@ def run():
         assert before in source_text and before != after, label
         evaluate(source_text)
         try:
-            evaluate(source_text.replace(before, after, 1))
+            evaluate(source_text.replace(before, after, count))
         except AssertionError:
             test = {answers:'test_question', check_shapes:'test_shape_cases', check_terms:'test_canonical_terms', check_added_walk:'test_no_activity_kind_walk'}[check]
             log.append(f'{label}: killed by {test}[{qid}]')
@@ -60,14 +65,22 @@ def run():
     for qid in ('abundance-error', 'smolt-abundance'):
         mutate('class refused as the property', qid, 'rdf:type?/', 'rdf:type/')
         mutate('class refused as the property', qid, '[ sh:zeroOrOnePath rdf:type ]', 'rdf:type', 'shape')
+        stated, branch = 'iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance', 'rdf:type/rdfs:subClassOf* smn:Abundance'
+        mutate('stated property skipped', qid, stated, stated.replace('hasProperty/', 'hasProperty?/'))
+        mutate('stated property refused', qid, '{ ?var ' + stated + ' } UNION', '')
+        mutate('described property refused', qid, '?var ' + branch, '?var ' + branch + ' . FILTER(false)')
+        mutate('own type outranks the stated property', qid, STATED % '?var', '')
+        mutate('variable without a property answered', qid, UNTYPED % '?var', '')
+        # Each shape repeats its target text, so change every copy.
+        mutate('own type outranks the stated property', qid, STATED % '?v', '', 'shape', count=-1)
+        mutate('variable without a property not reported', qid, STATED % '?v', STATED % '?v' + ' ' + UNTYPED % '?v', 'shape', count=-1)
     for qid, q in questions.items():
-        for cls in re.findall(r'/rdfs:subClassOf\* ([\w:]+)', q['query']):
-            mutate(f'subclass walk removed: {cls}', qid, f'/rdfs:subClassOf* {cls}', f' {cls}')
+        for path, cls in re.findall(r'(\S+)/rdfs:subClassOf\* ([\w:]+)', q['query']):
+            mutate(f'subclass walk removed: {path} {cls}', qid, f' {path}/rdfs:subClassOf* {cls}', f' {path} {cls}')
         if 'iadopt:hasProperty?' in q['query']:
             # Zero-length-only cannot be expressed as a SPARQL path. Replace the
             # optional step by direct equality, or remove it from a longer path.
             for old, new in [('sosa:observedProperty/iadopt:hasProperty?', 'sosa:observedProperty'),
-                             ('iadopt:hasProperty?/', ''),
                              ('?variable iadopt:hasProperty? ', 'FILTER (sameTerm(?variable, ')]:
                 if old in q['query']:
                     if 'FILTER' in new:
