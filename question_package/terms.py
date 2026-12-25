@@ -19,7 +19,7 @@ FACETS = ('property', 'stage', 'level', 'sex', 'adjustment', 'origin', 'scale', 
           'length_type', 'fishery', 'year_basis', 'unit')
 LISTS = (*FACETS, 'species')
 # A compound term must not hide these. A statistic other than the total is a limit: a peak count is not all the fish.
-LIMITS = ('sex', 'adjustment', 'origin', 'maturity', 'fishery', 'length_type', 'statistic')
+LIMITS = ('sex', 'adjustment', 'origin', 'maturity', 'fishery', 'statistic')
 SMN, GCDFO = 'https://w3id.org/smn/', 'https://w3id.org/gcdfo/salmon#'
 RDFS, SKOS, OWL = ('http://www.w3.org/2000/01/rdf-schema#', 'http://www.w3.org/2004/02/skos/core#',
                    'http://www.w3.org/2002/07/owl#')
@@ -110,9 +110,9 @@ def load_meanings():
     require(m['applies'].keys() == m['property'].keys(), 'meanings.toml: applies needs one entry for each property')
     for n, measure in enumerate(m['measure']):
         where = f'meanings.toml: measure {n + 1}'
-        needed = {'property', 'characteristic', 'term', 'entity', 'says'}
-        check_keys(measure, {*needed, 'stage'}, where, needed)
-        require(measure['property'] in m['property'] and measure.get('stage', 'spawner') in m['stage'],
+        needed = {'property', 'stage', 'characteristic', 'term', 'entity', 'says'}
+        check_keys(measure, needed, where, needed)
+        require(measure['property'] in m['property'] and measure['stage'] in m['stage'],
                 f'{where}: unknown property or stage')
         for facet, value in measure['says'].items():
             require(facet in FACETS and value in m[facet], f'{where}: says.{facet} is not a value of the list')

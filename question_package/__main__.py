@@ -5,7 +5,8 @@
 
 Both take --vocabulary main (the default) or --vocabulary snapshot.
 
-Exit 0: done. Exit 1: a fault, printed on standard error. Exit 2: the question is refused, and nothing is installed.
+Exit 0: done, or refused as the question expects (`none`). Exit 1: a fault, printed on standard error. Exit 2: refused.
+A refusal installs nothing.
 """
 
 import argparse

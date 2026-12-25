@@ -16,15 +16,13 @@ from question_package.workspace import apart_from_year, digest_of, record_digest
 
 GROUPS = (
     'left out by the record', 'value missing', 'no year', 'other species', 'facet not accepted', 'contradicted',
-    'smaller than a part', 'inside a whole', 'used',
+    'parts larger than their whole', 'inside a whole', 'used',
 )
 TESTED = ('abundance', 'catch', 'recruits')
 DIFFER = ('property', 'stage', 'sex', 'adjustment', 'origin', 'maturity', 'fishery', 'statistic', 'unit', 'year_basis')
 # These stages are not compared with each other. Two correct sources can print the same number for them, where no
 # fishery and no loss lies between them.
 RIVER = ('spawner', 'run', 'returning_adult')
-# The same year for fish that spawn in the year in which they come back. This is not true for summer steelhead.
-RIVER_YEARS = ('spawning', 'return', 'survey', 'calendar')
 SERIES = ['record', 'population', 'part', 'species']
 TOLERANCE = 0.005
 NO_COPY = 'no copy found'
@@ -52,7 +50,7 @@ def conflict(facet, value, wanted):
     if value == '?':
         return f'{facet}: not stated by the source'
     if value.startswith('!'):
-        return f'{facet}: the source says "{value[1:]}", which the closed list does not have'
+        return f'{facet}: the record says "{value[1:]}", which the closed list does not have'
     stated = ' or '.join(v for v in wanted if v != '?') or 'a source that does not state it'
     return f'{facet}: needs {stated}, source says {value}'
 
@@ -135,7 +133,7 @@ def meaning(record, row):
 
 
 def differing(a, b):
-    """The facets in which two meanings contradict each other. Section 8, step 3, lists what is not a contradiction."""
+    """The facets in which two meanings contradict each other. docs/question-packages.md lists the exceptions."""
     found = []
     river = a.get('stage') in RIVER and b.get('stage') in RIVER
     for facet in DIFFER:
@@ -144,10 +142,10 @@ def differing(a, b):
             continue
         if facet == 'stage' and river:
             continue
-        if facet == 'year_basis' and river and x in RIVER_YEARS and y in RIVER_YEARS:
+        # Two names for the year in which the same fish were seen. This is not true for summer steelhead, which come
+        # back in the year before they spawn. The brood year, and the years of recruits, are other years.
+        if facet == 'year_basis' and 'brood' not in (x, y) and (river or a['stage'] == b['stage'] != 'recruit'):
             continue
-        if facet == 'year_basis' and a['stage'] == b['stage'] == 'catch' and {x, y} == {'catch', 'calendar'}:
-            continue  # the catch year is the calendar year in which the fish were caught
         if facet == 'maturity' and {x, y} == {'all', 'adults'}:
             continue
         if facet == 'adjustment' and {x, y} == {'none', 'effective'} and a.get('sex') == b.get('sex'):
@@ -224,20 +222,25 @@ def testable(data, series):
 
 
 def contradictions(ws, data, series, years, contradicted):
-    """A strong pair of two sources with different meanings: both series are left out.
+    """A strong pair of two sources with different meanings in ten or more equal years: both series are left out.
 
     The program does not say which is wrong.
     """
     differ, silent = {}, {}  # the facets in which a pair differs, and those that a series does not state in a row
+    strong = []
     for (sa, sb), found in years.groupby(['sa', 'sb']):
         a, b = (ws.records[series.loc[s, 'record']] for s in (sa, sb))
-        facets = set()
+        facets, years_apart = set(), 0
         for ia, ib in zip(found['ia'], found['ib'], strict=True):
             said = [meaning(r, r['_']['rows'].loc[data.loc[i, 'place']]) for r, i in ((a, ia), (b, ib))]
-            facets |= set(differing(*said))
+            apart = differing(*said)
+            facets |= set(apart)
+            years_apart += bool(apart)
             for s, means in zip((sa, sb), said, strict=True):
                 silent.setdefault(s, set()).update(f for f, value in means.items() if value[0] in '?!')
         differ[sa, sb] = differ[sb, sa] = [f for f in DIFFER if f in facets]
+        if years_apart >= 10:
+            strong += [(sa, sb), (sb, sa)]
 
     def explained(one, other):
         """True if the source of `other` prints the same numbers in other cells, with the meaning of `one`.
@@ -248,16 +251,18 @@ def contradictions(ws, data, series, years, contradicted):
         for (x, y), facets in differ.items():
             near = ws.records[series.loc[y, 'record']]
             if (x == one and not facets and series.loc[y, 'population'] == population
-                and near['source'] == record['source'] and apart_from_year(near) != apart_from_year(record)
+                and near['source'] == record['source']
+                and (near is record or apart_from_year(near) != apart_from_year(record))
                 and not silent[y] & set(differ[one, other])):
                 return True
         return False
 
-    for (sa, sb), facets in sorted(differ.items()):
+    for sa, sb in sorted(strong):
         a, b = (ws.records[series.loc[s, 'record']] for s in (sa, sb))
-        if facets and a['source'] != b['source'] and not explained(sa, sb) and not explained(sb, sa):
+        if a['source'] != b['source'] and not explained(sa, sb) and not explained(sb, sa):
             record, population, _, _ = series.loc[sb]
-            text = f'contradicted: {record} | {population} prints the same numbers with another {", ".join(facets)}'
+            facets = ', '.join(differ[sa, sb])
+            text = f'contradicted: {record} | {population} prints the same numbers with another {facets}'
             contradicted.setdefault(tuple(series.loc[sa]), []).append(text)
 
 
@@ -304,7 +309,7 @@ def apply_overlap(ws, question, d):
     """
     d['also_counted_in'] = [[] for _ in range(len(d))]
     selected = d[d['group'] == '']
-    smaller, inside = set(), set()
+    too_small, inside = set(), []  # rows of a key whose parts are larger than the whole; rows inside a whole
     for rule in ws.rules:
         wholes = by_key(named_rows(rule, rule['whole'], selected[selected['record'] == rule['whole']]), rule['on'])
         mark = rule.get('partly') or question.get('overlap') == 'mark'
@@ -318,16 +323,17 @@ def apply_overlap(ws, question, d):
                     continue
                 too_large = d.loc[rows, 'value'].sum() > d.loc[wholes[key], 'value'].sum() * (1 + TOLERANCE)
                 if too_large and not rule.get('partly'):
-                    smaller |= {*rows, *wholes[key]}
+                    too_small |= {*rows, *wholes[key]}
                 if mark:
                     for i in rows:
                         d.at[i, 'also_counted_in'].append(rule['whole'])
                     for i in wholes[key]:
                         d.at[i, 'also_counted_in'].append(name)
                 else:
-                    inside |= set(rows)
-    d.loc[sorted(inside), 'group'] = 'inside a whole'
-    d.loc[sorted(smaller), 'group'] = 'smaller than a part'
+                    inside.append((rows, wholes[key]))
+    # A part goes out only if its whole stays: a whole that one part disproves is no reason to lose the other parts.
+    d.loc[[i for rows, whole in inside if not too_small & {*whole} for i in rows], 'group'] = 'inside a whole'
+    d.loc[sorted(too_small), 'group'] = 'parts larger than their whole'
     d['also_counted_in'] = ['; '.join(sorted(set(marks))) or 'none' for marks in d['also_counted_in']]
     return d
 
@@ -352,7 +358,7 @@ def select_need(ws, question, need, records):
     if len(d):
         keys = list(zip(d['record'], d['population'], d['part'].fillna(''), d['species'], strict=True))
         d['same_numbers_as'] = ['; '.join(sorted(twins['names'].get(k, []))) or NO_COPY for k in keys]
-        d['why'] = ['; '.join(sorted(twins['contradicted'].get(k, []))) for k in keys]
+        d['why'] = ['; '.join(sorted(set(twins['contradicted'].get(k, [])))) for k in keys]
         d.loc[d['group'] != '', 'why'] = ''  # a row that is out for another cause keeps that cause
         d.loc[d['why'] != '', 'group'] = 'contradicted'
         d = apply_overlap(ws, question, d)
@@ -376,9 +382,9 @@ def select_need(ws, question, need, records):
 
 
 def join_rows(question, left, right):
-    """Pair each left row with its right row. A key that gives two partners stops the build.
+    """Pair each left row with its right row: one in each source, which is one source unless same_source is false.
 
-    A join must not multiply rows.
+    Two right rows of one source, or two left rows for one right row, stop the build: a join must not multiply rows.
     """
     join = question['join']
     keys = ['authority', 'population', 'species', 'year', *(['source'] if join['same_source'] else [])]

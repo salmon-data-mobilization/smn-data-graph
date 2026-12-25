@@ -28,21 +28,21 @@ weight = ["stage", "level", "sex", "origin", "statistic", "year_basis", "unit"]
 [property]
 abundance = { label = "number of fish that are present" }
 catch = { label = "number or weight of fish that a fishery caught" }
-recruits = { label = "number of recruits that one brood year produced" }
+recruits = { label = "number of recruits" }
 releases = { label = "number of fish that were released" }
-survival = { label = "share of fish that lived from one stage to the next" }
+survival = { label = "share of fish that lived from an earlier stage to this stage" }
 hatchery_proportion = { label = "share of fish that are of hatchery origin" }
 length = { label = "length of a fish" }
 weight = { label = "weight of a fish" }
 
 [stage]
 spawner = { label = "fish on the spawning grounds", term = "https://w3id.org/smn/SpawnerStageContext", fit = "same" }
-recruit.label = "recruits of one brood year"
+recruit.label = "recruits"
 recruit.term = "https://w3id.org/gcdfo/salmon#RecruitStageContext"
 recruit.fit = "same"
 catch = { label = "fish in a fishery catch", term = "https://w3id.org/smn/CatchContext", fit = "same" }
 run = { label = "fish of the returning run", term = "https://w3id.org/smn/RunContext", fit = "wider" }
-returning_adult = { label = "adult fish that came back to the river" }
+returning_adult = { label = "fish that came back to the river" }
 fry = { label = "fry" }
 parr = { label = "parr" }
 smolt = { label = "smolts" }
@@ -71,7 +71,7 @@ natural = { label = "natural-origin fish only", term = "https://w3id.org/smn/Nat
 hatchery = { label = "hatchery-origin fish only", term = "https://w3id.org/smn/HatcheryOrigin", fit = "same" }
 
 [scale]
-absolute.label = "a number of fish"
+absolute.label = "an absolute amount, not an index"
 absolute.term = "https://w3id.org/gcdfo/salmon#AbsoluteAbundanceDataType"
 absolute.fit = "same"
 relative.label = "an index that shows change only"
@@ -123,7 +123,6 @@ survey = { label = "the year in which the survey started" }
 outmigration = { label = "the year in which the young fish went to sea" }
 release = { label = "the year of the release" }
 calendar = { label = "the calendar year" }
-ocean_entry = { label = "the year in which the fish entered the ocean" }
 
 # Units. The addresses are QUDT addresses. The vocabulary files do not hold them: only their form is tested.
 [unit]

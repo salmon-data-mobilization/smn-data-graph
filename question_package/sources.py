@@ -29,6 +29,7 @@ SETTINGS = (
     'python_enable_replacements=false',
     'python_scan_all_frames=false',
     'enable_external_access=false',
+    "TimeZone='UTC'",  # the zone of the machine must not decide the year of a row
     'lock_configuration=true',
 )
 NODES = {'CONSTANT', 'COLUMN_REF', 'COMPARISON', 'CONJUNCTION', 'CAST', 'TYPE', 'OPERATOR', 'CASE', 'BETWEEN',
@@ -283,6 +284,8 @@ class Table:
         self.sha256 = sha256_bytes(data)
         require(self.sha256 == pin['sha256'], f'{self.where}: the file is not the one that holds.toml pins')
         self.content, self.encoding = decode(data)
+        require(self.encoding == 'utf-8' or not re.search('[\x80-\x9f]', self.content),
+                f'{self.where}: the file is not UTF-8 or latin-1: make a UTF-8 copy')
         try:
             self.cells, _ = records_of(self.content)
         except (ValueError, csv.Error):
@@ -304,6 +307,7 @@ class Table:
             needed |= guard(hold['where'], self.header, where)
             for column in hold['open_columns']:
                 require(column in self.header, f"{where}: the table has no column '{column}'")
+            require(set(self.header) - set(hold['open_columns']), f'{where}: it leaves every column open')
         return needed
 
     def load(self, columns):
@@ -364,7 +368,8 @@ def second_read(table):
     try:
         frame = db.execute(
             f"""select * from read_csv(?, all_varchar=true, header=true, delim=',', quote='"', escape='"',
-            auto_detect=false, columns={{{names}}}, nullstr='', encoding='{table.encoding}')""",
+            auto_detect=false, hive_partitioning=false, nullstr='', encoding='{table.encoding}',
+            columns={{{names}}})""",
             [str(table.path)],
         ).fetchdf()
     except duckdb.Error as error:

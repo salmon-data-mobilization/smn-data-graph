@@ -32,7 +32,7 @@ def test_each_reason_for_a_refusal_is_true_and_complete(tmp_path):
     package = assert_passes(workspace.build('size')).package
     reasons = {name: package.decision(f'{name}/count')['reason'] for name in lengths}
     assert 'length_type: needs fork, source says total' in reasons['total-length']
-    assert ('length_type: the source says "tip of snout to hip", which the closed list does not have'
+    assert ('length_type: the record says "tip of snout to hip", which the closed list does not have'
             in reasons['other-length'])
     assert 'length_type: not stated by the source' in reasons['no-length']
     assert 'sex: needs both, source says female' in reasons['two-faults']
@@ -204,10 +204,10 @@ def grouped(tmp_path_factory, network):  # noqa: F811
 
 def test_each_row_is_in_exactly_one_group(grouped):
     expected = {'left_out': 2, 'missing': 2, 'no_year': 2, 'species': 3, 'facet': 3, 'contradicted': 12,
-                'smaller': 1, 'inside': 1, 'used': 2}
+                'larger': 1, 'inside': 1, 'used': 2}
     assert grouped.counts('main/count') == expected
     assert sum(expected.values()) == 28  # the number of rows of the table
-    assert grouped.counts('whole/count') == {'smaller': 1, 'used': 1}
+    assert grouped.counts('whole/count') == {'larger': 1, 'used': 1}
 
 
 def test_left_out_csv_gives_the_same_counts_with_names_and_years(grouped):
@@ -225,9 +225,8 @@ def test_left_out_csv_gives_the_same_counts_with_names_and_years(grouped):
     inside, = grouped.left_out('main/count', 'inside')
     assert (inside['population'], inside['species'], inside['rows'], inside['years']) == ('Inside', 'sockeye', '1',
                                                                                           '1990')
-    smaller = [row for row in grouped.provenance('left_out.csv') if 'smaller than a part' in row['reason']]
-    assert {(row['record'], row['population']) for row in smaller} == {('main/count', 'Small'),
-                                                                       ('whole/count', 'Small')}
+    larger = [row for row in grouped.provenance('left_out.csv') if 'parts larger than their whole' in row['reason']]
+    assert {(row['record'], row['population']) for row in larger} == {('main/count', 'Small'), ('whole/count', 'Small')}
 
 
 def test_contradicted_rows_name_the_other_side(grouped):
@@ -308,6 +307,7 @@ def test_two_readers_agree_on_the_rows_or_the_build_stops(tmp_path):
 
 # --- Step 3: the number test ------------------------------------------------------------------------------------------
 
+SMOLTS = {'stage': 'smolt', 'maturity': '?', 'year_basis': 'outmigration'}
 # name: facets of side a, facets of side b, facets in contradiction (none: both sides stay and are marked)
 MEANINGS = {
     'sex': ({}, {'sex': 'female'}, ['sex']),
@@ -321,6 +321,9 @@ MEANINGS = {
     'at-sea': ({'base': RECRUITS, 'year_basis': 'return'}, {'base': RECRUITS, 'year_basis': 'calendar'},
                ['year_basis']),
     'only-jacks': ({}, {'maturity': 'jacks'}, ['maturity']),
+    'smolt-brood': (SMOLTS, SMOLTS | {'year_basis': 'brood'}, ['year_basis']),
+    # The year in which the smolts went to sea is the calendar year in which somebody counted them.
+    'smolt-year': (SMOLTS, SMOLTS | {'year_basis': 'calendar'}, []),
     'not-stated': ({}, {'sex': '?'}, []),
     'other-words': ({}, {'sex': '!males seen from the air'}, []),
     'run': ({}, {'stage': 'run'}, []),
@@ -349,7 +352,7 @@ def meanings(tmp_path_factory, network):  # noqa: F811
     # Every catch and every recruit of the cases is contradicted. Without a free row the build would be a refusal.
     sources['free-catch'] = source([['Free', 1990, 77]], record(base=CATCH))
     sources['free-children'] = source([['Free', 1990, 78]], record(base=RECRUITS))
-    needs = [need('fish', stage=['spawner', 'run', 'returning_adult']), need('catch', base=CATCH),
+    needs = [need('fish', stage=['spawner', 'run', 'returning_adult', 'smolt']), need('catch', base=CATCH),
              need('children', base=RECRUITS)]
     ask = question('all', needs, ['not-stated-a/count', 'not-stated-b/count'])
     return assert_passes(make_workspace(tmp_path_factory.mktemp('meanings'), sources, [ask]).build('all')).package
@@ -540,6 +543,20 @@ def test_only_a_strong_copy_is_a_contradiction(tmp_path, same, other, out):
     assert package.counts('a/count') == package.counts('b/count') == {group: same + other}
 
 
+@pytest.mark.parametrize('apart, out', [(9, False), (10, True)])
+def test_contradiction_needs_ten_years_in_which_the_meanings_differ(tmp_path, apart, out):
+    """One year with a wrong code put all years of two good series out of the package."""
+    values = numbers(5001, 24)
+    rows = [['P', 1990 + step, 'F' if step < apart else 'B', value] for step, value in enumerate(values)]
+    by_row = record(sex='=s', codes={'sex': {'F': 'female', 'B': 'both'}})
+    sources = {'a': source(series('P', values)), 'b': source(rows, by_row, columns=('pop', 'year', 's', 'n')),
+               'free': source([['R', 1990, 77]])}
+    package = assert_passes(make_workspace(tmp_path, sources, [question('all', [need()], ['free/count'])]).build(
+        'all')).package
+    group = 'contradicted' if out else 'used'
+    assert package.counts('a/count') == package.counts('b/count') == {group: 24}
+
+
 def test_row_of_a_contradicted_series_that_is_out_for_another_cause_keeps_that_cause(tmp_path):
     """A blank cell was listed in left_out.csv as `contradicted`, and `value missing` was not there."""
     values = numbers(5001)
@@ -581,18 +598,23 @@ def test_column_that_does_not_state_the_facet_explains_no_contradiction(tmp_path
     assert package.counts('bb/silent') == {'used': 12}
 
 
-@pytest.mark.parametrize('case', ['third meaning', 'other population', 'other numbers'])
+@pytest.mark.parametrize('case', ['third meaning', 'other population', 'other numbers', 'nine years', 'some years'])
 def test_column_explains_a_contradiction_only_with_these_numbers_this_population_and_this_meaning(tmp_path, case):
     """Source aa says females and the column n of bb says both sexes. The column m of bb explains nothing here."""
     first, second = numbers(5001), numbers(9001)
-    rows = [['P', 1990 + step, n, second[step] if case == 'other numbers' else n] for step, n in enumerate(first)]
+    rows = [['P', 1990 + step, n, second[step] if case == 'other numbers' else n,
+             'M' if case == 'third meaning' else 'B' if case == 'some years' and step == 0 else 'F']
+            for step, n in enumerate(first)]
     if case == 'other population':
-        rows = [[name, year, n if name == 'P' else '', m if name == 'Q' else '']
-                for name in 'PQ' for _, year, n, m in rows]
-    sex = 'male' if case == 'third meaning' else 'female'
-    two = [record('total', column='n'), record('other', column='m', sex=sex)]
+        rows = [[name, year, n if name == 'P' else '', m if name == 'Q' else '', sex]
+                for name in 'PQ' for _, year, n, m, sex in rows]
+    if case == 'nine years':
+        for row in rows[9:]:
+            row[3] = ''
+    codes = {code: {'M': 'male', 'B': 'both', 'F': 'female'}[code] for code in sorted({row[4] for row in rows})}
+    two = [record('total', column='n'), record('other', column='m', sex='=s', codes={'sex': codes})]
     sources = {'aa': source(series('P', first), record(sex='female')), 'free': source([['R', 1990, 77]]),
-               'bb': source(rows, *two, columns=('pop', 'year', 'n', 'm')),
+               'bb': source(rows, *two, columns=('pop', 'year', 'n', 'm', 's')),
                'cc': source(series('P', second), record(sex='female'))}
     workspace = make_workspace(tmp_path, sources, [question('all', [need()], ['free/count'])])
     package = assert_passes(workspace.build('all')).package
@@ -622,6 +644,33 @@ def test_contradiction_is_explained_by_other_rows_of_the_same_column(tmp_path):
     package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
     for name in ('aa/count', 'bb/total', 'bb/commercial'):
         assert package.counts(name) == {'used': 12}
+
+
+@pytest.mark.parametrize('kinds', ['TF', 'TM'])
+def test_contradiction_is_explained_by_other_rows_of_the_same_record(tmp_path, kinds):
+    """One record can print the total and the females as two parts. Only the part with the meaning of aa explains it."""
+    values = numbers(5001)
+    rows = [['P', year, kind, value] for _, year, value in series('P', values) for kind in kinds]
+    both = record(sex='=kind', codes={'sex': {'T': 'both', 'F': 'female', 'M': 'male'}}, keys={'part': 'kind'})
+    sources = {'aa': source(series('P', values), record(sex='female')), 'free': source([['R', 1990, 77]]),
+               'bb': source(rows, both, columns=('pop', 'year', 'kind', 'n'))}
+    package = assert_passes(make_workspace(tmp_path, sources, [question('all', [need()], ['free/count'])]).build(
+        'all')).package
+    explained = kinds == 'TF'
+    assert package.counts('aa/count') == {'used' if explained else 'contradicted': 12}
+    assert package.counts('bb/count') == {'used' if explained else 'contradicted': 24}
+
+
+def test_reason_names_the_other_series_one_time(tmp_path):
+    """The other series can be two parts of one population, which give the same words. A name can hold a semicolon."""
+    values = numbers(5001)
+    rows = [['P; Q', year, part, value] for part in 'ab' for _, year, value in series('P', values)]
+    sources = {'aa': source(rows, record(keys={'part': 'part'}), columns=('pop', 'year', 'part', 'n')),
+               'bb': source(series('S', values), record(sex='female')), 'free': source([['R', 1990, 77]])}
+    package = assert_passes(make_workspace(tmp_path, sources, [question('all', [need()], ['free/count'])]).build(
+        'all')).package
+    row, = package.left_out('bb/count', 'contradicted')
+    assert row['reason'] == 'contradicted: aa/count | P; Q prints the same numbers with another sex'
 
 
 def test_same_cells_under_another_year_explain_no_contradiction(tmp_path):
@@ -704,8 +753,8 @@ def test_whole_that_is_smaller_than_its_part_is_not_used(tmp_path, mode):
     package = assert_passes(book(tmp_path, rows, [rule('middle', 'total')], **parts).build('catch')).package
     assert [row for row in kept(package) if row[1] != 'Q'] == []
     assert ('total', 'Q', '1990') in kept(package)
-    assert package.counts('book/total') == {'smaller': 2, 'used': 1}
-    assert package.counts('book/middle') == {'smaller': 2, 'inside' if mode == 'default' else 'used': 1}
+    assert package.counts('book/total') == {'larger': 2, 'used': 1}
+    assert package.counts('book/middle') == {'larger': 2, 'inside' if mode == 'default' else 'used': 1}
 
 
 def test_parts_are_added_before_they_are_compared_with_the_whole(tmp_path):
@@ -715,7 +764,20 @@ def test_parts_are_added_before_they_are_compared_with_the_whole(tmp_path):
     workspace = book(tmp_path, rows, [rule('middle', 'total', 'species', 'year')], names=('total', 'middle'))
     package = assert_passes(workspace.build('catch')).package
     assert kept(package) == [('total', 'All', '1991')]
-    assert package.counts('book/middle') == {'missing': 2, 'smaller': 2, 'inside': 2}
+    assert package.counts('book/middle') == {'missing': 2, 'larger': 2, 'inside': 2}
+
+
+def test_other_parts_stay_if_one_part_is_larger_than_the_whole(tmp_path):
+    """The whole goes out, so nothing counts the fish of the other part. This part was lost also."""
+    rules = [rule('middle', 'total'), rule('small', 'total')]
+    for number, order in enumerate((1, -1)):
+        workspace = book(tmp_path / str(number), [['P', 1990, 100, 150, 20], ['P', 1991, 100, 60, 21]], rules[::order],
+                         use=['book/total', 'book/small'])
+        package = assert_passes(workspace.build('catch')).package
+        assert kept(package) == [('small', 'P', '1990'), ('total', 'P', '1991')]
+        assert package.counts('book/small') == {'inside': 1, 'used': 1}
+        assert package.counts('book/middle') == {'larger': 1, 'inside': 1}
+        assert package.counts('book/total') == {'larger': 1, 'used': 1}
 
 
 def test_blank_key_never_matches(tmp_path):
@@ -960,8 +1022,8 @@ def test_text_names_a_limit_in_the_words_of_the_list_or_of_the_source(terms):
     """A reader of the dictionary must not need records.json to learn what the source says."""
     assert 'sex: females only' in terms.column('females', 'value')['column_description']
     assert 'sex: not stated' in terms.column('silent', 'value')['column_description']
-    assert 'sex: the source says "males seen from the air"' in terms.column('worded', 'value')['column_description']
-    assert 'statistic: the source says "the mean of three walks"' in terms.column('walks', 'value')[
+    assert 'sex: the record says "males seen from the air"' in terms.column('worded', 'value')['column_description']
+    assert 'statistic: the record says "the mean of three walks"' in terms.column('walks', 'value')[
         'column_description']
 
 
@@ -977,8 +1039,8 @@ def test_meaning_without_a_compound_term_names_its_limits(tmp_path):
     assert text.startswith('The closed list has no shared term for this property and stage. It is: length of a fish, '
                            'in millimetre, with ')
     assert 'No shared term states this meaning' not in text, 'the program knows only its own list'
-    for words in ('stage: adult fish that came back to the river', 'sex: females only', 'statistic: mean',
-                  'origin: the source says "fish of the spring run"', 'length_type: fork length',
+    for words in ('stage: fish that came back to the river', 'sex: females only', 'statistic: mean',
+                  'origin: the record says "fish of the spring run"', 'length_type: fork length',
                   'year_basis: the year in which the fish came back'):
         assert words in text, words
     assert f'The value: {text}' in package.readme
@@ -988,6 +1050,12 @@ def test_meaning_without_a_compound_term_names_its_limits(tmp_path):
                            [question('all', [need(base=LENGTH)], ['alpha/count'])])
     text = assert_passes(plain.build('all')).package.column('fish', 'value')['column_description']
     assert 'sex:' not in text and 'origin:' not in text, 'both sexes and all origins together are no limit'
+    rows = [['P', 1990, 'F', 601], ['P', 1991, 'T', 702]]
+    made = record(base=LENGTH, length_type='=kind', codes={'length_type': {'F': 'fork', 'T': 'total'}})
+    mixed = make_workspace(tmp_path / 'mixed', {'alpha': source(rows, made, columns=('pop', 'year', 'kind', 'n'))},
+                           [question('all', [need(base=LENGTH)], ['alpha/count'])])
+    text = assert_passes(mixed.build('all')).package.column('fish', 'value')['column_description']
+    assert 'length_type: fork length (some rows); length_type: total length (some rows)' in text
 
 
 def test_only_a_constant_meaning_goes_into_the_term_cells(terms):
@@ -1014,7 +1082,41 @@ def test_two_statistics_in_one_column_give_no_term(terms):
 def test_recruits_with_jacks_are_not_called_adult(terms):
     """The term for recruits is written for adults and jacks together, so its text must not say adult."""
     assert terms.column('young', 'value')['column_description'] == (
-        'Number of recruits that one brood year produced, in fish.')
+        'Number of recruits, in fish, with stage: recruits; level: one stock, as the authority names it; scale: an '
+        'absolute amount, not an index; year_basis: the year in which the parents of the counted fish spawned.')
+
+
+def test_text_names_the_limits_also_if_a_shared_term_is_written(terms):
+    """The text was `Number of fish that are present, in fish.`, without a word on jacks or on the kind of year."""
+    text = terms.column('plain', 'value')['column_description']
+    for words in ('Number of fish that are present, in fish, with ', 'stage: fish on the spawning grounds',
+                  'level: one stock', 'maturity: adults without jacks and jills', 'scale: an absolute amount',
+                  'year_basis: the year in which the fish came back'):
+        assert words in text, words
+    assert 'made_by' not in text and 'sex' not in text
+    mixed = terms.column('mixed', 'value')
+    assert mixed['term_iri'] and mixed['column_description'].count('(some rows)') == 2, 'two kinds of year'
+
+
+def test_recruits_by_return_year_are_not_said_to_be_of_one_brood_year(tmp_path):
+    made = record(base=RECRUITS, year_basis='return')
+    workspace = make_workspace(tmp_path, {'alpha': source([['P', 1990, 41]], made)},
+                               [question('all', [need(base=RECRUITS)], ['alpha/count'])])
+    package = assert_passes(workspace.build('all')).package
+    text = package.column('fish', 'value')['column_description']
+    assert 'brood' not in text and 'parents' not in text and 'brood' not in package.readme
+    assert 'year_basis: the year in which the fish came back' in text
+
+
+def test_age_class_or_another_part_gives_no_term(tmp_path):
+    """Recruits of one age had the term and the text of all recruits of the brood year."""
+    rows = [['P', 1990, age, number] for age, number in (('4', 41), ('5', 42))]
+    made = source(rows, record(base=RECRUITS, keys={'part': 'age'}), columns=('pop', 'year', 'age', 'n'))
+    workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need(base=RECRUITS)], ['alpha/count'])])
+    column = assert_passes(workspace.build('all')).package.column('fish', 'value')
+    assert column['column_role'] == 'attribute' and [column[cell] for cell in TERM_CELLS] == [''] * 6
+    assert 'part: a row can be only a part of the population or year, see the column part' in column[
+        'column_description']
 
 
 def test_no_cell_has_a_wider_or_an_invented_term(terms):

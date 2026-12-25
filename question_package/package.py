@@ -23,7 +23,7 @@ from question_package import sources
 from question_package.choose import GROUPS, NO_COPY, rules_of
 from question_package.sources import blank
 from question_package.terms import LIMITS, NOT_TESTED, ROOT, Fault, det, factor, require, sha256_bytes
-from question_package.workspace import public, review_state, rule_id, state_of, translate
+from question_package.workspace import KEY, public, review_state, rule_id, state_of, translate
 
 PROVENANCE = 'reproducibility/provenance'
 LONGEST_CELL = 100_000
@@ -43,11 +43,14 @@ OUTSIDE = {'not_stated': 'The source does not state it.',
 ONE_NUMBER = dict(
     description='One row is one number of one source for one population and year. Do not add the rows: see README.md.',
     observation_unit='one printed number of one source', observation_unit_iri='', primary_key='row_id')
-ONE_PAIR = dict(description='One row is one pair of a left and a right number with the same key.',
+MARKS = ('Copies, overlaps and meanings that differ between rows are marked only in the tables of the two needs. Find '
+         'them by the row ids before you fit or add the pairs.')
+ONE_PAIR = dict(description=f'One row is one pair of a left and a right number with the same key. {MARKS}',
                 observation_unit='one pair of numbers', observation_unit_iri='', primary_key='unit_id')
 ROLES = dict(row_id='identifier', unit_id='identifier', year='temporal')  # every other column starts as an attribute
 TEXT = dict(
     row_id='The record and the record number of the source cell behind this number.',
+    unit_id='The two row ids of the pair.',
     record='The meaning record that selected this number.',
     source='The source, as sources.csv names it.',
     authority='Who defines the population names of this source.',
@@ -61,7 +64,8 @@ TEXT = dict(
     printed_unit='The unit in which the source prints the number.',
     source_words='The codes that the source prints for the facets that vary by row.',
     not_stated='The facets that the source does not state for this row, or none.',
-    also_counted_in='Other records that count the same fish as this row, or none. Do not add such rows.',
+    also_counted_in='Other records that count the same fish as this row, or none. Do not add such rows. "not known": a '
+    'key of an overlap rule is blank.',
     same_numbers_as=f'Other series that print the same numbers. "{NO_COPY}" does not show that the evidence is '
     f'independent. The words also stand where the test could not run: see "not testable" in populations.csv.',
     source_flag='A flag or comment that the source prints for this row.',
@@ -174,50 +178,48 @@ def units_table(result):
 
 
 def in_words(m, facet, value):
-    """A facet value for a reader: the label of the closed list, or what the source says or does not say."""
+    """A facet value for a reader: the label of the closed list, or the words of the record for what the list lacks."""
     if value == '?':
         return 'not stated'
-    return f'the source says "{value[1:]}"' if value.startswith('!') else m[facet][value]['label']
+    return f'the record says "{value[1:]}"' if value.startswith('!') else m[facet][value]['label']
 
 
 def value_terms(ws, found):
-    """The term cells of the value column. A shared term is written only if it says all that the rows used say.
+    """The term cells of the value column, and the sentence that says what the numbers are.
 
-    If the term does not say a limit of the rows, the cells stay blank and the description names the nearest term.
-    Without a term the description is all that a reader has, so it names each limit that is the same in all rows.
-    A limit that differs between rows is a column of the table.
+    The sentence names each limit of the rows, also if a shared term is written: a reader must not need the definition
+    of the term to learn that jacks are not counted. A shared term is written only if every row has the limits that
+    the term states and no other limit. If not, the cells stay blank and the sentence names the nearest term.
     """
     m, need, used = ws.meanings, found['need'], found['used']
     unit = m['unit'][used['unit'].iloc[0]]
     cells = dict(unit_label=unit['label'], unit_iri=unit['term'] if unit.get('fit') == 'same' else '')
-    stages = set(used['m_stage'])
-    measure = next((x for x in m['measure'] if x['property'] == need['property'] and stages == {x.get('stage')}), None)
-    what = f'{m["property"][need["property"]]["label"]}, in {unit["label"]}'
-    values = {f: set(used[f'm_{f}']) for f in m['applies'][need['property']] if f != 'unit'}
-    constant = {f: next(iter(v)) for f, v in values.items() if len(v) == 1}
-    if not measure:
-        limits = [f'{f}: {in_words(m, f, v)}' for f, v in constant.items() if not m[f].get(v, {}).get('all')]
-        text = f'{NO_MEASURE} It is: {what}{", with " if limits else ""}{"; ".join(limits)}.'
+    # How the numbers were made is no limit of what they count. The reading sheet has a line of its own for it.
+    values = {f: sorted(set(used[f'm_{f}'])) for f in facets_of(ws, found) if f != 'made_by'}
+    measure = next((x for x in m['measure'] if x['property'] == need['property'] and [x['stage']] == values['stage']),
+                   None)
+    says = measure['says'] if measure else {}
+    limits = [f'{f}: {in_words(m, f, v)}{" (some rows)" if len(stated) > 1 else ""}' for f, stated in values.items()
+              for v in stated if f in says or not m[f].get(v, {}).get('all')]
+    parts = used['part'].notna().any()
+    if parts:
+        limits.append('part: a row can be only a part of the population or year, see the column part')
+    text = f'{m["property"][need["property"]]["label"]}, in {unit["label"]}, with {"; ".join(limits)}.'
+    # A limit that the term states must be the limit of the rows: "adults" is not "adults and jacks". A limit that the
+    # term does not state must be no limit at all, for example both sexes.
+    values['unit'] = [used['unit'].iloc[0]]
+    fits = measure and not parts and all(v == says[f] if f in says else m[f].get(v, {}).get('all')
+                                         for f in {*LIMITS, *says} & values.keys() for v in values[f])
+    if not fits:
+        nearest = f' The nearest term, {measure["term"]}, does not mean the same: do not join on it.' if measure else ''
+        text = f'{NO_TERM if measure else NO_MEASURE} It is: {text}{nearest}'
         return dict(cells, column_role='attribute', column_description=text)
-    missing = [] if cells['unit_iri'] else ['unit: no shared term']
-    values['unit'] = set(used['unit'])
-    for facet in [f for f in (*LIMITS, *measure['says']) if f in values]:
-        # A limit that the term states must be the limit of the rows: "adults" is not "adults and jacks".
-        # A limit that the term does not state must be no limit at all, for example both sexes.
-        said = measure['says'].get(facet)
-        some = ' (some rows)' if len(values[facet]) > 1 else ''
-        for value in sorted(values[facet]):
-            if value != said and not (said is None and m[facet].get(value, {}).get('all')):
-                missing.append(f'{facet}: {in_words(m, facet, value)}{some}')
-    if missing:
-        text = (f'{NO_TERM} It is: {what}, with {"; ".join(dict.fromkeys(missing))}. '
-                f'The nearest term, {measure["term"]}, does not mean the same: do not join on it.')
-        return dict(cells, column_role='attribute', column_description=text)
-    terms = {f: m[f][v]['term'] for f, v in constant.items() if m[f].get(v, {}).get('fit') == 'same'}
-    return dict(cells, column_role='measurement', column_description=f'{what[0].upper()}{what[1:]}.',
+    single = {f: m[f].get(v[0], {}) for f, v in values.items() if len(v) == 1}
+    terms = {f: entry['term'] for f, entry in single.items() if entry.get('fit') == 'same'}
+    return dict(cells, column_role='measurement', column_description=text[0].upper() + text[1:],
                 term_iri=measure['term'], term_type=ws.vocabulary.term_type(measure['term']),
                 property_iri=measure['characteristic'], entity_iri=measure['entity'],
-                constraint_iri=';'.join(terms[f] for f in ('stage', 'origin', 'year_basis') if f in terms),
+                constraint_iri=';'.join(terms[f] for f in ('stage', 'year_basis') if f in terms),
                 statistical_modifier_iri=terms.get('statistic', ''))
 
 
@@ -333,17 +335,17 @@ def left_out(ws, result):
         for d in found['decisions']:
             tables.add(ws.records[d['record']]['_']['table'])
             if d['verdict'] == 'refused':
-                good = d['frame'][d['frame']['group'] == '']
-                for reason in d['reasons']:
-                    add(name, d['record'], '', '', f'refused: {reason}', good)
+                add(name, d['record'], '', '', f'refused: {d["reason"]}', d['frame'][d['frame']['group'] == ''])
     if result['pairs'] is not None:
         join = result['question']['join']
         for side, place in (('left', 0), ('right', 1)):
             used, paired = result['needs'][join[side]]['used'], {pair[place] for pair in result['pairs']}
             for (record, population, species), part in used[~used.index.isin(paired)].groupby(POPULATION, dropna=False):
                 add(join[side], record, population, species, 'no partner in the joined table', part)
-    holds = [['', '', '', '', f'closed by hold {hold["id"]}: {hold["why"]}', hold['rows'], ''] for table in tables
-             for hold in table.holds]
+    # The open columns are named, because a closed row can still give the number of an open column to the package.
+    holds = [['', '', '', '', f'closed by hold {hold["id"]} (columns that stay open: '
+              f'{", ".join(hold["open_columns"]) or "none"}): {hold["why"]}', hold['rows'], '']
+             for table in tables for hold in table.holds]
     return sorted(out) + sorted(holds)
 
 
@@ -352,12 +354,12 @@ def populations(ws, result):
     out, tested = [], ws.twins['tested']
     for name, found in result['needs'].items():
         for (record, population, species), part in found['used'].groupby(POPULATION, dropna=False):
-            testable = any((record, population, p, species) in tested for p in part['part'].fillna('').unique())
+            series = {(record, population, p, species) for p in part['part'].fillna('')}
+            copies = sorted({copy for one in series for copy in ws.twins['names'].get(one, [])})
             out.append(dict(
                 need=name, record=record, population='' if blank(population) else population, species=species,
                 first_year=int(part['year'].min()), last_year=int(part['year'].max()), years=part['year'].nunique(),
-                copies_found=('; '.join(sorted(set(part['same_numbers_as']) - {NO_COPY})) or NO_COPY) if testable
-                else 'not testable',
+                copies_found='; '.join(copies) or (NO_COPY if series & tested else 'not testable'),
                 changes_between_years=changes_between_years(part, facets_of(ws, found))))
     return sorted(out, key=lambda row: [str(row[key]) for key in ('need', 'record', 'population', 'species')])
 
@@ -457,13 +459,14 @@ def write_provenance(ws, result, tables, folder):
     out.mkdir(parents=True)
     (out / 'question.toml').write_text(question['_']['text'], encoding='utf-8')
     decisions = [d for found in result['needs'].values() for d in found['decisions']]
-    kept = sorted({d['record'] for d in decisions if d.get('used')}
+    # A record that lost all its rows is here too: a person can only judge a contradiction with both sides.
+    kept = sorted({d['record'] for d in decisions if d['verdict'] != 'refused'}
                   | {item['record'] for item in question['expect'].get('refuse', [])})
     states = {d['record']: (d['digest'], d['review']) for d in decisions}
     records = [dict(public(ws.records[name]), sha256=states[name][0], review=states[name][1]) for name in kept]
     det.write_json(out / 'records.json', records)
     rows = []
-    for table in sorted({ws.records[d['record']]['_']['table'] for d in decisions if d.get('used')},
+    for table in sorted({ws.records[d['record']]['_']['table'] for d in decisions if d['verdict'] != 'refused'},
                         key=lambda t: (t.source, t.name)):
         source = ws.sources[table.source]
         documents = '; '.join(f'{entry["file"]} {entry["sha256"]}' for _, entry in sorted(source['documents'].items()))
@@ -497,7 +500,7 @@ def write_provenance(ws, result, tables, folder):
             libraries={name: version(name) for name in ('duckdb', 'pandas', 'pyoxigraph', 'metasalmonpy')}
             | {'python': platform.python_version()},
             sha256=dict(question=question['_']['sha256'], closed_list=ws.meanings['sha256'], holds=ws.holds_sha256,
-                        relations=ws.digest('relations.toml'), reviews=ws.digest('reviews.csv')),
+                        relations=ws.optional['relations.toml'], reviews=ws.optional['reviews.csv']),
             not_tested=[
                 NOT_TESTED,
                 'The second reading compares the row id, the printed value, the value in its unit, the year, the '
@@ -583,14 +586,15 @@ def table_sheet(ws, found, table):
     ]
     if 'also_counted_in' in table:
         also = int(table['also_counted_in'].str.contains('/').sum())  # the id of a record has a slash
-        out.append(f'{also} rows are also counted in another record: see the column also_counted_in.')
+        if also:
+            out.append(f'{also} rows are also counted in another record: see the column also_counted_in.')
         unknown = int(table['also_counted_in'].str.contains('not known').sum())
         if unknown:
             out.append(f'For {unknown} rows the program cannot tell, because a key of an overlap rule is blank.')
     twins = int(table['same_numbers_as'].ne(NO_COPY).sum())
     if twins:
-        out.append(f'{twins} rows are in a series that another series repeats. These sources print the same numbers. '
-                   'Count them as one line of evidence. See populations.csv.')
+        out.append(f'{twins} rows are in a series that another series repeats, in full or in part. Do not count them '
+                   'as independent evidence. See populations.csv for the years that agree.')
     out += ['', 'Sources used (the first 12; all are in decisions.csv):']
     reviews = {d['record']: d['review'] for d in found['decisions']}
     for record, part in list(used.groupby('record'))[:12]:
@@ -599,9 +603,9 @@ def table_sheet(ws, found, table):
                    f'{int(part["year"].min())} to {int(part["year"].max())}, {zeros} zero values. '
                    f'One row: {entry["row"]}')
         out += [f'  - Warning: {warning}' for warning in entry.get('warnings', [])]
-        repeats = entry['_']['repeats']
+        repeats = int(part.duplicated(KEY, keep=False).sum())
         if repeats:
-            out.append(f'  - {repeats} rows of this record repeat the key of population, species, year and part.')
+            out.append(f'  - {repeats} rows repeat the key of population, species, year and part.')
     refused = [f'- {d["record"]}: {d["reason"]}' for d in found['decisions'] if d['verdict'] == 'refused']
     out += ['', 'Sources refused:', *(capped(refused, 12, 'decisions.csv') or ['- none'])]
     rest = found['rows'][found['rows']['group'] != 'used']
@@ -617,15 +621,15 @@ def table_sheet(ws, found, table):
     if 'm_made_by' in used:
         out.append(f'How the numbers were made: {rows_of_each("made_by")}.')
     out.append(f'Left out: {top(Counter(rest["group"])) or "no open row"}. See left_out.csv.')
-    # The names are counted inside each source: two sources can name the same fish in different words. A set of
-    # the same size with other populations is also a change, so the names are compared and not their number.
+    # The names are counted inside each source: two sources can name the same fish in different words. For the warning
+    # the names of each year are compared, and not their number: a set of the same size can have other populations.
     decades = used.assign(decade=(used['year'].astype(int) // 10) * 10).groupby(['source', 'decade'])['population']
-    names = decades.agg(lambda part: frozenset(part.dropna())).groupby(level='source')
-    counts = [f'{source}: ' + '; '.join(f'{decade}s: {len(found)}' for (_, decade), found in part.items())
-              for source, part in names]
+    counts = [f'{source}: ' + '; '.join(f'{decade}s: {n}' for (_, decade), n in part.items())
+              for source, part in decades.nunique().groupby(level='source')]
     out.append('Populations in each decade, for each source (two sources can name the same fish): '
                + '. '.join(counts) + '.')
-    if names.nunique().gt(1).any():
+    by_year = used.groupby(['source', 'year'])['population'].agg(lambda part: frozenset(part.dropna()))
+    if by_year.groupby(level='source').nunique().gt(1).any():
         out.append('The set of populations changes over time. '
                    'Do not add or average over populations by year without a fixed set.')
     if 'source_flag' in table:
@@ -658,15 +662,17 @@ def reading_sheet(ws, result, tables, review_digest, left):
             f'Each row pairs a number of {join["left"]} with a number of {join["right"]}.',
             f'Assumption: {join["assumption"]}',
             f'Review state of the join: {state_of(ws, "join", qid, join)}.',
+            *([] if join['same_source'] else ['A left number stands one time for each source of its right number.']),
             'A row without a partner is in left_out.csv.',
+            MARKS,
             '',
         ]
     holds = [f'- {row[5]} rows: {row[4]}' for row in left if row[4].startswith('closed by hold')]
     none = ['- No hold closes a row of the tables that were read.']
-    out += ['## Closed rows', '', *(capped(holds, 12, 'left_out.csv') or none)]
+    out += ['## Rows with closed cells', '', *(capped(holds, 12, 'left_out.csv') or none)]
     rules = [f'- {rule_id(rule)} ({state_of(ws, "within", rule_id(rule), rule)}): {rule["why"]}'
              for rule in rules_of(ws, result)]
-    out += ['', '## Overlap rules that name these records', '', *(capped(rules, 12, 'relations.toml') or ['- none'])]
+    out += ['', '## Overlap rules that name these records', '', *(rules or ['- none'])]
     contradicted = any(found['rows']['group'].eq('contradicted').any() for found in result['needs'].values())
     out += [
         '',

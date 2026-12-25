@@ -199,7 +199,7 @@ def copy_fixture(folder):
 
 # The groups of section 8, step 2, in their order, each with a word that its column in decisions.csv must have.
 GROUPS = {'left_out': 'left', 'missing': 'missing', 'no_year': 'year', 'species': 'species', 'facet': 'facet',
-          'contradicted': 'contradicted', 'smaller': 'smaller', 'inside': 'inside', 'used': 'used'}
+          'contradicted': 'contradicted', 'larger': 'larger', 'inside': 'inside', 'used': 'used'}
 
 
 class Package:

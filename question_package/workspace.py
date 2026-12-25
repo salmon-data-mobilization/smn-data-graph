@@ -19,6 +19,7 @@ TOP = {'workspace.toml', 'sources.toml', 'holds.toml', 'relations.toml', 'review
 RECORD_KEYS = {'id', 'table', 'column', 'where', 'row', 'means', 'keys', 'codes', 'leave_out', 'upstream', 'warnings',
                'evidence'}
 KEYS = ('population', 'year', 'species', 'region', 'part', 'flag')
+KEY = ['population', 'species', 'year', 'part']  # the keys that make a row of a record different from the others
 ON = ('population', 'species', 'region', 'year')
 NO_QUOTE = ('property', 'level')
 NOT_NEGATIVE = ('abundance', 'catch', 'recruits', 'releases', 'length', 'weight')
@@ -41,6 +42,7 @@ class Workspace:
         self.sources, self.pins, self.tables, self.records, self.questions = {}, {}, {}, {}, {}
         self.rules, self.reviews = [], []
         self.documents, self.digests, self.holds_sha256 = {}, {}, None
+        self.optional = {}  # the digest of each optional file, or 'absent'
 
     def attempt(self, function, *arguments):
         """Run one check. A fault is recorded and the other checks go on."""
@@ -53,10 +55,12 @@ class Workspace:
             self.faults.append(f'{name}: the file cannot be read ({type(error).__name__})')
         return None
 
-    def digest(self, name):
-        """SHA-256 of a workspace file, or 'absent'."""
+    def read_optional(self, name):
+        """The bytes of a file that can be absent. One reading, so build.json has the digest of what was used."""
         file = self.path / name
-        return det.sha256_file(file) if file.is_file() else 'absent'
+        data = file.read_bytes() if file.is_file() else None
+        self.optional[name] = 'absent' if data is None else sha256_bytes(data)
+        return data
 
 
 def load(path, trusted, vocabulary='main'):
@@ -110,8 +114,9 @@ def known_files(ws):
 
     A workspace cannot bring its own closed list or a second holds file.
     """
-    faults = [f'{f.name}: the workspace has no place for this file' for f in sorted(ws.path.iterdir())
-              if f.suffix in ('.toml', '.csv') and f.name not in TOP]
+    faults = [f'{f.name}: the workspace has no place for this file, or it is not a file'
+              for f in sorted(ws.path.iterdir())
+              if f.suffix.lower() in ('.toml', '.csv') and not (f.name in TOP and f.is_file())]
     for folder in ('records', 'questions'):
         faults += [f'{folder}/{f.name}: only .toml files of this kind go here'
                    for f in sorted((ws.path / folder).glob('*.csv'))]
@@ -239,7 +244,7 @@ def check_means(ws, record, table, where):
             require(value[1:] in table.header, f"{place}: the table has no column '{value[1:]}'")
             by_row[facet] = value[1:]
         elif value.startswith('!'):
-            require(value[1:].strip() and facet != 'property', f'{place}: write the words of the source after "!"')
+            require(value[1:].strip() and facet != 'property', f'{place}: say after "!" what the source says')
         else:
             require(value == '?' or value in m[facet], f"{place}: '{value}' is not in the closed list")
     return by_row
@@ -369,9 +374,7 @@ def parse_rows(ws, record, rows, left):
     rows.loc[no_year, 'group'] = 'no year'
     rows.loc[no_number, 'group'] = 'value missing'
     rows.loc[left, 'group'] = 'left out by the record'
-    good = rows[rows['group'] == '']
-    repeats = int(good.duplicated(['population', 'species', 'year', 'part'], keep=False).sum())
-    record['_']['repeats'] = repeats
+    repeats = int(rows[rows['group'] == ''].duplicated(KEY, keep=False).sum())
     require(not repeats or not record['row'].lower().startswith('one value for this'),
             f'{where}: {repeats} rows repeat the key of population, species, year and part, so row must say what one '
             f'row is')
@@ -465,8 +468,7 @@ def record_digest(ws, record):
         used = {'property': {record['means']['property']: m['property'][record['means']['property']]}}
         values = [*record['means'].items()]
         values += [(facet, value) for facet, table in record['codes'].items() for value in table.values()]
-        if record['keys']['species'].startswith('='):
-            values.append(('species', record['keys']['species'][1:].lower()))
+        values += [('species', value) for value in record['_']['rows']['species'].unique()]
         for facet, value in values:
             if value in m[facet]:
                 used.setdefault(facet, {})[value] = m[facet][value]
@@ -517,10 +519,10 @@ def load_rules(ws):
 
     A rule on a name that does not exist would let the same fish be counted two times.
     """
-    file = ws.path / 'relations.toml'
-    if not file.is_file():
+    data = ws.read_optional('relations.toml')
+    if data is None:
         return
-    data = read_toml(file, 'relations.toml')
+    data = sources.parse_toml(data, 'relations.toml')
     check_keys(data, {'within'}, 'relations.toml', {'within'})
     faults = []
     for n, rule in enumerate(data['within']):
@@ -612,7 +614,8 @@ def check_expect(ws, q, where):
         if key in expect:
             text(expect[key], f'{where}: expect: {key}')
     require('none' not in expect or not expect['use'], f'{where}: expect: with none, use must be empty')
-    require('none' in expect or expect['use'], f'{where}: expect: use names one record or more')
+    require(('none' in expect or expect['use']) and expect.get('refuse', True),
+            f'{where}: expect: use and refuse each name one record or more')
     for item in expect.get('refuse', []):
         check_keys(item, {'record', 'facets', 'need'}, f'{where}: expect: refuse', {'record', 'facets'})
         require(isinstance(item['facets'], list) and item['facets'] and set(item['facets']) <= {*FACETS, 'species'},
@@ -624,10 +627,10 @@ def check_expect(ws, q, where):
 
 def load_reviews(ws):
     """Read reviews.csv. A review is bound to a digest; the state of a record is never written in the record."""
-    file = ws.path / 'reviews.csv'
-    if not file.is_file():
+    data = ws.read_optional('reviews.csv')
+    if data is None:
         return
-    rows = list(csv.reader(io.StringIO(file.read_text(encoding='utf-8'), newline='')))
+    rows = list(csv.reader(io.StringIO(sources.decode(data)[0], newline='')))
     require(rows and tuple(rows[0]) == REVIEW, f'reviews.csv: the columns are {", ".join(REVIEW)}')
     known = dict(record=set(ws.records), within={rule_id(r) for r in ws.rules},
                  join={k for k, q in ws.questions.items() if 'join' in q}, package=set(ws.questions))

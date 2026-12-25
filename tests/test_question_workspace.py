@@ -12,13 +12,15 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 
 import pytest
 from question_package_helpers import (CATCH, LENGTH, RECRUITS, RELEASES, ROOT, SHARE, SPAWNERS, assert_fault,
                                       assert_passes, copy_fixture, event_path, make_workspace, need,
                                       network,  # noqa: F401
-                                      numbers, question, record, run_main, series, source, watching, whole, write_csv)
+                                      numbers, question, read_csv, record, run_main, series, sha256, source,
+                                      watching, whole, write_csv)
 
 OFFICE = 'records/river-office.toml'
 FIELD = 'records/field-survey.toml'
@@ -77,6 +79,18 @@ def test_unknown_file_is_a_fault(workspace, name):
     """A workspace cannot bring its own closed list, and a file that is not read must not look as if it counts."""
     workspace.write(name, '[sex]\nunknown_sex = "x"\n')
     assert_fault(workspace.check(), name.split('/')[-1])
+
+
+@pytest.mark.parametrize('case', ['other case', 'broken link', 'folder'])
+def test_name_that_is_not_the_file_that_the_program_reads_is_a_fault(workspace, case):
+    """`Relations.toml` and a link to nothing were not read, and the program said nothing: the rules were off."""
+    rules = workspace.path('relations.toml')
+    if case == 'other case':
+        rules.rename(workspace.path('Relations.TOML'))
+    else:
+        rules.unlink()
+        rules.mkdir() if case == 'folder' else rules.symlink_to('nowhere.toml')
+    assert_fault(workspace.check(), 'relations.toml', 'not a file')
 
 
 def test_text_file_beside_the_workspace_files_is_no_fault(workspace):
@@ -278,6 +292,8 @@ def test_question_file_is_read_one_time(workspace):
     ('\\"Stock\\" = ', '\\"Stok\\" = ', ['river-office', 'Stok']),
     ('rows = 12', 'rows = 12\nuntil = "2030"', ['river-office', "'until'"]),
     ('[[table]]\n', '[[hold]]\nwhere = "true"\nwhy = "x"\n\n[[table]]\n', ['holds.toml', "'hold'"]),
+    ('open_columns = []', 'open_columns = ["Stock", "Region", "Year", "Total", "EFS", "Recruits", "Comment"]',
+     ['river-office', 'every column open']),
     ('open = "No study keeps these rows closed."\n', '', ['lake-archive', 'open']),
     ('open = "No study keeps these rows closed."', 'open = ""', ['lake-archive', 'open']),
     ('open = "No study keeps these rows closed."', 'opened = "x"', ['lake-archive', "'opened'"]),
@@ -769,6 +785,44 @@ def test_text_in_a_value_cell_is_a_fault_with_its_record_number(tmp_path, cell):
     assert not re.search(rf'(?<!\w){re.escape(cell)}(?!\w)', result.text)
 
 
+def test_table_in_the_code_page_of_windows_is_a_fault_and_not_read_with_wrong_letters(tmp_path):
+    """The byte 0x92 is its apostrophe. As latin-1 it is invisible, and a hold on the name closes nothing."""
+    rows = 'pop,year,n\nSmith’s Creek,1990,41\n'
+    for encoding, good in (('cp1252', False), ('utf-8', True)):
+        workspace = make_workspace(tmp_path / encoding, {'alpha': source([], data=rows.encode(encoding))},
+                                   [question('all', [need()], ['alpha/count'])])
+        result = workspace.build('all')
+        if good:
+            assert assert_passes(result).package.table('fish')[0]['population'] == 'Smith’s Creek'
+        else:
+            assert_fault(result, 'alpha', 'make a UTF-8 copy')
+
+
+def test_folder_name_with_an_equals_sign_adds_no_column(tmp_path):
+    """The second reader took `n=5` of the path for a column, and the program stopped with an unexpected error."""
+    workspace = make_workspace(tmp_path / 'n=5', {'alpha': source(series('P', [41, 42]))},
+                               [question('all', [need()], ['alpha/count'])])
+    package = assert_passes(workspace.build('all')).package
+    assert [row['value'] for row in package.table('fish')] == ['41', '42']
+
+
+@pytest.mark.parametrize('zone', ['America/Vancouver', 'Pacific/Auckland'])
+def test_time_zone_of_the_machine_does_not_change_a_year(tmp_path, zone):
+    """One hour after the new year in UTC is still the old year in Vancouver."""
+    year = 'sql:left(cast(cast("seen" as timestamptz) as varchar), 4)'
+    rows = [['P', '1990-01-01 01:00:00+00', 41], ['P', '1991-12-31 23:00:00+00', 42]]
+    workspace = make_workspace(tmp_path, {'alpha': source(rows, record(keys={'year': year}),
+                                                          columns=('pop', 'seen', 'n'))},
+                               [question('all', [need()], ['alpha/count'])])
+    code = 'import sys; from question_package.__main__ import main; sys.exit(main(sys.argv[1:]))'
+    package = tmp_path / 'package'
+    done = subprocess.run([sys.executable, '-c', code, 'build', workspace.folder, 'all', package,
+                           '--trusted-holds-sha256', workspace.digest, '--vocabulary', 'snapshot'],
+                          env=os.environ | {'TZ': zone}, capture_output=True, encoding='utf-8', check=False)
+    assert done.returncode == 0, done.stderr
+    assert [row['year'] for row in read_csv(package / 'data/fish.csv')] == ['1990', '1991']
+
+
 def test_only_five_record_numbers_are_printed(tmp_path):
     result = one_table(tmp_path, BAD_NUMBERS).check()
     assert_fault(result, 'alpha', whole(len(BAD_NUMBERS)), *(whole(number) for number in range(3, 8)))
@@ -874,6 +928,8 @@ def test_two_rules_that_differ_in_a_population_have_two_ids(workspace):
     (HARVEST, 'no_near_miss = "No other source in this folder prints a catch."', 'no_near_miss = ""',
      ['no_near_miss']),
     ('questions/hatchery-spawners.toml', 'use = []', 'use = ["coast-digest/spawners"]', ['none', 'use']),
+    (HARVEST, 'no_near_miss = "No other source in this folder prints a catch."', 'refuse = []',
+     ['refuse', 'one record or more']),
     (FEMALES, 'facets = ["level"]', 'facets = []', ['refuse', 'facets']),
     (FEMALES, 'facets = ["level"]', 'facets = ["levle"]', ['refuse', 'facets']),
     (FEMALES, 'facets = ["level"]', 'facets = ["level"], need = "spawners"', ['refuse', 'name a need']),
@@ -939,6 +995,39 @@ def test_unknown_or_missing_column_in_reviews(workspace):
     del row['reviewer_family']
     write_csv(workspace.path('reviews.csv'), [row])
     assert_fault(workspace.check(), 'reviews.csv', 'column')
+
+
+@pytest.mark.parametrize('encoding', ['utf-8-sig', 'cp1252'])
+def test_reviews_that_a_spreadsheet_program_wrote_can_be_read(workspace, encoding):
+    digest, _ = shown(workspace)
+    row = review(digest, reviewer='René Reader')
+    text = ','.join(row) + '\n' + ','.join(row.values()) + '\n'
+    workspace.path('reviews.csv').write_bytes(text.encode(encoding))
+    assert 'approved for internal use' in shown(workspace)[1]
+
+
+def test_optional_files_are_read_one_time(workspace):
+    """A file that changed after its reading gave build.json a digest of rules that nobody applied."""
+    digest, _ = shown(workspace)
+    write_csv(workspace.path('reviews.csv'), [review(digest)])
+    names = {name: sha256(workspace.path(name).read_bytes()) for name in ('relations.toml', 'reviews.csv')}
+    opened = []
+
+    def note(event, arguments):
+        path = event_path(arguments) if event == 'open' else None
+        if path in [workspace.path(name) for name in names]:
+            opened.append(path.name)
+
+    with watching(note):
+        package = assert_passes(workspace.build('effective-females')).package
+    assert sorted(opened) == sorted(names)
+    digests = package.provenance_json('build.json')['sha256']
+    assert {name: digests[name.split('.')[0]] for name in names} == names
+    workspace.path('relations.toml').unlink()
+    workspace.path('reviews.csv').unlink()
+    package = assert_passes(workspace.build('effective-females', workspace.packages / 'without')).package
+    digests = package.provenance_json('build.json')['sha256']
+    assert (digests['relations'], digests['reviews']) == ('absent', 'absent')
 
 
 def test_state_of_a_record_comes_from_its_reviews(workspace):
@@ -1063,6 +1152,19 @@ def test_digest_of_a_record_follows_the_closed_list_and_the_vocabulary(workspace
         assert old in text
         file.write_text(text.replace(old, new), encoding='utf-8')
     assert shown(workspace)[0] != digest
+
+
+def test_digest_of_a_record_follows_the_species_of_its_rows(tmp_path, other_program):
+    """With the species in a column, a new meaning of `pink` in the closed list ended no approval."""
+    rows = [['P', 1990, 'pink', 41], ['P', 1991, 'chum', 42]]
+    made = source(rows, record(keys={'species': 'fish'}), columns=('pop', 'year', 'fish', 'n'))
+    workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
+    file = other_program / 'question_package/meanings.toml'
+    text, seen = file.read_text(encoding='utf-8'), []
+    for old, new in (('', ''), ('"coho salmon"', '"coho"'), ('"pink salmon"', '"pink"')):
+        file.write_text(text.replace(old, new) if old else text, encoding='utf-8')
+        seen += re.findall(r'\b[0-9a-f]{64}\b', assert_passes(workspace.check('all')).text)
+    assert len(seen) == 3 and seen[0] == seen[1] != seen[2]
 
 
 def test_new_words_in_the_gate_do_not_end_an_approval(workspace):
