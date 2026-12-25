@@ -18,12 +18,14 @@ except ModuleNotFoundError:  # the library is not installed: use the copy in thi
 FACETS = ('property', 'stage', 'level', 'sex', 'adjustment', 'origin', 'scale', 'made_by', 'maturity', 'statistic',
           'length_type', 'fishery', 'year_basis', 'unit')
 LISTS = (*FACETS, 'species')
-LIMITS = ('sex', 'adjustment', 'origin', 'maturity', 'fishery', 'length_type')  # a compound term must not hide these
+# A compound term must not hide these. A statistic other than the total is a limit: a peak count is not all the fish.
+LIMITS = ('sex', 'adjustment', 'origin', 'maturity', 'fishery', 'length_type', 'statistic')
 SMN, GCDFO = 'https://w3id.org/smn/', 'https://w3id.org/gcdfo/salmon#'
 RDFS, SKOS, OWL = ('http://www.w3.org/2000/01/rdf-schema#', 'http://www.w3.org/2004/02/skos/core#',
                    'http://www.w3.org/2002/07/owl#')
 RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'
 IADOPT = 'https://w3id.org/iadopt/ont/'
+IAO_DEFINITION = 'http://purl.obolibrary.org/obo/IAO_0000115'
 SNAPSHOTS = ROOT / 'competency' / 'snapshots'
 FORM_ONLY = {'species': r'http://purl\.obolibrary\.org/obo/NCBITaxon_[0-9]+',
              'unit': r'http://qudt\.org/vocab/unit/[A-Za-z0-9_-]+'}
@@ -123,10 +125,13 @@ def load_meanings():
 
 
 class Vocabulary:
-    """The smn and gcdfo files of one stated commit each. `sources` records which files, for build.json."""
+    """The smn and gcdfo files of one stated commit each. `sources` records which files, for build.json.
+
+    `mode` is kept so that the reading sheet can give the command that repeats the build.
+    """
 
     def __init__(self, mode):
-        self.store, self.sources = ox.Store(), []
+        self.mode, self.store, self.sources = mode, ox.Store(), []
         for source, address, commit, data in self._main() if mode == 'main' else self._snapshot():
             self.store.load(data, format=ox.RdfFormat.TURTLE)
             self.sources.append(dict(source=source, address=address, commit=commit, sha256=sha256_bytes(data)))
@@ -164,13 +169,17 @@ class Vocabulary:
         return bool(self.store.query(f'ASK {{ {pattern} }}'))
 
     def facts(self, term):
-        """Address, label and definition of a term: the part of the vocabulary that a record digest depends on."""
+        """Address, label and definition of a term: the part of the vocabulary that a record digest depends on.
+
+        A concept has its definition under skos:definition and a class under IAO_0000115. All values are kept, so
+        that a change of any of them changes the digest.
+        """
         found = {}
         for key, predicates in (('label', (f'{SKOS}prefLabel', f'{RDFS}label')),
-                                ('definition', (f'{SKOS}definition',))):
-            values = sorted(q.object.value for p in predicates
-                            for q in self.store.quads_for_pattern(ox.NamedNode(term), ox.NamedNode(p), None, None))
-            found[key] = values[0] if values else ''
+                                ('definition', (f'{SKOS}definition', IAO_DEFINITION))):
+            values = {q.object.value for p in predicates
+                      for q in self.store.quads_for_pattern(ox.NamedNode(term), ox.NamedNode(p), None, None)}
+            found[key] = ' | '.join(sorted(values))
         return dict(address=term, **found)
 
     def term_type(self, term):

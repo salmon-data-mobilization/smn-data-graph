@@ -1124,6 +1124,36 @@ def test_cell_of_a_measure_has_the_right_kind(workspace, other_program, cell, te
     assert_fault(workspace.check(), 'meanings.toml', 'measure', re.compile(rf'\b{cell}\b|{term}'))
 
 
+def test_each_term_of_a_measure_has_a_definition():
+    """The digest of a record holds these definitions. A blank one lets a review stay when the definition changes."""
+    from question_package.terms import Vocabulary, load_meanings
+    vocabulary = Vocabulary('snapshot')
+    for measure in load_meanings()['measure']:
+        for cell in ('characteristic', 'term'):
+            assert vocabulary.facts(measure[cell])['definition'].strip(), measure[cell]
+
+
+RELEASES = {'property': 'releases', 'stage': 'smolt', 'level': 'stock', 'origin': 'natural', 'statistic': 'total',
+            'year_basis': 'release', 'unit': 'fish'}
+ONE_FISH = LENGTH | {'level': 'fish', 'statistic': 'individual'}
+
+
+@pytest.mark.parametrize('base, facet', [(RELEASES, 'origin'), (ONE_FISH, 'statistic')])
+def test_closed_list_can_state_these_meanings(tmp_path, base, facet):
+    """Released fish can be of natural origin, and the length of one fish is no statistic over several fish."""
+    workspace = make_workspace(tmp_path, {'alpha': source(series('P', [41, 42]), record(base=base))},
+                               [question('all', [need(base=base)], ['alpha/count'])])
+    assert_passes(workspace.check('all'))
+
+
+def test_share_has_no_scale(tmp_path):
+    """A share is not an absolute number and not an index, so a record cannot state a scale for it."""
+    made = record(base=SHARE | {'scale': 'absolute'})
+    workspace = make_workspace(tmp_path, {'alpha': source(series('P', ['0.2', '0.3']), made)},
+                               [question('all', [need(base=SHARE)], ['alpha/count'])])
+    assert_fault(workspace.check(), 'alpha.toml', "unknown key 'scale'")
+
+
 def test_changed_vocabulary_file_is_found(workspace, other_program):
     """The snapshot is pinned. A file that somebody edited could make an invented term exist."""
     folder = other_program / 'competency/snapshots'
