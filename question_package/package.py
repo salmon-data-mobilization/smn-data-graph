@@ -31,6 +31,7 @@ SDK_LICENCES = ('CC-BY-4.0', 'Open Government Licence - Canada', 'MIT')
 OWN_TERMS = 'Each source has its own terms: see reproducibility/provenance/sources.csv.'
 NOT_READ = 'The first line of README.md says if a person has read this package.'
 NO_TERM = 'No shared term states this meaning.'
+NO_MEASURE = 'The closed list has no shared term for this property and stage.'  # the vocabularies can have one
 POPULATION = ['record', 'population', 'species']  # one population of one record: a row of populations.csv
 DICTIONARY = ('dataset_id', 'table_id', 'column_name', 'column_label', 'column_description', 'column_role',
               'value_type', 'required', 'unit_label', 'unit_iri', 'term_iri', 'term_type', 'property_iri', 'entity_iri',
@@ -172,10 +173,19 @@ def units_table(result):
     return t[order + [c for c in t.columns if c not in order]]
 
 
+def in_words(m, facet, value):
+    """One part of a meaning for a reader: the label of the closed list, or what the source says or does not say."""
+    if value == '?':
+        return f'{facet}: not stated'
+    return f'{facet}: the source says "{value[1:]}"' if value.startswith('!') else f'{facet}: {m[facet][value]["label"]}'
+
+
 def value_terms(ws, found):
     """The term cells of the value column. A shared term is written only if it says all that the rows used say.
 
     If the term does not say a limit of the rows, the cells stay blank and the description names the nearest term.
+    Without a term the description is all that a reader has, so it names each limit that is the same in all rows.
+    A limit that differs between rows is a column of the table.
     """
     m, need, used = ws.meanings, found['need'], found['used']
     unit = m['unit'][used['unit'].iloc[0]]
@@ -183,11 +193,13 @@ def value_terms(ws, found):
     stages = set(used['m_stage'])
     measure = next((x for x in m['measure'] if x['property'] == need['property'] and stages == {x.get('stage')}), None)
     what = f'{m["property"][need["property"]]["label"]}, in {unit["label"]}'
-    if not measure:
-        return dict(cells, column_role='attribute',
-                    column_description=f'{NO_TERM} It is: {what}. No compound term exists for this property and stage.')
-    missing = [] if cells['unit_iri'] else ['unit: no shared term']
     values = {f: set(used[f'm_{f}']) for f in m['applies'][need['property']] if f != 'unit'}
+    constant = {f: next(iter(v)) for f, v in values.items() if len(v) == 1}
+    if not measure:
+        limits = [in_words(m, f, v) for f, v in constant.items() if not m[f].get(v, {}).get('all')]
+        text = f'{NO_MEASURE} It is: {what}{", with " if limits else ""}{"; ".join(limits)}.'
+        return dict(cells, column_role='attribute', column_description=text)
+    missing = [] if cells['unit_iri'] else ['unit: no shared term']
     values['unit'] = set(used['unit'])
     for facet in [f for f in (*LIMITS, *measure['says']) if f in values]:
         # A limit that the term states must be the limit of the rows: "adults" is not "adults and jacks".
@@ -195,12 +207,11 @@ def value_terms(ws, found):
         said = measure['says'].get(facet)
         for value in sorted(values[facet]):
             if value != said and not (said is None and m[facet].get(value, {}).get('all')):
-                missing.append(f'{facet}: {shown(value)}')
+                missing.append(in_words(m, facet, value))
     if missing:
         text = (f'{NO_TERM} It is: {what}, with {"; ".join(dict.fromkeys(missing))}. '
                 f'The nearest term, {measure["term"]}, does not mean the same: do not join on it.')
         return dict(cells, column_role='attribute', column_description=text)
-    constant = {f: next(iter(v)) for f, v in values.items() if len(v) == 1}
     terms = {f: m[f][v]['term'] for f, v in constant.items() if m[f].get(v, {}).get('fit') == 'same'}
     return dict(cells, column_role='measurement', column_description=f'{what[0].upper()}{what[1:]}.',
                 term_iri=measure['term'], term_type=ws.vocabulary.term_type(measure['term']),
