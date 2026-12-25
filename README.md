@@ -48,3 +48,7 @@ python -m pytest -q tests/test_starter_catalogue_evidence.py
 The Catalogue evidence workflow runs these checks for relevant pull requests
 and changes to main. It validates the prepared artifact; it does not fetch or
 reconfirm the live publishers' records or certify their scientific content.
+
+## License
+
+The code, the queries, the documents and the graph in this repository are licensed under the [Creative Commons Attribution 4.0 International License (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). See [LICENSE](LICENSE) for the full text. Source data keep the licence of their publisher. The NuSEDS graph and package are made from the [cleaned NuSEDS data of the Pacific Salmon Foundation](https://doi.org/10.5281/zenodo.19959144) (CC BY 4.0), which come from [DFO's NuSEDS](https://open.canada.ca/data/en/dataset/c48669a3-045b-400d-b730-48aafe8c5ee6) (Open Government Licence – Canada). The ontology files in [competency/snapshots](competency/snapshots/) keep the licence that is next to them.

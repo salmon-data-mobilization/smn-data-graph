@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: If you use this repository or its graph, please cite it using the metadata from this file.
+type: dataset
+title: Salmon Data Graph
+abstract: >-
+  The Salmon Data Graph (smn-data-graph) joins published Pacific salmon
+  datasets and keeps the source, the unit, the evidence and the limits of
+  every number. It holds the build code, the saved queries, the tests on
+  invented data, and the published graph of cleaned NuSEDS spawner survey
+  data. Its terms come from the Salmon Domain Ontology and the GC DFO Salmon
+  Ontology.
+authors:
+  - given-names: Brett
+    family-names: Johnson
+    affiliation: Pacific Salmon Commission
+    orcid: https://orcid.org/0000-0001-9317-0364
+repository-code: https://github.com/salmon-data-mobilization/smn-data-graph
+keywords:
+  - salmon
+  - knowledge graph
+  - data integration
+  - RDF
+  - SPARQL
+  - ontology
+license: CC-BY-4.0
