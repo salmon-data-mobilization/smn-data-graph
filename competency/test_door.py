@@ -18,18 +18,21 @@ VIEW = '''<urn:toy:held> <http://purl.org/dc/terms/accessRights> "care" <urn:toy
 <urn:toy:alsoBad> <http://purl.org/dc/terms/accessRights> " CARE " <urn:toy:g> .
 <urn:toy:age> <http://www.w3.org/1999/02/22-rdf-syntax-ns#value> <https://w3id.org/smn/EuropeanAgeNotation> <urn:toy:g> .
 '''
-# The ontology supplies every subclass edge; the view states none. A habitat unit is not a reporting group.
+# The ontology supplies every subclass edge; the view states none. A habitat unit is not a reporting group,
+# and a population is not one fish.
 SUBCLASS_VIEW = '''<urn:toy:unit> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/gcdfo/salmon#ConservationUnit> <urn:toy:g> .
 <urn:toy:habitat> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/smn/HabitatUnit> <urn:toy:g> .
 <urn:toy:fish> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://rs.tdwg.org/dwc/terms/Organism> <urn:toy:g> .
+<urn:toy:population> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/smn/Population> <urn:toy:g> .
 <urn:toy:model> <http://purl.org/dc/terms/source> <urn:toy:baseline> <urn:toy:g> .
 ''' + ''.join(f'''<urn:toy:{v}> <https://w3id.org/iadopt/ont/hasProperty> <https://w3id.org/smn/profile/integration-harness/StockAssignmentProbability> <urn:toy:g> .
 <urn:toy:{v}> <https://w3id.org/iadopt/ont/hasContextObject> <urn:toy:{group}> <urn:toy:g> .
 <urn:toy:{item}> <http://www.w3.org/ns/sosa/observedProperty> <urn:toy:{v}> <urn:toy:g> .
-<urn:toy:{item}> <http://www.w3.org/ns/sosa/hasFeatureOfInterest> <urn:toy:fish> <urn:toy:g> .
+<urn:toy:{item}> <http://www.w3.org/ns/sosa/hasFeatureOfInterest> <urn:toy:{feature}> <urn:toy:g> .
 <urn:toy:{item}> <http://www.w3.org/ns/sosa/usedProcedure> <urn:toy:model> <urn:toy:g> .
 <urn:toy:{item}> <http://www.w3.org/ns/sosa/hasSimpleResult> "0.4"^^<http://www.w3.org/2001/XMLSchema#decimal> <urn:toy:g> .
-''' for item, v, group in [('assignment', 'v', 'unit'), ('near', 'w', 'habitat')])
+''' for item, v, group, feature in [('assignment', 'v', 'unit', 'fish'), ('near', 'w', 'habitat', 'fish'),
+                                   ('pooled', 'v', 'unit', 'population')])
 
 
 def cli(view, output, cwd=ROOT.parent):
@@ -108,9 +111,12 @@ def test_class_hierarchy(tmp_path):
     stock = questions.pop('stock-assignment')
     assert stock['rows'] == [[f'<urn:toy:{s}>' for s in ('assignment', 'fish', 'unit', 'baseline', 'model')] +
                              ['"0.4"^^<http://www.w3.org/2001/XMLSchema#decimal>']]
-    assert stock['conforming'] == ['<urn:toy:assignment>'] and stock['failing'] == ['<urn:toy:near>']
-    assert stock['failures'] == [{'sourceShape': 'urn:smn:shape:stock-assignment:Group', 'count': 1, 'resultPath': [
-        'http://www.w3.org/ns/sosa/observedProperty', 'https://w3id.org/iadopt/ont/hasContextObject']}]
+    assert stock['conforming'] == ['<urn:toy:assignment>'] and stock['failing'] == ['<urn:toy:near>', '<urn:toy:pooled>']
+    assert stock['failures'] == [
+        {'sourceShape': 'urn:smn:shape:stock-assignment:Fish', 'count': 1,
+         'resultPath': ['http://www.w3.org/ns/sosa/hasFeatureOfInterest']},
+        {'sourceShape': 'urn:smn:shape:stock-assignment:Group', 'count': 1,
+         'resultPath': ['http://www.w3.org/ns/sosa/observedProperty', 'https://w3id.org/iadopt/ont/hasContextObject']}]
     assert {key: (q['rows'], q['targeted']) for key, q in questions.items() if q['rows'] or q['targeted']} == {}
 
     ontology.write_bytes(ontology.read_bytes() + b'\n')

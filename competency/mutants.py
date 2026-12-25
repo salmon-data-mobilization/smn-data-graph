@@ -51,6 +51,9 @@ def run():
 
     mutate('required property removed', 'stage-survival', ':Record sh:property :End .', '', 'shape')
     mutate('wrong datatype', 'climate-index', 'sh:datatype xsd:gYearMonth', 'sh:datatype xsd:gYear', 'shape')
+    for group in ('smn:Population', 'smn:Deme'):
+        mutate(f'{group} taken for one fish', 'stock-assignment', group, '')
+        mutate(f'{group} taken for one fish', 'stock-assignment', f'[ sh:class {group} ]', '[ sh:class sosa:Sensor ]', 'shape')
     mutate('canonical unit changed to deprecated', 'abundance-error', 'sh:path qudt:hasUnit', 'sh:path qudt:unit', 'shape', check_terms)
     mutate('subclass walk added', 'inference-ruling', 'dct:type h:CoordinatorInference', 'dct:type/rdfs:subClassOf* h:CoordinatorInference', check=check_added_walk)
     mutate('decoy class', 'stock-assignment', 'dwc:Organism', 'smn:ReportingOrManagementStratum')
