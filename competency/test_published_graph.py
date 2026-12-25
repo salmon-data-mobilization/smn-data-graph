@@ -126,8 +126,9 @@ def test_guide_names_the_ontology_files_of_the_build(store):
 
 def download(name, file, folder):
     path = folder / f'{name}.ttl'
-    curl = subprocess.run(['curl', '-L', '--fail', '-sS', '--retry', '3', '--max-time', '30', '--retry-max-time', '60',
-                           '-o', str(path), file['url']], capture_output=True, encoding='utf-8')
+    # --retry alone does not try again after a dropped connection.
+    curl = subprocess.run(['curl', '-L', '--fail', '-sS', '--retry', '3', '--retry-all-errors', '--max-time', '30',
+                           '--retry-max-time', '60', '-o', str(path), file['url']], capture_output=True, encoding='utf-8')
     assert curl.returncode == 0, (
         f'DOWNLOAD FAILED, so no saved query was checked. The graph names this {name} file: {file["url"]} '
         f'If the address opens in a browser, run the test again. {curl.stderr.strip()}')
