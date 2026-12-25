@@ -509,7 +509,7 @@
             "name": "GFE_TYPE",
             "title": "Stream feature type",
             "type": "string",
-            "description": "[agent] Geographic feature type of GFE_ID (Stream, Lake, ...)."
+            "description": "DFO NuSEDS census-site definitions: \"Geo Feature Type. One of: Lake Portion, Stream, Stream Segment, Slough Segment, Artificial Channel, Stream Aggregate, Slough, Lake\""
           },
           {
             "name": "SPECIES_QUALIFIED",
@@ -551,7 +551,7 @@
             "name": "CU_ACRO",
             "title": "CU acronym",
             "type": "string",
-            "description": "[agent] DFO CU acronym."
+            "description": "DFO NuSEDS census-site definitions: \"The acronym assigned to the CU\""
           },
           {
             "name": "CU_LAT",
@@ -575,13 +575,13 @@
             "name": "CU_INDEX",
             "title": "CU index",
             "type": "string",
-            "description": "[agent] CU index number within species."
+            "description": "DFO NuSEDS census-site definitions: \"A code assigned to the CU that when prefixed by the species code becomes the CU_index. Originally, these codes were assigned in a roughly S to N geographic order. With each revision to the CUs that order has been lost.\""
           },
           {
             "name": "SBJ_ID",
             "title": "Species subject ID",
             "type": "integer",
-            "description": "[agent] Numeric species code (1 Sockeye, 2 Coho, 3 Pink, 4 Chum, 5 Chinook in these data)."
+            "description": "DFO NuSEDS census-site definitions: \"NuSEDS code: 1=Sockeye, 2=Coho, 3=Pink, 4=Chum, 5=Chinook\""
           },
           {
             "name": "IS_INDICATOR",
@@ -593,13 +593,13 @@
             "name": "CMNTS",
             "title": "Comments",
             "type": "string",
-            "description": "[agent] Free-text comments from DFO census-site table."
+            "description": "DFO NuSEDS census-site definitions: \"Any comments. This field was not added until late Sept 2012 and contains comments pertaining to changes required by 10Sep2012 snapshot only. And, as of Apr 2013, comments related to rev.4 sites changes/additions/etc.\""
           },
           {
             "name": "EFFECTIVE_DT",
             "title": "Effective date",
             "type": "string",
-            "description": "[agent] Effective date of census-site record, D-Mon-YY."
+            "description": "DFO NuSEDS census-site definitions: \"Date that the Conservation unit data became effective in NuSEDS\" In this file: Format D-Mon-YY."
           },
           {
             "name": "coordinates_changed",
