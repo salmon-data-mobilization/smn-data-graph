@@ -1,0 +1,492 @@
+"""Choose the rows that answer a question.
+
+Judge each record and row, test for copied numbers, apply overlap rules, join.
+"""
+
+from collections import Counter
+from decimal import Decimal
+
+import pandas as pd
+
+from question_package import sources
+from question_package.sources import blank
+from question_package.terms import FACETS, factor, require
+from question_package.workspace import record_digest, review_state
+
+GROUPS = (
+    'left out by the record', 'value missing', 'no year', 'other species', 'facet not accepted', 'contradicted',
+    'smaller than a part', 'inside a whole', 'used',
+)
+TESTED = ('abundance', 'catch', 'recruits')
+DIFFER = ('property', 'stage', 'sex', 'adjustment', 'origin', 'maturity', 'fishery', 'statistic', 'unit', 'year_basis')
+RIVER = ('spawner', 'run', 'returning_adult')  # fish in the river: nothing was removed between these stages
+RIVER_YEARS = ('spawning', 'return', 'survey', 'calendar')  # for fish in the river these are the same year
+SERIES = ['record', 'population', 'part', 'species']
+TOLERANCE = 0.005
+NO_COPY = 'no copy found'
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Step 1: judge
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def target_unit(ws, need, printed):
+    """The first unit of the need that the printed unit is, or can become with a listed factor. Else None."""
+    return next((unit for unit in need['unit'] if factor(ws.meanings, printed, unit)), None)
+
+
+def constant_species(ws, record):
+    """The species of a record that gives one species for all rows; None if the species is a column or an expression."""
+    key = record['keys']['species']
+    if key == '?':
+        return '?'
+    if not key.startswith('='):
+        return None
+    code = sources.clean(key[1:]) or ''
+    return record['codes'].get('species', {}).get(code, code.lower() if code.lower() in ws.meanings['species'] else '?')
+
+
+def conflict(facet, value, wanted):
+    """Why one stated value does not answer a need, in words; None if the need accepts it."""
+    if wanted == 'any' or value in wanted:
+        return None
+    if value == '?':
+        return f'{facet}: not stated by the source'
+    if value.startswith('!'):
+        return f'{facet}: the source says "{value[1:]}", which the closed list does not have'
+    return f'{facet}: needs {" or ".join(v for v in wanted if v != "?")}, source says {value}'
+
+
+def judge(ws, need, record):
+    """Every facet in conflict, with its reason. Facets that vary by row are judged later, for each row."""
+    means, reasons = record['means'], {}
+    for facet in ws.meanings['applies'][need['property']]:
+        value = means[facet]
+        if value.startswith('='):
+            continue
+        if facet == 'unit' and value in ws.meanings['unit']:
+            continue  # `examine` has stopped the workspace if the closed list has no factor for this pair of units
+        reason = conflict(facet, value, need[facet])
+        if reason:
+            reasons[facet] = reason
+    species = constant_species(ws, record)
+    if species is not None and need['species'] != 'any' and species not in need['species']:
+        reasons['species'] = conflict('species', species, need['species'])
+    return reasons
+
+
+def refuse_need(ws, question, item):
+    """The need that an expected refusal is compared with: the named one, or the first of the property of the record."""
+    prop = ws.records[item['record']]['means']['property']
+    names = [n['name'] for n in question['need'] if n['property'] == prop and item.get('need', n['name']) == n['name']]
+    return names[0] if names else None
+
+
+def needs_of(ws, question):
+    """Each need of a question with the records of its property."""
+    for need in question['need']:
+        yield (
+            need,
+            [
+                r
+                for _, r in sorted(ws.records.items())
+                if r['means']['property'] == need['property'] and 'rows' in r['_']
+            ],
+        )
+
+
+def unit_faults(ws):
+    """A record and a need of one property whose units have no listed factor. It is never the factor 1."""
+    for q in ws.questions.values():
+        for need, records in needs_of(ws, q):
+            for record in records:
+                printed = record['means']['unit']
+                if printed in ws.meanings['unit'] and target_unit(ws, need, printed) is None:
+                    yield (
+                        f"{record['_']['where']}: the closed list has no factor from the unit {printed} to "
+                        f"{' or '.join(need['unit'])}, which the need '{need['name']}' of {q['_']['where']} asks for"
+                    )
+
+
+def examine(ws):
+    """Checks of the workspace that need a judgement: units, dead rules, and records that no question needs."""
+    ws.faults += unit_faults(ws)
+    if ws.faults:
+        return
+    accepted = {
+        r['id']
+        for q in ws.questions.values()
+        for need, records in needs_of(ws, q)
+        for r in records
+        if not judge(ws, need, r)
+    }
+    expected = {item['record'] for q in ws.questions.values() for item in q['expect'].get('refuse', [])}
+    for q in ws.questions.values():
+        for item in q['expect'].get('refuse', []):
+            if refuse_need(ws, q, item) is None:
+                ws.faults.append(
+                    f"{q['_']['where']}: expect: refuse: '{item['record']}' is not a record of the property of the need"
+                )
+    in_rule = set()
+    for n, rule in enumerate(ws.rules):
+        if accepted & {*rule['part'], rule['whole']}:
+            in_rule |= {*rule['part'], rule['whole']}
+        for part in rule['part']:
+            if all('rows' in ws.records[name]['_'] for name in (part, rule['whole'])) and not rule_keys(
+                ws, rule, part
+            ) & rule_keys(ws, rule, rule['whole']):
+                ws.faults.append(
+                    f"relations.toml: rule {n + 1}: '{part}' and '{rule['whole']}' share no row with the same "
+                    f'{", ".join(rule["on"])}'
+                )
+    for name in sorted(set(ws.records) - accepted - expected - in_rule):
+        if 'rows' in ws.records[name]['_']:
+            ws.faults.append(f'{ws.records[name]["_"]["where"]}: no question needs this record')
+
+
+def rule_keys(ws, rule, name):
+    """The keys of the good rows of one record, for the columns that a rule compares. A blank key never matches."""
+    rows = ws.records[name]['_']['rows']
+    rows = rows[rows['group'] == ''].dropna(subset=rule['on'])
+    if name != rule['whole'] and rule.get('population'):
+        rows = rows[rows['population'] == rule['population']]
+    return set(rows[rule['on']].itertuples(index=False, name=None))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Step 3: the number test
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def meaning(record, row):
+    """The meaning of one row: the facets of the record, with the value of the row where a facet varies by row."""
+    return {f: (row[f'facet_{f}'] if f in record['_']['by_row'] else v) for f, v in record['means'].items()}
+
+
+def differing(a, b):
+    """The facets in which two meanings contradict each other. Section 8, step 3, lists what is not a contradiction."""
+    found = []
+    river = a.get('stage') in RIVER and b.get('stage') in RIVER
+    for facet in DIFFER:
+        x, y = a.get(facet), b.get(facet)
+        if x is None or y is None or x == y or '?' in (x, y) or x.startswith('!') or y.startswith('!'):
+            continue
+        if facet == 'stage' and river:
+            continue
+        if facet == 'year_basis' and river and x in RIVER_YEARS and y in RIVER_YEARS:
+            continue
+        if facet == 'maturity' and {x, y} == {'all', 'adults'}:
+            continue
+        if facet == 'adjustment' and {x, y} == {'none', 'effective'} and a.get('sex') == b.get('sex'):
+            continue
+        found.append(facet)
+    return found
+
+
+def number_test(ws):
+    """Find series that print the same numbers, on all records of the workspace, before any question selects a row.
+
+    A copy under another label is the one wrong meaning that numbers can show. The join uses a bucket of the value, so
+    that a large table is compared in seconds and not series by series.
+    """
+    if hasattr(ws, 'twins'):
+        return ws.twins
+    parts = []
+    for name, record in sorted(ws.records.items()):
+        if record['means']['property'] in TESTED and 'rows' in record['_']:
+            rows = record['_']['rows']
+            rows = rows[(rows['group'] == '') & ~rows['species'].isin(['?', 'other']) & rows['population'].notna()]
+            parts.append(rows.assign(record=name, x=rows['number'].astype(float), place=rows.index))
+    names, contradicted = {}, {}
+    ws.twins = dict(names=names, contradicted=contradicted, tested=set())
+    if not parts:
+        return ws.twins
+    data = pd.concat(parts, ignore_index=True)
+    data['part'] = data['part'].fillna('')
+    data = data[(data['x'] > 20) & ~data.duplicated([*SERIES, 'year'], keep=False)].reset_index(drop=True)
+    data['s'] = data.groupby(SERIES, sort=True).ngroup()
+    series = data.drop_duplicates('s').set_index('s')[SERIES]
+    ws.twins['tested'] = testable(data, series)
+    db = sources.connect()
+    try:
+        db.register(
+            'v',
+            pd.DataFrame(
+                dict(s=data['s'], sp=data['species'], y=data['year'].astype('int64'), x=data['x'], i=data.index)
+            ),
+        )
+        db.execute('create temp table n as select *, cast(floor(ln(x) / ln(1.006)) as bigint) as b from v')
+        db.execute(f"""create temp table same as select a.s as sa, c.s as sb, a.y, a.x, a.i as ia, c.i as ib
+            from n a join (select s, sp, y, x, i, unnest([b - 1, b, b + 1]) as b from n) c
+            on a.sp = c.sp and a.y = c.y and a.b = c.b
+            where a.s < c.s and abs(a.x - c.x) <= {TOLERANCE} * greatest(a.x, c.x)""")
+        pairs = db.execute("""with p as (select sa, sb, count(*) as same, count(distinct x) as different,
+                count(*) filter (where x % 50 <> 0) as odd from same group by sa, sb having count(*) >= 5)
+            select p.sa, p.sb, any_value(p.same) as same, count(*) as shared
+            from p join n a on a.s = p.sa join n c on c.s = p.sb and c.y = a.y
+            where p.different >= 5 and p.odd >= 3 group by p.sa, p.sb order by p.sa, p.sb""").fetchdf()
+        pairs = pairs[pairs['same'] * 2 >= pairs['shared']]
+        pairs['strong'] = (pairs['same'] >= 10) & (pairs['same'] * 10 >= pairs['shared'] * 9)
+        db.register('strong', pairs.loc[pairs['strong'], ['sa', 'sb']])
+        years = db.execute('select sa, sb, ia, ib from same join strong using (sa, sb) order by sa, sb, ia').fetchdf()
+    finally:
+        db.close()
+    for sa, sb, same, shared in pairs[['sa', 'sb', 'same', 'shared']].itertuples(index=False, name=None):
+        for one, other in ((sa, sb), (sb, sa)):
+            record, population, part, _ = series.loc[other]
+            label = f'{record} | {population}{" / " + part if part else ""} ({same} of {shared} years)'
+            names.setdefault(tuple(series.loc[one]), []).append(label)
+    contradictions(ws, data, series, years, contradicted)
+    return ws.twins
+
+
+def testable(data, series):
+    """The series that can pass the number test: 5 or more different values, 3 or more not multiples of 50.
+
+    For any other series "no copy found" would say more than the test can know, so the package says "not testable".
+    """
+    different = data.groupby('s')['x'].nunique()
+    odd = data[data['x'] % 50 != 0].groupby('s')['x'].size().reindex(different.index, fill_value=0)
+    enough = different.index[(different >= 5) & (odd >= 3)]
+    return set(series.loc[enough].itertuples(index=False, name=None))
+
+
+def contradictions(ws, data, series, years, contradicted):
+    """A strong pair of two sources with different meanings: both series are left out.
+
+    The program does not say which is wrong.
+    """
+    differ = {}
+    for (sa, sb), found in years.groupby(['sa', 'sb']):
+        a, b = (ws.records[series.loc[s, 'record']] for s in (sa, sb))
+        facets = set()
+        for ia, ib in zip(found['ia'], found['ib'], strict=True):
+            row_a, row_b = (r['_']['rows'].loc[data.loc[i, 'place']] for r, i in ((a, ia), (b, ib)))
+            facets |= set(differing(meaning(a, row_a), meaning(b, row_b)))
+        differ[sa, sb] = differ[sb, sa] = [f for f in DIFFER if f in facets]
+
+    def explained(one, other):
+        """True if the source of `other` prints the same numbers in another column, with the meaning of `one`."""
+        record, population = series.loc[other, 'record'], series.loc[other, 'population']
+        for (x, y), facets in differ.items():
+            near = ws.records[series.loc[y, 'record']]
+            if (
+                x == one
+                and y != other
+                and not facets
+                and series.loc[y, 'population'] == population
+                and near['source'] == ws.records[record]['source']
+                and near['column'] != ws.records[record]['column']
+            ):
+                return True
+        return False
+
+    for (sa, sb), facets in sorted(differ.items()):
+        a, b = (ws.records[series.loc[s, 'record']] for s in (sa, sb))
+        if facets and a['source'] != b['source'] and not explained(sa, sb) and not explained(sb, sa):
+            record, population, _, _ = series.loc[sb]
+            text = f'contradicted: {record} | {population} prints the same numbers with another {", ".join(facets)}'
+            contradicted.setdefault(tuple(series.loc[sa]), []).append(text)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Steps 2 and 4: rows and overlap
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def rows_of(ws, need, record):
+    """The open rows of one accepted record, each in the first group of step 2 that it belongs to."""
+    info, means = record['_'], record['means']
+    d = info['rows'].copy()
+    unit = target_unit(ws, need, means['unit'])
+    by = Decimal(factor(ws.meanings, means['unit'], unit))
+    d['value'] = pd.array([None if blank(n) else float(n * by) for n in d['number']], dtype='Float64').astype('float64')
+    d['record'], d['source'], d['authority'] = record['id'], record['source'], record['authority']
+    d['unit'], d['printed_unit'] = unit, means['unit']
+    d['row_id'] = [f'{record["id"]}#{n}' for n in d['source_record']]
+    for facet in ws.meanings['applies'][need['property']]:
+        d[f'm_{facet}'] = d[f'facet_{facet}'] if facet in info['by_row'] else means[facet]
+    free = d['group'] == ''
+    wanted = need['species']
+    other = (d['species'] == 'other') | (False if wanted == 'any' else ~d['species'].isin(wanted))
+    d.loc[free & other, 'group'] = 'other species'
+    for facet in FACETS:
+        if facet in info['by_row'] and need[facet] != 'any':
+            d.loc[(d['group'] == '') & ~d[f'm_{facet}'].isin(need[facet]), 'group'] = f'facet not accepted: {facet}'
+    return d
+
+
+def by_key(rows, columns):
+    """The rows of each key. A row with a blank key is in no group, so a blank key never matches."""
+    groups = {}
+    for i, key in zip(rows.index, rows[columns].itertuples(index=False, name=None), strict=True):
+        if not any(blank(k) for k in key):
+            groups.setdefault(key, []).append(i)
+    return groups
+
+
+def apply_overlap(ws, question, d):
+    """Find all matches of all rules on the full set of selected rows, and only then take rows out.
+
+    Because nothing is removed while the rules are read, the order of the rules has no effect.
+    """
+    d['also_counted_in'] = [[] for _ in range(len(d))]
+    selected = d[d['group'] == '']
+    smaller, inside = set(), set()
+    for rule in ws.rules:
+        wholes = by_key(selected[selected['record'] == rule['whole']], rule['on'])
+        mark = rule.get('partly') or question.get('overlap') == 'mark'
+        for name in rule['part']:
+            part = selected[selected['record'] == name]
+            if rule.get('population'):
+                part = part[part['population'] == rule['population']]
+            for column in rule['on']:
+                for i in part.index[part[column].isna()]:
+                    d.at[i, 'also_counted_in'].append(f'not known: blank {column}')
+            for key, rows in by_key(part, rule['on']).items():
+                if key not in wholes:
+                    continue
+                if not rule.get('partly') and d.loc[rows, 'value'].sum() > d.loc[wholes[key], 'value'].sum() * (
+                    1 + TOLERANCE
+                ):
+                    smaller |= {*rows, *wholes[key]}
+                if mark:
+                    for i in rows:
+                        d.at[i, 'also_counted_in'].append(rule['whole'])
+                    for i in wholes[key]:
+                        d.at[i, 'also_counted_in'].append(name)
+                else:
+                    inside |= set(rows)
+    d.loc[sorted(inside), 'group'] = 'inside a whole'
+    d.loc[sorted(smaller), 'group'] = 'smaller than a part'
+    d['also_counted_in'] = ['; '.join(sorted(set(marks))) or 'none' for marks in d['also_counted_in']]
+    return d
+
+
+def select_need(ws, question, need, records):
+    """Judge the records of one need and put each open row in exactly one group."""
+    twins = number_test(ws)
+    decisions, frames = [], []
+    for record in records:
+        reasons = judge(ws, need, record)
+        rows = record['_']['rows']
+        entry = dict(
+            need=need['name'],
+            record=record['id'],
+            conflicts=sorted(reasons),
+            reasons=[reasons[f] for f in (*FACETS, 'species') if f in reasons],
+            open_rows=len(rows),
+        )
+        if reasons:
+            entry.update(verdict='refused', refused=len(rows), frame=rows)
+        else:
+            frames.append(rows_of(ws, need, record))
+        entry['reason'] = '; '.join(entry['reasons'])
+        decisions.append(entry)
+    names = ['row_id', 'record', 'group', 'value', 'population', 'species', 'year', 'part', 'region']
+    d = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=names)
+    if len(d):
+        keys = list(zip(d['record'], d['population'], d['part'].fillna(''), d['species'], strict=True))
+        d['same_numbers_as'] = ['; '.join(sorted(twins['names'].get(k, []))) or NO_COPY for k in keys]
+        d['why'] = ['; '.join(sorted(twins['contradicted'].get(k, []))) for k in keys]
+        d.loc[(d['group'] == '') & (d['why'] != ''), 'group'] = 'contradicted'
+        d = apply_overlap(ws, question, d)
+        d.loc[d['group'] == '', 'group'] = 'used'
+    for entry in decisions:
+        if 'verdict' not in entry:
+            mine = d[d['record'] == entry['record']]
+            groups = Counter(g.split(':')[0] for g in mine['group'])
+            entry.update({g.replace(' ', '_'): groups.get(g, 0) for g in GROUPS}, refused=0)
+            entry['verdict'] = 'accepted' if groups.get('used') else 'accepted, but no row is used'
+            require(sum(groups.values()) == entry['open_rows'], f'{entry["record"]}: the groups of rows do not add up')
+        entry['digest'] = record_digest(ws, ws.records[entry['record']])
+        entry['review'] = review_state(ws, 'record', entry['record'], entry['digest'])[0]
+    return dict(
+        need=need,
+        decisions=decisions,
+        rows=d,
+        used=d[d['group'] == 'used'].sort_values(['record', 'source_record']) if len(d) else d,
+    )
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Step 5: join, and the expectations of the question
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def join_rows(question, left, right):
+    """Pair each left row with its right row. A key that gives two partners stops the build.
+
+    A join must not multiply rows.
+    """
+    join = question['join']
+    keys = ['authority', 'population', 'species', 'year', *(['source'] if join['same_source'] else [])]
+    where = f'{question["_"]["where"]}: join'
+    partners = {}
+    for i, key in zip(right.index, right[keys].itertuples(index=False, name=None), strict=True):
+        partners.setdefault(key, []).append(i)
+    pairs, taken = [], Counter()
+    for i, key in zip(left.index, left[keys].itertuples(index=False, name=None), strict=True):
+        found = [] if any(blank(k) for k in key) else partners.get(key, [])
+        require(
+            len({right.at[j, 'source'] for j in found}) == len(found),
+            f'{where}: a left row has more than one right row from one source',
+        )
+        for j in found:
+            taken[j] += 1
+            bases = (left.at[i, 'm_year_basis'], right.at[j, 'm_year_basis'])
+            require(
+                bases[0] == bases[1] or bases == ('spawning', 'brood'),
+                f'{where}: the year bases {bases[0]} and {bases[1]} are not the same year',
+            )
+            pairs.append((i, j))
+    require(all(n == 1 for n in taken.values()), f'{where}: a right row has more than one left row')
+    return pairs
+
+
+def select(ws, question):
+    """All of section 8 for one question.
+
+    The rows of each need, the joined pairs and whether the answer is a refusal.
+    """
+    result = dict(question=question, needs={}, pairs=None)
+    for need, records in needs_of(ws, question):
+        result['needs'][need['name']] = select_need(ws, question, need, records)
+    result['refused'] = [name for name, found in result['needs'].items() if not len(found['used'])]
+    if 'join' in question and not result['refused']:
+        left, right = (result['needs'][question['join'][side]]['used'] for side in ('left', 'right'))
+        result['pairs'] = join_rows(question, left, right)
+        require(result['pairs'], f'{question["_"]["where"]}: join: no left row has a partner')
+    return result
+
+
+def check_expectations(ws, result):
+    """The competency test of the question. A build whose test fails installs nothing."""
+    question, needs = result['question'], result['needs']
+    expect, where = question['expect'], question['_']['where']
+    decisions = {(d['need'], d['record']): d for found in needs.values() for d in found['decisions']}
+    require('none' not in expect, f'{where}: expect: none was expected, but every need has rows')
+    for name in expect['use']:
+        require(
+            any(d['record'] == name and d.get('used') for d in decisions.values()),
+            f"{where}: expect: '{name}' gives no row in the package",
+        )
+    for item in expect.get('refuse', []):
+        found = decisions.get((refuse_need(ws, question, item), item['record']))
+        require(found and found['verdict'] == 'refused', f"{where}: expect: '{item['record']}' is not refused")
+        require(
+            found['conflicts'] == sorted(item['facets']),
+            f"{where}: expect: '{item['record']}' is refused for {', '.join(found['conflicts'])}, not for "
+            f'{", ".join(sorted(item["facets"]))}',
+        )
+
+
+def verdict_lines(result):
+    """One line for each need and record: verdict, reasons, digest and review state. No cell."""
+    for name, found in result['needs'].items():
+        for d in found['decisions']:
+            rows = ', '.join(
+                f'{group} {d[group.replace(" ", "_")]}' for group in GROUPS if d.get(group.replace(' ', '_'))
+            )
+            yield f'{name}: {d["record"]}: {d["verdict"]}: {d["reason"] or rows}; digest {d["digest"]}; {d["review"]}'
