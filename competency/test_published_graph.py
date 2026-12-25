@@ -198,7 +198,8 @@ def mapping_faults(metadata, snapshots):
     with (metadata / 'dataset.csv').open(encoding='utf-8', newline='') as file:
         [dataset] = csv.DictReader(file)
     sets = json.loads((metadata / 'semantic/mapping-sets.json').read_text(encoding='utf-8'))
-    tool, listed = sets['provenance']['metasalmonpy_version'], {Path(s['path']).name: s['row_count'] for s in sets['mapping_sets']}
+    tool = sets['provenance']['metasalmonpy_version']
+    listed = {Path(s['path']).name: (s['row_count'], s['sha256']) for s in sets['mapping_sets']}
     count, faults, found = 0, [], {}
     for path in sorted((metadata / 'semantic').glob('*.sssom.tsv')):
         lines = path.read_text(encoding='utf-8').splitlines()
@@ -207,7 +208,7 @@ def mapping_faults(metadata, snapshots):
         if (named := set(re.findall(r'metasalmonpy (\d\S*\w)', '\n'.join(lines)))) != {tool}:
             faults.append(f'{path.name}: it names metasalmonpy {sorted(named)}, mapping-sets.json {tool}')
         rows = list(csv.DictReader((line for line in lines if not line.startswith('#')), delimiter='\t'))
-        found[path.name] = len(rows)
+        found[path.name] = len(rows), corpuslib.sha256(path)  # The hash finds a changed target or a changed match.
         for row in rows:
             labels = {''}
             if row['object_id'] != 'sssom:NoTermFound':
@@ -218,7 +219,7 @@ def mapping_faults(metadata, snapshots):
             if row['object_label'] not in labels:
                 faults.append(f'{path.name}: {row["object_id"]} has the label {row["object_label"]!r}, the committed file {sorted(labels)}')
     if found != listed:
-        faults.append(f'mapping-sets.json lists the files and row counts {listed}, the folder has {found}')
+        faults.append(f'mapping-sets.json lists the files, row counts and hashes {listed}, the folder has {found}')
     return count, faults
 
 
@@ -233,13 +234,16 @@ def test_mapping_files_agree_with_the_ontologies_and_the_build(snapshots, capsys
 @pytest.mark.parametrize('old,new,fault', [
     ('\tgcdfo:ReddCount\tRedd Count\t', '\tgcdfo:ReddCount\tRedd Counts\t', "gcdfo:ReddCount has the label 'Redd Counts'"),
     ('#mapping_set_version: ', '#mapping_set_version: 1', 'mapping_set_version is not'),
-    ('\tmetasalmonpy ', '\tmetasalmonpy 1', 'it names metasalmonpy')])
+    ('\tmetasalmonpy ', '\tmetasalmonpy 1', 'it names metasalmonpy'),
+    ('\tskos:broadMatch\tgcdfo:ReddCount\t', '\tskos:exactMatch\tgcdfo:ReddCount\t', 'mapping-sets.json lists')])
 def test_mapping_check_finds_a_changed_file(snapshots, tmp_path, old, new, fault):
     metadata = shutil.copytree(METADATA, tmp_path / 'metadata')
     path = metadata / 'semantic/psf-nuseds-cleaned-enumeration-method.sssom.tsv'
-    path.write_text(path.read_text(encoding='utf-8').replace(old, new, 1), encoding='utf-8')
+    text = path.read_text(encoding='utf-8')
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding='utf-8')
     _, faults = mapping_faults(metadata, snapshots)
-    assert len(faults) == 1 and fault in faults[0]
+    assert any(fault in found for found in faults) and any('mapping-sets.json lists' in found for found in faults)
 
 
 def test_mapping_check_finds_a_missing_file(snapshots, tmp_path):
