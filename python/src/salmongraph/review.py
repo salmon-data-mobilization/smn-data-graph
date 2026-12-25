@@ -910,8 +910,8 @@ class _ReviewIndex:
         asserts to be an ``rdfs:subPropertyOf`` (transitively), an
         ``owl:equivalentProperty`` or an ``owl:inverseOf`` of a floor
         predicate: a statement with such a predicate entails the floor one, so
-        it is no less critical (the legacy NuSEDS graph declares
-        ``def:conservationUnit rdfs:subPropertyOf gcdfo:hasConservationUnit``).
+        it is no less critical (for example, a source's own property that is
+        declared ``rdfs:subPropertyOf smn:populationOf``).
         Only asserted axioms count, so a pending one stays without effect.
         Where several floor predicates are reachable, the first aspect by name.
         """

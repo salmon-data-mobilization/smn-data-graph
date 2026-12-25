@@ -20,6 +20,8 @@ It has five named graphs under `https://w3id.org/salmon-demo-corpus/graph/psf-nu
 
 **One longitude is wrong.** The source gives the stream `GFE_ID` 719256264 (North Thompson coho, `POP_ID` 46582) the longitude 119.810014 without its minus sign; the graph copies the value and flags the stream with a `skos:editorialNote`. PSF [corrected its code](https://github.com/salmonwatersheds/population-indicators/commit/64df13ebec4011dda87644b41de15b908f93b963) on 2026-11-13, but the file on Zenodo is older and keeps the value.
 
+**Two properties link to a Conservation Unit.** `smn:populationOf` links a population to its units, and `def:siteConservationUnit` links a survey site to its unit. Older copies of the graph use `gcdfo:hasConservationUnit` for both, but DFO defines that property for a Stock Management Unit, and the graph has none.
+
 **Load smn and gcdfo beside it.** The pipeline's own store loads both ontologies, and the saved queries in [`queries/psf-nuseds-cleaned/`](../queries/psf-nuseds-cleaned/) expect them. The `provenance` graph records the exact files after "Ontology files used":
 
 - gcdfo: <https://raw.githubusercontent.com/dfo-pacific-science/dfo-salmon-ontology/9c05ffab76e89102b155fc48ab00ff8f34338ef1/ontology/dfo-salmon.ttl>

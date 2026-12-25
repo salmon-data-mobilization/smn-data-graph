@@ -647,6 +647,7 @@ def stage_graph() -> dict:
         ("featureType", "owl:DatatypeProperty", "feature type", "NuSEDS GFE_TYPE of a stream/waterbody feature."),
         ("statArea", "owl:DatatypeProperty", "statistical area", "Pacific Fishery Management Area."),
         ("atStream", "owl:ObjectProperty", "at stream", "Links a population or site to its NuSEDS stream feature (GFE_ID)."),
+        ("siteConservationUnit", "owl:ObjectProperty", "Conservation Unit of a site", "Links a PSE stream site to the PSE Conservation Unit that PSF gives it (cuid)."),
         ("isIndicator", "owl:DatatypeProperty", "indicator", "DFO indicator-population flag."),
         ("variable", "owl:ObjectProperty", "variable", "Links a table column to the I-ADOPT variable it holds."),
         ("columnRole", "owl:DatatypeProperty", "column role", "SDP column_role."),
@@ -664,7 +665,6 @@ def stage_graph() -> dict:
         add_def(g, D + p, kind, label, comment, M)
     g.add(D + "largestEstimate", "qb:concept", "smn:Abundance", M)
     g.add(D + "conservationUnit", "rdfs:range", "gcdfo:ConservationUnit", M)
-    g.add(D + "conservationUnit", "rdfs:subPropertyOf", "gcdfo:hasConservationUnit", M)
     g.add(D + "estimateClassification", "qb:codeList", C.BASE + "code/nuseds/estimate-classification", M)
     for cls, label, comment in [("SemanticGap", "Semantic gap", "A needed ontology term that was not found; candidate term request."),
                                 ("StreamFeature", "NuSEDS stream feature", "A NuSEDS geographic feature (GFE_ID): stream, lake, channel, ..."),
@@ -894,7 +894,7 @@ def stage_graph() -> dict:
         g.add(s, "rdf:type", D + "SurveySite", ID)
         g.add(s, "skos:prefLabel", L(nm), ID)
         g.add(s, "dcterms:identifier", L(f"psf-streamid:{sid}"), ID)
-        g.add(s, "gcdfo:hasConservationUnit", ident("cu", "psf", cuid), ID)
+        g.add(s, D + "siteConservationUnit", ident("cu", "psf", cuid), ID)
         g.add(s, D + "atStream", ident("stream", "dfo-nuseds-gfe", gfe), ID)
         if ind is not None:
             g.add(s, D + "isIndicator", L(bool(ind)), ID)
@@ -911,7 +911,7 @@ def stage_graph() -> dict:
             g.add(p, D + "atStream", ident("stream", "dfo-nuseds-gfe", gfe), ID)
         for cu in cuids:
             if cu is not None:
-                g.add(p, "gcdfo:hasConservationUnit", ident("cu", "psf", cu), ID)
+                g.add(p, "smn:populationOf", ident("cu", "psf", cu), ID)
 
     # ---- RDF Data Cube --------------------------------------------------------------------------
     qbds = f"{C.BASE}cube/{SLUG}/cu-year-largest-estimates"
