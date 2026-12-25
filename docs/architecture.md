@@ -57,7 +57,7 @@ The corpus has four jobs (ADR-0001 D9):
 |---|---|---|
 | Agent harness on API credit | **removed** | `run_agent.py`, `corpus_auth.py`, `prompts/common.md` |
 | Shared library | **exists** | `pipelines/corpuslib.py`: base IRI, `ident()`, `fetch_source()`, `VocabIndex` (IRI guard over gcdfo and smn), `G` graph builder, `dcat_dataset()`, `run_queries()` |
-| PSF cleaned NuSEDS, end to end | **exists** | `pipelines/psf-nuseds-cleaned.py`; SDP validates with no structural or semantic issues; `graph/psf-nuseds-cleaned.trig`, 326,766 quads; store 329,727 quads with vocabularies; 8 saved queries in `queries/psf-nuseds-cleaned/`; report in `runs/20261023T015335Z-psf-nuseds-cleaned/` |
+| PSF cleaned NuSEDS, end to end | **exists** | `pipelines/psf-nuseds-cleaned.py`; SDP validates with no structural or semantic issues; `graph/psf-nuseds-cleaned.trig`, 326,766 quads; store 329,727 quads with vocabularies; 7 competency queries in `queries/psf-nuseds-cleaned/`; report in `runs/20261023T015335Z-psf-nuseds-cleaned/` |
 | Corpus contract and four dataset prompts | **removed** (PR #1, #2) | `prompts/corpus-contract.md`; `prompts/{psc-fraser-sr,sasap-sockeye-brood,dfo-rs-productivity,salmonprize-sockeye-2025,corpus}.md` |
 | Cloud probe results (6 SDPs, 2 small graphs, EFS finding) | **exists outside this repo** | to be ported as dataset specs (§12.3) |
 | Combined corpus graph, SHACL, releases, serving | **staged** | §§7–14 |
