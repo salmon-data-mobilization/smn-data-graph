@@ -113,6 +113,18 @@ def test_yearly_number_has_its_approved_name(store):
     assert [row['title'].value for row in select(store, column)] == [rows[0][1]]
 
 
+def test_columns_have_the_definitions_of_dfo(store):
+    # An agent once wrote these texts from the column names, and two were wrong. DFO pads some cells with 0xFF.
+    with (ROOT.parent / 'pipelines/nuseds-data-dictionary-en.csv').open(encoding='latin-1', newline='') as file:
+        dfo = {row['Field Name'].upper(): ' '.join(row['Field Definition'].replace('\xff', ' ').split()) for row in csv.DictReader(file)}
+    texts = {row['name'].value: row['text'].value for row in select(store, '''PREFIX csvw: <http://www.w3.org/ns/csvw#>
+        SELECT ?name ?text WHERE { ?column csvw:name ?name ; dct:description ?text }''')}
+    quoted = {name for name, text in texts.items() if text.startswith('DFO NuSEDS data dictionary: "')}
+    assert len(quoted) == 37
+    assert not [name for name in quoted if f'"{dfo[name]}"' not in texts[name]]
+    assert not [name for name, text in texts.items() if name in dfo and text.startswith('[agent]')]
+
+
 def test_angling_method_has_its_ruled_term(store):
     # Ruled 2026-10-23, metasalmon question Q73.
     assert select(store, 'ASK { ?code skos:notation "Based on Angling Catch" ; skos:broadMatch gcdfo:EnumerationMethod }')
