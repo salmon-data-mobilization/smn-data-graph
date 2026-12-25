@@ -1,4 +1,7 @@
 """Check that the committed graph and the abundance questions name a measured property in the same way."""
+import json
+import re
+
 import pytest
 from pyoxigraph import NamedNode, RdfFormat, Store
 
@@ -59,3 +62,59 @@ def test_whole_variable_is_not_its_property(store):
     spawners = variables(store, 'skos:broadMatch|skos:closeMatch gcdfo:SpawnerAbundance')
     assert spawners and spawners <= variables(store, 'iadopt:hasProperty smn:Abundance')
     assert not variables(store, 'iadopt:hasProperty gcdfo:SpawnerAbundance')
+
+
+def test_mixed_counts_are_not_linked_to_the_spawner_terms(store):
+    # A MAX_ESTIMATE value can count removed fish or the total return, and largest_estimate sums such values.
+    corpus = 'https://w3id.org/salmon-demo-corpus/'
+    column = corpus + 'id/variable/psf-nuseds-cleaned/nuseds_cuid_streamid/'
+    spawners = {column + c for c in ('NATURAL_ADULT_SPAWNERS', 'NATURAL_JACK_SPAWNERS', 'NATURAL_SPAWNERS_TOTAL', 'Spawners')}
+    for term in ('gcdfo:SpawnerAbundance', 'smn:SpawnerStageContext'):
+        # Read the links by every property, so that a table or a cube measure cannot name the term either.
+        assert {row['s'].value for row in select(store, f'SELECT ?s WHERE {{ ?s ?p {term} }}')} == spawners, term
+    concepts = select(store, 'SELECT ?c WHERE { ?m a qb:MeasureProperty ; qb:concept ?c }')
+    assert [row['c'].value for row in concepts] == ['https://w3id.org/smn/Abundance']
+    gap = f'<{corpus}id/gap/psf-nuseds-cleaned/constraint-mixed-count-scope-spawners-removals-or-total-return-to-river>'
+    assert variables(store, f'''iadopt:hasProperty smn:Abundance ; skos:broadMatch smn:ObservedRateOrAbundance ;
+        <{corpus}def/hasGap> {gap} . {gap} skos:scopeNote ?note''') == {
+        column + 'MAX_ESTIMATE', corpus + 'id/variable/psf-nuseds-cleaned/cu_year_largest_estimates/largest_estimate'}
+
+
+def test_yearly_number_has_its_approved_name(store):
+    # Approved 2026-12-25: most source values are total returns, so the yearly sum is not called spawner abundance.
+    rows = [(row['m'].value, row['label'].value) for row in select(
+        store, 'SELECT ?m ?label WHERE { ?m a qb:MeasureProperty ; qb:concept smn:Abundance ; rdfs:label ?label }')]
+    assert [m for m, _ in rows] == ['https://w3id.org/salmon-demo-corpus/def/largestEstimate']
+    assert 'largest NuSEDS estimate (spawners or total return)' in rows[0][1]
+    column = 'PREFIX csvw: <http://www.w3.org/ns/csvw#> SELECT ?title WHERE { ?column csvw:name "largest_estimate" ; csvw:title ?title }'
+    assert [row['title'].value for row in select(store, column)] == [rows[0][1]]
+
+
+def test_angling_method_has_its_ruled_term(store):
+    # Ruled 2026-10-23, metasalmon question Q73. The code must have this match and no other one.
+    rows = select(store, '''SELECT ?p ?term { ?code skos:notation "Based on Angling Catch" ; ?p ?term
+        FILTER(?p IN (skos:exactMatch, skos:closeMatch, skos:broadMatch, skos:narrowMatch, skos:relatedMatch)) }''')
+    assert [(row['p'].value, row['term'].value) for row in rows] == [
+        ('http://www.w3.org/2004/02/skos/core#broadMatch', 'https://w3id.org/gcdfo/salmon#EnumerationMethod')]
+
+
+def test_points_outside_the_region_are_the_flagged_ones(store):
+    # A wrong source point is copied, not corrected, so the graph and the guide must flag it. The box holds British Columbia and Yukon.
+    geo = 'PREFIX wgs: <http://www.w3.org/2003/01/geo/wgs84_pos#> PREFIX geo: <http://www.opengis.net/ont/geosparql#>'
+    rows = select(store, geo + 'SELECT ?s ?long ?lat ?wkt WHERE { ?s wgs:long ?long ; wgs:lat ?lat OPTIONAL { ?s geo:hasGeometry ?wkt } }')
+    points = [(row['s'].value, float(row['long'].value), float(row['lat'].value), row['wkt']) for row in rows]
+    streams = [p for p in points if p[3]]
+    summary = json.loads((ROOT.parent / 'packages/psf-nuseds-cleaned/review/graph-summary.json').read_text(encoding='utf-8'))
+    assert len(streams) == summary['streams'] and len(points) > len(streams)  # The others are the centres of Conservation Units.
+    assert all(re.findall(r'[-.\d]+', wkt.value) == [str(long), str(lat)] for _, long, lat, wkt in streams)
+    wrong = {'https://w3id.org/salmon-demo-corpus/id/stream/dfo-nuseds-gfe/719256264'}
+    assert {s for s, long, lat, _ in points if not (-142 < long < -114 and 48 < lat < 70)} == wrong
+    assert {row['s'].value for row in select(store, geo + 'SELECT ?s WHERE { ?s wgs:long ?long ; skos:editorialNote ?note }')} == wrong
+    assert '719256264' in (ROOT.parent / 'docs/nuseds-graph.md').read_text(encoding='utf-8')
+
+
+def test_guide_names_the_ontology_files_of_the_build(store):
+    # Each build reads the newest ontology files, so the addresses in the guide must move with the graph.
+    [note] = [row['note'].value for row in select(store, 'SELECT ?note WHERE { ?build a prov:Activity ; rdfs:comment ?note }')]
+    guide = (ROOT.parent / 'docs/nuseds-graph.md').read_text(encoding='utf-8')
+    assert all(file['url'] in guide for file in json.loads(note.partition(': ')[2]).values())

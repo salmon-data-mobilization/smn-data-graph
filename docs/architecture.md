@@ -385,9 +385,7 @@ burden is the main human cost of the whole system (§11).
 - **Compound variables are profile SKOS**, decomposed with I-ADOPT into atomic
   parts. Only missing atomic parts become smn term requests (smn ADR-0002
   decision 6).
-- **NuSEDS method values** map to specific gcdfo method concepts. Where a method
-  family's parent should sit (gcdfo, or an smn parent) is hub item B-76
-  (ADR-0001 D13).
+- **NuSEDS method values** map to specific gcdfo method concepts. "Based on Angling Catch" has none, so it maps to the broader `gcdfo:EnumerationMethod`. Both method families stay in gcdfo (ADR-0001 D13).
 - **The guard** (`VocabIndex`) loads smn, gcdfo and the PSC CV at their pins. It
   refuses any IRI in those namespaces that the pinned source does not declare,
   and excludes the corpus instance and profile sub-trees (§6.2).
@@ -480,7 +478,7 @@ The former upstreaming and R mirror plan for graph code is superseded by [ADR-00
 | All 28 mapping-set targets and 22 directly reused gcdfo concepts exist in the pinned and current gcdfo/smn | pass | none |
 | IRI resolution: canonical `303` to HTML; explicit `.ttl` / `.jsonld` IRIs return 200 | pass, by design | loader uses explicit IRIs (§6.3) |
 | Toolchain does not use the PSC CV (no PSC source in term search; guard loads only gcdfo/smn) | fault | guard loads the PSC CV (staged); hub item for a PSC term-search source |
-| PSC pins lag `main` (gcdfo 0.0.8 vs 0.0.9; smn `f7205ee`) | drift | re-pin in the PSC repository after B-76 is ruled, because the ruling changes the 9 `psc-to-smn` rows |
+| PSC pins lag `main` (gcdfo 0.0.8 vs 0.0.9; smn `f7205ee`) | drift | re-pin in the PSC repository; the B-76 ruling (ADR-0001 D13) leaves the 9 `psc-to-smn` rows as they are |
 | smn's alignment note says PSC refuses smn mappings | stale | correct the note in salmon-domain-ontology |
 
 ### 12.3 Dataset specification (staged)
@@ -579,7 +577,7 @@ with its sha256, the input pins, the tool versions and the review-status counts.
 - the identity registry as a product;
 - the w3id PR (once D10 is accepted) and GitHub Pages resolution;
 - a PSC term-search source in metasalmonpy;
-- the B-76 ruling and the PSC re-pin;
+- the B-76 ruling (made on 2026-10-23, ADR-0001 D13) and the PSC re-pin;
 - more datasets (NOAA SPS, NPAFC PSDLD and statistics, IYS, SASAP ASL, ocean
   indices);
 - tern cases built on corpus tables.
@@ -590,8 +588,7 @@ with its sha256, the input pins, the tool versions and the review-status counts.
 2. **Repository name and visibility.** Settled: `salmon-data-mobilization/smn-data-graph`, public.
 3. **SDP vocabulary properties** (`sdpv:`). Which belong in smn, in smn-data-pkg,
    or in a corpus profile?
-4. **Method placement** (B-76): where the gcdfo method branches hang, and the
-   fate of `smn:EnumerationMethod`.
+4. **Method placement** (B-76). Settled: both method branches stay in gcdfo, and `smn:EnumerationMethod` is unchanged (ADR-0001 D13).
 5. **Stewards.** Who reviews critical identity and measure-semantics assertions
    besides Brett?
 6. **Salmon Space.** When DFO's Salmon Space API supersedes the GitHub crosswalk,

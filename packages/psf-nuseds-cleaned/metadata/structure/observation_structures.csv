@@ -1,6 +1,6 @@
 dataset_id,table_id,observation_structure_id,structure_label,structure_description
-psf_nuseds_cleaned,cu_year_spawners,cu_year_spawners__n_sites,n_sites by cuid x Year x ESTIMATE_CLASSIFICATION,One n_sites value per cuid x Year x ESTIMATE_CLASSIFICATION.
-psf_nuseds_cleaned,cu_year_spawners,cu_year_spawners__spawner_abundance,spawner_abundance by cuid x Year x ESTIMATE_CLASSIFICATION,One spawner_abundance value per cuid x Year x ESTIMATE_CLASSIFICATION.
+psf_nuseds_cleaned,cu_year_largest_estimates,cu_year_largest_estimates__largest_estimate,largest_estimate by cuid x Year x ESTIMATE_CLASSIFICATION,One largest_estimate value per cuid x Year x ESTIMATE_CLASSIFICATION.
+psf_nuseds_cleaned,cu_year_largest_estimates,cu_year_largest_estimates__n_sites,n_sites by cuid x Year x ESTIMATE_CLASSIFICATION,One n_sites value per cuid x Year x ESTIMATE_CLASSIFICATION.
 psf_nuseds_cleaned,nuseds_cuid_streamid,nuseds_cuid_streamid__ADULT_BROODSTOCK_REMOVALS,ADULT_BROODSTOCK_REMOVALS by IndexId x GFE_ID x Year,One ADULT_BROODSTOCK_REMOVALS value per IndexId x GFE_ID x Year.
 psf_nuseds_cleaned,nuseds_cuid_streamid,nuseds_cuid_streamid__Broodstock,Broodstock by IndexId x GFE_ID x Year,One Broodstock value per IndexId x GFE_ID x Year.
 psf_nuseds_cleaned,nuseds_cuid_streamid,nuseds_cuid_streamid__EFFECTIVE_FEMALES,EFFECTIVE_FEMALES by IndexId x GFE_ID x Year,One EFFECTIVE_FEMALES value per IndexId x GFE_ID x Year.

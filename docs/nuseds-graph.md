@@ -12,9 +12,20 @@ It has five named graphs under `https://w3id.org/salmon-demo-corpus/graph/psf-nu
 | `metadata` | Tables, columns, I-ADOPT variables and the terms that are still missing |
 | `provenance` | The build: its source, software and ontology files |
 
-**A cube value is not always a spawner count,** although its property is named `def:spawnerAbundance`. `MAX_ESTIMATE` is the largest of eight NuSEDS fields: three for spawners, three for broodstock removals, one for other removals and one for the total return to the river. In 111,286 of the 156,392 source records behind the cube, the spawner fields are empty and the value is the total return.
+**A yearly value is the largest NuSEDS estimate (spawners or total return), not spawner abundance.** `def:largestEstimate` is the sum of `MAX_ESTIMATE` over the stream sites of a Conservation Unit. The Pacific Salmon Foundation (PSF) defines `MAX_ESTIMATE` as the largest of eight NuSEDS fields: three for spawners, three for broodstock removals, one for other removals and one for the total return to the river. A few values equal none of the eight fields, so the source does not say what they count. In 111,286 of the 156,392 source records behind the cube, the spawner fields are empty and the value is the total return. Older copies of the graph call the property `def:spawnerAbundance`, the column `spawner_abundance`, the table `cu_year_spawners` and the cube `cu-year-spawners`.
 
-**Load smn and gcdfo beside it.** The file has no `rdfs:subClassOf` statement, so a query that follows the class hierarchy finds nothing in the file alone. The pipeline's own store loads both ontologies, and its `provenance` graph names the files. This query returns no unit without them, and every Conservation Unit in the cube with them:
+**DFO does not say whether a return from before 2001 is the whole return to the river or a part of it.** This applies to 111,205 of the 111,286 records. DFO's [NuSEDS data dictionary](https://api-proxy.edh-cde.dfo-mpo.gc.ca/catalogue/records/c48669a3-045b-400d-b730-48aafe8c5ee6/attachments/Data_Dictionary_NuSEDS_EN.csv), a file of the [NuSEDS record](https://open.canada.ca/data/en/dataset/c48669a3-045b-400d-b730-48aafe8c5ee6), says of `TOTAL_RETURN_TO_RIVER`: "Historic estimates prior to 2001 were labeled Unspecified Returns. It is unknown whether this estimate includes only adults or both adults and jacks, or whether it refers to the total return to the river or just a portion of it."
+
+**One longitude is wrong.** The source gives the stream `GFE_ID` 719256264 (North Thompson coho, `POP_ID` 46582) the longitude 119.810014 without its minus sign; the graph copies the value and flags the stream with a `skos:editorialNote`. PSF [corrected its code](https://github.com/salmonwatersheds/population-indicators/commit/64df13ebec4011dda87644b41de15b908f93b963) on 2026-11-13, but the file on Zenodo is older and keeps the value.
+
+**Load smn and gcdfo beside it.** The pipeline's own store loads both ontologies, and the saved queries in [`queries/psf-nuseds-cleaned/`](../queries/psf-nuseds-cleaned/) expect them. The `provenance` graph records the exact files after "Ontology files used":
+
+- gcdfo: <https://raw.githubusercontent.com/dfo-pacific-science/dfo-salmon-ontology/9c05ffab76e89102b155fc48ab00ff8f34338ef1/ontology/dfo-salmon.ttl>
+- smn: <https://raw.githubusercontent.com/salmon-data-mobilization/salmon-domain-ontology/df2ff25246f8f18b90f1c975f063e5aace570faa/salmon-domain-ontology.ttl>
+
+Without gcdfo, two saved queries give wrong rows and no error, because the file has no labels for gcdfo terms. `02-classification-by-decade.rq` gives 63 rows and not 61, and calls every mapped estimate type "unmapped". `07-mapping-evidence.rq` gives all its 59 rows, but the gcdfo label is empty in each of the 49 rows that have one.
+
+The file also has no `rdfs:subClassOf` statement, so in the file alone a query matches only the classes and properties that the file itself names, and not their parent classes. This query returns no unit without the ontologies, and every Conservation Unit in the cube with them:
 
 ```sparql
 PREFIX def: <https://w3id.org/salmon-demo-corpus/def/>
@@ -29,4 +40,4 @@ SELECT DISTINCT ?unit WHERE {
 
 **Its addresses are provisional.** IRIs under `https://w3id.org/salmon-demo-corpus/` identify things in the graph. They do not open in a browser.
 
-**It is not a cohort release view.** Its counts have no `sosa:observedProperty`, so the [competency questions](competency.md) about observations return no row from it. The question `group-abundance` is about variables and does find the abundance variables in the file alone, because they name `smn:Abundance` and `smn:SalmonGroup` themselves. Use the queries in [`queries/psf-nuseds-cleaned/`](../queries/psf-nuseds-cleaned/).
+**It is not a cohort release view.** Its counts have no `sosa:observedProperty`, so the [competency questions](competency.md) about observations return no row from it. The question `group-abundance` is about variables and does find the abundance variables in the file alone, because they name `smn:Abundance` and `smn:SalmonGroup` themselves. Use the [saved queries](../queries/psf-nuseds-cleaned/).

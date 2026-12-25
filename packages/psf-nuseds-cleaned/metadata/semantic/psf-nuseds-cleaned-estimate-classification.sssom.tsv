@@ -3,13 +3,13 @@
 #  gcdfo: https://w3id.org/gcdfo/salmon#
 #  nusedsEC: https://w3id.org/salmon-demo-corpus/code/nuseds/estimate-classification/
 #mapping_set_id: https://w3id.org/salmon-demo-corpus/mapping/psf-nuseds-cleaned/estimate-classification
-#mapping_set_version: 2026-10-22
+#mapping_set_version: 2026-12-25
 #mapping_set_description: NuSEDS ESTIMATE_CLASSIFICATION values in psf-nuseds-cleaned mapped to gcdfo concepts; from metasalmonpy 0.6.0 crosswalks plus corpus corrections.
 #license: https://creativecommons.org/licenses/by/4.0/
 #subject_source: https://w3id.org/salmon-demo-corpus/code/nuseds/estimate-classification/
 #subject_source_version: psf-nuseds-cleaned 2026-02-20
 #object_source: https://w3id.org/gcdfo/salmon
-#object_source_version: main sha256:5a3a8582676c4619
+#object_source_version: main sha256:e7ffcad08fd40430
 subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification	mapping_cardinality	mapping_tool	comment
 nusedsEC:no-survey	NO SURVEY	skos:exactMatch	sssom:NoTermFound		semapv:ManualMappingCuration	1:0	metasalmonpy 0.6.0 NuSEDS crosswalk	[corpus addition] Value in data (50 rows), absent from crosswalk; treated like 'NO SURVEY THIS YEAR'. Source: corpus agent.
 nusedsEC:no-survey-this-year	NO SURVEY THIS YEAR	skos:exactMatch	sssom:NoTermFound		semapv:ManualMappingCuration	1:0	metasalmonpy 0.6.0 NuSEDS crosswalk	Absence-of-observation marker, not an estimate type: no survey happened, so no Hyatt classification applies. Deliberately unmapped. Source: metasalmonpy 0.6.0 nuseds_estimate_classification_crosswalk.

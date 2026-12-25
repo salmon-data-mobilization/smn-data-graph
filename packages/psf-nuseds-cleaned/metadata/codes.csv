@@ -216,7 +216,7 @@ psf_nuseds_cleaned,nuseds_cuid_streamid,region,Skeena,Skeena,,,,
 psf_nuseds_cleaned,nuseds_cuid_streamid,region,West Vancouver Island,West Vancouver Island,,,,
 psf_nuseds_cleaned,nuseds_cuid_streamid,region,Yukon,Yukon,,,,
 psf_nuseds_cleaned,nuseds_cuid_streamid,primary_enumeration_method,Bank Walk,Bank Walk,,https://w3id.org/gcdfo/salmon#EnumerationMethodScheme,https://w3id.org/gcdfo/salmon#VisualGroundCount,skos_concept
-psf_nuseds_cleaned,nuseds_cuid_streamid,primary_enumeration_method,Based on Angling Catch,Based on Angling Catch,"Catch-based index; treat as a CPUE-style index unless more detail is provided. [corpus fix: gcdfo:EnumerationMethod does not exist; no specific gcdfo concept, so unmapped (gap, hub B-76)]",https://w3id.org/gcdfo/salmon#EnumerationMethodScheme,,
+psf_nuseds_cleaned,nuseds_cuid_streamid,primary_enumeration_method,Based on Angling Catch,Based on Angling Catch,Catch-based index; treat as a CPUE-style index unless more detail is provided.,https://w3id.org/gcdfo/salmon#EnumerationMethodScheme,https://w3id.org/gcdfo/salmon#EnumerationMethod,skos_concept
 psf_nuseds_cleaned,nuseds_cuid_streamid,primary_enumeration_method,Biologist/Working Group,Biologist/Working Group,Not a method. Treat as method-unknown unless a specific field/analysis method is documented elsewhere.,https://w3id.org/gcdfo/salmon#EnumerationMethodScheme,,
 psf_nuseds_cleaned,nuseds_cuid_streamid,primary_enumeration_method,Boat,Boat,,https://w3id.org/gcdfo/salmon#EnumerationMethodScheme,https://w3id.org/gcdfo/salmon#VisualGroundCount,skos_concept
 psf_nuseds_cleaned,nuseds_cuid_streamid,primary_enumeration_method,Broodstock Removal,Broodstock Removal,,https://w3id.org/gcdfo/salmon#EnumerationMethodScheme,https://w3id.org/gcdfo/salmon#FixedSiteCensusManual,skos_concept
@@ -238,35 +238,35 @@ psf_nuseds_cleaned,nuseds_cuid_streamid,primary_enumeration_method,Strip Counts,
 psf_nuseds_cleaned,nuseds_cuid_streamid,primary_enumeration_method,Tag Recovery,Tag Recovery,,https://w3id.org/gcdfo/salmon#EnumerationMethodScheme,https://w3id.org/gcdfo/salmon#MarkRecaptureFieldProgram,skos_concept
 psf_nuseds_cleaned,nuseds_cuid_streamid,primary_enumeration_method,Trap,Trap,"If trap is non-spanning or efficiency-corrected, use T; fully constraining traps may behave more like fixed-site counting.",https://w3id.org/gcdfo/salmon#EnumerationMethodScheme,https://w3id.org/gcdfo/salmon#TrapCount,skos_concept
 psf_nuseds_cleaned,nuseds_cuid_streamid,primary_enumeration_method,Walk,Walk,,https://w3id.org/gcdfo/salmon#EnumerationMethodScheme,https://w3id.org/gcdfo/salmon#VisualGroundCount,skos_concept
-psf_nuseds_cleaned,cu_year_spawners,SPECIES,Chinook,Chinook,Oncorhynchus tshawytscha,,http://purl.obolibrary.org/obo/NCBITaxon_74940,skos_concept
-psf_nuseds_cleaned,cu_year_spawners,SPECIES,Chum,Chum,Oncorhynchus keta,,http://purl.obolibrary.org/obo/NCBITaxon_8018,skos_concept
-psf_nuseds_cleaned,cu_year_spawners,SPECIES,Coho,Coho,Oncorhynchus kisutch,,http://purl.obolibrary.org/obo/NCBITaxon_8019,skos_concept
-psf_nuseds_cleaned,cu_year_spawners,SPECIES,Pink,Pink,Oncorhynchus gorbuscha,,http://purl.obolibrary.org/obo/NCBITaxon_8017,skos_concept
-psf_nuseds_cleaned,cu_year_spawners,SPECIES,Sockeye,Sockeye,Oncorhynchus nerka,,http://purl.obolibrary.org/obo/NCBITaxon_8023,skos_concept
-psf_nuseds_cleaned,cu_year_spawners,SPECIES_QUALIFIED,CK,CK,,,,
-psf_nuseds_cleaned,cu_year_spawners,SPECIES_QUALIFIED,CM,CM,,,,
-psf_nuseds_cleaned,cu_year_spawners,SPECIES_QUALIFIED,CO,CO,,,,
-psf_nuseds_cleaned,cu_year_spawners,SPECIES_QUALIFIED,PKE,PKE,,,,
-psf_nuseds_cleaned,cu_year_spawners,SPECIES_QUALIFIED,PKO,PKO,,,,
-psf_nuseds_cleaned,cu_year_spawners,SPECIES_QUALIFIED,SEL,SEL,,,,
-psf_nuseds_cleaned,cu_year_spawners,SPECIES_QUALIFIED,SER,SER,,,,
-psf_nuseds_cleaned,cu_year_spawners,region,Central Coast,Central Coast,,,,
-psf_nuseds_cleaned,cu_year_spawners,region,Columbia,Columbia,,,,
-psf_nuseds_cleaned,cu_year_spawners,region,East Vancouver Island & Mainland Inlets,East Vancouver Island & Mainland Inlets,,,,
-psf_nuseds_cleaned,cu_year_spawners,region,Fraser,Fraser,,,,
-psf_nuseds_cleaned,cu_year_spawners,region,Haida Gwaii,Haida Gwaii,,,,
-psf_nuseds_cleaned,cu_year_spawners,region,Nass,Nass,,,,
-psf_nuseds_cleaned,cu_year_spawners,region,Northern Transboundary,Northern Transboundary,,,,
-psf_nuseds_cleaned,cu_year_spawners,region,Skeena,Skeena,,,,
-psf_nuseds_cleaned,cu_year_spawners,region,West Vancouver Island,West Vancouver Island,,,,
-psf_nuseds_cleaned,cu_year_spawners,region,Yukon,Yukon,,,,
-psf_nuseds_cleaned,cu_year_spawners,ESTIMATE_CLASSIFICATION,NO SURVEY THIS YEAR,NO SURVEY THIS YEAR,"Absence-of-observation marker, not an estimate type: no survey happened, so no Hyatt classification applies. Deliberately unmapped.",https://w3id.org/gcdfo/salmon#EstimateTypeScheme,,
-psf_nuseds_cleaned,cu_year_spawners,ESTIMATE_CLASSIFICATION,PRESENCE-ABSENCE (TYPE-6),PRESENCE-ABSENCE (TYPE-6),,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#Type6,skos_concept
-psf_nuseds_cleaned,cu_year_spawners,ESTIMATE_CLASSIFICATION,RELATIVE ABUNDANCE (TYPE-3),RELATIVE ABUNDANCE (TYPE-3),,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#Type3,skos_concept
-psf_nuseds_cleaned,cu_year_spawners,ESTIMATE_CLASSIFICATION,RELATIVE ABUNDANCE (TYPE-4),RELATIVE ABUNDANCE (TYPE-4),,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#Type4,skos_concept
-psf_nuseds_cleaned,cu_year_spawners,ESTIMATE_CLASSIFICATION,RELATIVE ABUNDANCE (TYPE-5),RELATIVE ABUNDANCE (TYPE-5),,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#Type5,skos_concept
-psf_nuseds_cleaned,cu_year_spawners,ESTIMATE_CLASSIFICATION,RELATIVE: CONSTANT MULTI-YEAR METHODS,RELATIVE: CONSTANT MULTI-YEAR METHODS,No released concept for the multi-year relative classifications; linked at EstimateType scheme level. Mint a specific term before asserting more.,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#EstimateType,skos_concept
-psf_nuseds_cleaned,cu_year_spawners,ESTIMATE_CLASSIFICATION,RELATIVE: VARYING MULTI-YEAR METHODS,RELATIVE: VARYING MULTI-YEAR METHODS,No released concept for the multi-year relative classifications; linked at EstimateType scheme level. Mint a specific term before asserting more.,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#EstimateType,skos_concept
-psf_nuseds_cleaned,cu_year_spawners,ESTIMATE_CLASSIFICATION,TRUE ABUNDANCE (TYPE-1),TRUE ABUNDANCE (TYPE-1),,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#Type1,skos_concept
-psf_nuseds_cleaned,cu_year_spawners,ESTIMATE_CLASSIFICATION,TRUE ABUNDANCE (TYPE-2),TRUE ABUNDANCE (TYPE-2),,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#Type2,skos_concept
-psf_nuseds_cleaned,cu_year_spawners,ESTIMATE_CLASSIFICATION,UNKNOWN,UNKNOWN,Administrative unknown label. Treat as classification-unknown unless documented elsewhere.,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,,
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Chinook,Chinook,Oncorhynchus tshawytscha,,http://purl.obolibrary.org/obo/NCBITaxon_74940,skos_concept
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Chum,Chum,Oncorhynchus keta,,http://purl.obolibrary.org/obo/NCBITaxon_8018,skos_concept
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Coho,Coho,Oncorhynchus kisutch,,http://purl.obolibrary.org/obo/NCBITaxon_8019,skos_concept
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Pink,Pink,Oncorhynchus gorbuscha,,http://purl.obolibrary.org/obo/NCBITaxon_8017,skos_concept
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES,Sockeye,Sockeye,Oncorhynchus nerka,,http://purl.obolibrary.org/obo/NCBITaxon_8023,skos_concept
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES_QUALIFIED,CK,CK,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES_QUALIFIED,CM,CM,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES_QUALIFIED,CO,CO,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES_QUALIFIED,PKE,PKE,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES_QUALIFIED,PKO,PKO,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES_QUALIFIED,SEL,SEL,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,SPECIES_QUALIFIED,SER,SER,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,region,Central Coast,Central Coast,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,region,Columbia,Columbia,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,region,East Vancouver Island & Mainland Inlets,East Vancouver Island & Mainland Inlets,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,region,Fraser,Fraser,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,region,Haida Gwaii,Haida Gwaii,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,region,Nass,Nass,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,region,Northern Transboundary,Northern Transboundary,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,region,Skeena,Skeena,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,region,West Vancouver Island,West Vancouver Island,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,region,Yukon,Yukon,,,,
+psf_nuseds_cleaned,cu_year_largest_estimates,ESTIMATE_CLASSIFICATION,NO SURVEY THIS YEAR,NO SURVEY THIS YEAR,"Absence-of-observation marker, not an estimate type: no survey happened, so no Hyatt classification applies. Deliberately unmapped.",https://w3id.org/gcdfo/salmon#EstimateTypeScheme,,
+psf_nuseds_cleaned,cu_year_largest_estimates,ESTIMATE_CLASSIFICATION,PRESENCE-ABSENCE (TYPE-6),PRESENCE-ABSENCE (TYPE-6),,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#Type6,skos_concept
+psf_nuseds_cleaned,cu_year_largest_estimates,ESTIMATE_CLASSIFICATION,RELATIVE ABUNDANCE (TYPE-3),RELATIVE ABUNDANCE (TYPE-3),,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#Type3,skos_concept
+psf_nuseds_cleaned,cu_year_largest_estimates,ESTIMATE_CLASSIFICATION,RELATIVE ABUNDANCE (TYPE-4),RELATIVE ABUNDANCE (TYPE-4),,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#Type4,skos_concept
+psf_nuseds_cleaned,cu_year_largest_estimates,ESTIMATE_CLASSIFICATION,RELATIVE ABUNDANCE (TYPE-5),RELATIVE ABUNDANCE (TYPE-5),,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#Type5,skos_concept
+psf_nuseds_cleaned,cu_year_largest_estimates,ESTIMATE_CLASSIFICATION,RELATIVE: CONSTANT MULTI-YEAR METHODS,RELATIVE: CONSTANT MULTI-YEAR METHODS,No released concept for the multi-year relative classifications; linked at EstimateType scheme level. Mint a specific term before asserting more.,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#EstimateType,skos_concept
+psf_nuseds_cleaned,cu_year_largest_estimates,ESTIMATE_CLASSIFICATION,RELATIVE: VARYING MULTI-YEAR METHODS,RELATIVE: VARYING MULTI-YEAR METHODS,No released concept for the multi-year relative classifications; linked at EstimateType scheme level. Mint a specific term before asserting more.,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#EstimateType,skos_concept
+psf_nuseds_cleaned,cu_year_largest_estimates,ESTIMATE_CLASSIFICATION,TRUE ABUNDANCE (TYPE-1),TRUE ABUNDANCE (TYPE-1),,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#Type1,skos_concept
+psf_nuseds_cleaned,cu_year_largest_estimates,ESTIMATE_CLASSIFICATION,TRUE ABUNDANCE (TYPE-2),TRUE ABUNDANCE (TYPE-2),,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,https://w3id.org/gcdfo/salmon#Type2,skos_concept
+psf_nuseds_cleaned,cu_year_largest_estimates,ESTIMATE_CLASSIFICATION,UNKNOWN,UNKNOWN,Administrative unknown label. Treat as classification-unknown unless documented elsewhere.,https://w3id.org/gcdfo/salmon#EstimateTypeScheme,,
