@@ -126,15 +126,20 @@ def test_columns_have_the_definitions_of_dfo(store):
             for row in csv.DictReader(file):
                 definition = ' '.join(row[column].replace('\xff', ' ').split())
                 dfo.setdefault(row['Field Name'].upper(), f'DFO NuSEDS {source}: "{definition}"')
-    texts = {row['name'].value: row['text'].value for row in select(store, '''PREFIX csvw: <http://www.w3.org/ns/csvw#>
-        SELECT ?name ?text WHERE { ?column csvw:name ?name ; dct:description ?text }''')}
-    quoted = {name for name, text in texts.items() if text.startswith('DFO NuSEDS ')}
+    # The two tables share nine column names, so a text belongs to a table and a column.
+    texts = Counter((Path(row['file'].value).stem, row['name'].value, row['text'].value) for row in select(store, '''
+        PREFIX csvw: <http://www.w3.org/ns/csvw#>
+        SELECT ?file ?name ?text WHERE { ?table csvw:url ?file ; csvw:column ?column . ?column csvw:name ?name ; dct:description ?text }'''))
+    quoted = {(name, text) for _, name, text in texts if text.startswith('DFO NuSEDS ')}
     assert len(quoted) == 41
-    assert not [name for name in quoted if not re.fullmatch(re.escape(dfo[name]) + '( In this file: .+)?', texts[name])]
-    assert not [name for name, text in texts.items() if name in dfo and text.startswith('[agent]')]
-    # The package has the same texts, and the quotation can be right in the graph and wrong there.
+    assert not [name for name, text in quoted if not re.fullmatch(re.escape(dfo[name.upper()]) + '( In this file: .+)?', text)]
+    assert not [name for _, name, text in texts if name.upper() in dfo and text.startswith('[agent]')]
+    # The package has the same texts in two files, and a quotation can be right in the graph and wrong there.
     with (METADATA / 'column_dictionary.csv').open(encoding='utf-8', newline='') as file:
-        assert texts == {row['column_name']: row['column_description'].strip() for row in csv.DictReader(file)}
+        assert texts == Counter((row['table_id'], row['column_name'], row['column_description'].strip()) for row in csv.DictReader(file))
+    package = json.loads((METADATA.parent / 'datapackage.json').read_text(encoding='utf-8'))
+    tables = [resource for resource in package['resources'] if isinstance(resource['schema'], dict)]
+    assert texts == Counter((t['name'], field['name'], field['description'].strip()) for t in tables for field in t['schema']['fields'])
 
 
 def test_angling_method_has_its_ruled_term(store):
