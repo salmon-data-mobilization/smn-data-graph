@@ -24,8 +24,7 @@ def variables(store, pattern):
 
 
 def test_group_question_answers_from_the_published_graph(store):
-    # This question is about variables, which the graph holds, so it runs here as written. Keep it first: the next
-    # test adds invented records to the store.
+    # This question is about variables, which the graph holds, so it runs here as written.
     # Select by the property alone: an abundance variable that names no group must fail this test.
     key = 'group-abundance'
     stated = variables(store, 'iadopt:hasProperty smn:Abundance')
@@ -43,10 +42,12 @@ def test_question_selects_published_abundance_variables(store, key):
         <{v}/record> sosa:observedProperty <{v}> ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:method ; sosa:hasSimpleResult 1 .
         <{v}/error> a obo:STATO_0000562 ; dct:subject <{v}/record> ; prov:wasGeneratedBy ex:method ;
             qudt:numericValue 1 ; qudt:scaleType ex:scale ; qudt:hasUnit unit:NUM .''' for v in variables(store, ''))
-    store.load(PREFIXES + records, format=RdfFormat.TURTLE, to_graph=NamedNode('urn:toy:records'))
+    invented = NamedNode('urn:toy:records')
+    store.load(PREFIXES + records, format=RdfFormat.TURTLE, to_graph=invented)
     stated = variables(store, 'iadopt:hasProperty smn:Abundance')
-    rows = select(store, read(ROOT / 'questions' / f'{key}.toml')['query'])
-    assert stated and sorted(row['item'].value for row in rows) == sorted(f'{v}/record' for v in stated)
+    answered = sorted(row['item'].value for row in select(store, read(ROOT / 'questions' / f'{key}.toml')['query']))
+    store.remove_graph(invented)  # The other tests read the published graph alone.
+    assert stated and answered == sorted(f'{v}/record' for v in stated)
 
 
 def test_whole_variable_is_not_its_property(store):

@@ -8,6 +8,7 @@ import sys
 import tomllib
 
 import pytest
+from pyoxigraph import BlankNode
 
 import door
 
@@ -105,6 +106,8 @@ def test_both_ontologies_give_edges():
     assert ('https://w3id.org/smn/Abundance', 'https://w3id.org/smn/Characteristic') in edges  # only in smn.ttl
     assert ('https://w3id.org/gcdfo/salmon#ConservationUnit',
             'https://w3id.org/smn/ReportingOrManagementStratum') in edges  # only in gcdfo.ttl
+    # A restriction is a blank node: it says what an instance must have and names no wider class.
+    assert not any(BlankNode in (type(e.subject), type(e.object)) for e in door.class_hierarchy())
 
 
 def test_class_hierarchy(tmp_path):

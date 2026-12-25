@@ -20,8 +20,9 @@ ex:describedSpawners iadopt:hasProperty ex:quantity ; iadopt:hasObjectOfInterest
 # The nearest near miss: it differs from ex:spawners only in the object of interest.
 ex:oneFish iadopt:hasProperty smn:Abundance ; iadopt:hasObjectOfInterest smn:SalmonIndividual ; iadopt:hasConstraint smn:SpawnerStageContext .
 ex:habitatCount iadopt:hasProperty smn:Abundance ; iadopt:hasObjectOfInterest smn:HabitatUnit .
-ex:fishLength iadopt:hasProperty smn:forkLength ; iadopt:hasObjectOfInterest smn:SalmonIndividual .
-ex:groupLength iadopt:hasProperty smn:forkLength ; iadopt:hasObjectOfInterest smn:SalmonGroup .
+# These two are typed as an abundance, but the property that they state is a length.
+ex:fishLength a ex:SurveyAbundance ; iadopt:hasProperty smn:forkLength ; iadopt:hasObjectOfInterest smn:SalmonIndividual .
+ex:groupLength a ex:SurveyAbundance ; iadopt:hasProperty smn:forkLength ; iadopt:hasObjectOfInterest smn:SalmonGroup .
 '''
 expected = [["ex:spawners", "smn:SalmonGroup"], ["ex:populationSpawners", "smn:SalmonPopulationGroup"], ["ex:describedSpawners", "ex:creekFish"]]
 near_miss = ["ex:oneFish", "ex:habitatCount", "ex:fishLength", "ex:groupLength"]

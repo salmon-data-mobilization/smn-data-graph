@@ -76,6 +76,8 @@ def run():
         mutate('variable without a property not reported', qid, STATED % '?v', STATED % '?v' + ' ' + UNTYPED % '?v', 'shape', count=-1)
     qid = 'group-abundance'
     mutate('class refused as the property', qid, 'rdf:type?/', 'rdf:type/')
+    mutate('stated property skipped', qid, 'iadopt:hasProperty/', 'iadopt:hasProperty?/')
+    mutate('stated property skipped', qid, 'iadopt:hasProperty/', 'iadopt:hasProperty?/', 'shape')
     mutate('any property of a group accepted', qid, 'iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance ; ', '')
     mutate('class refused as the object', qid, '?group rdf:type?/', '?group rdf:type/')
     mutate('class refused as the object', qid, '[ sh:zeroOrOnePath rdf:type ]', 'rdf:type', 'shape')
