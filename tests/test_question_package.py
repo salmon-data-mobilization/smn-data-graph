@@ -429,7 +429,7 @@ def test_reading_sheet_of_the_copies(females, fixture_workspace):
     ('effective-females', ['A study tests its forecast on these years.'], 3),
     ('stream-spawners', ['relative'], 4), ('stream-spawners', ['low water'], 3), ('stream-spawners', ['zero'], 1),
     ('recruits-per-spawner', ['weir open'], 2), ('recruits-per-spawner', ['fence damaged'], 2),
-    ('harvest', ['catch-book'], 9)])
+    ('harvest', ['catch-book'], 9), ('effective-females', ['stock, river-office'], 23)])
 def test_reading_sheet_has_the_numbers_of_the_tables(packages, name, words, number):
     lines = packages[name].readme.splitlines()
     assert any(all(word.lower() in line.lower() for word in words) and whole(number).search(line) for line in lines)
@@ -624,6 +624,19 @@ def test_second_reading_finds_a_changed_package(tmp_path, monkeypatch, packages,
     assert not list(workspace.packages.iterdir())
 
 
+def test_second_reading_finds_a_species_that_is_a_code_of_the_table(tmp_path, monkeypatch):
+    """`coho` is a code of this table, so only the source file can show that the first row is about sockeye."""
+    rows = [['P', 1990, 'sockeye', 41], ['Q', 1990, 'coho', 43]]
+    made = source(rows, record(keys={'species': 'species'}), columns=('pop', 'year', 'species', 'n'))
+    workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
+    assert_passes(workspace.check())  # the program is loaded
+    with tampered(monkeypatch, workspace, 'fish', with_cell('species', 'coho')) as done:
+        result = workspace.build('all')
+    assert done, 'the change was never made'
+    assert result.code == 1, result.text
+    assert not list(workspace.packages.iterdir())
+
+
 @pytest.mark.parametrize('old, new', [(',4376,', ',4378,'), ('Ambrel,North Lakes,1990', 'Ambrel,North Lakes,1989'),
                                       ('Ambrel,North Lakes,1990', 'Ambrle,North Lakes,1990')])
 def test_second_reading_reads_the_source_file_again(tmp_path, old, new):
@@ -747,6 +760,12 @@ def test_main_vocabulary_without_a_network_stops(tmp_path, network):  # noqa: F8
     network.clear()
     assert code == 1 and err.startswith('question package: ')
     assert not list(workspace.packages.iterdir())
+
+
+def test_wrong_command_line_is_a_fault_and_not_a_refusal(tmp_path):
+    """Exit code 2 means only that a question is refused."""
+    code, _, err = run_main(['build', tmp_path])
+    assert code == 1 and err.startswith('question package: ')
 
 
 @pytest.mark.parametrize('arguments', [['build', 'harvest'], ['build'], []])

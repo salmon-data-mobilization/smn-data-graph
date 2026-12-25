@@ -149,6 +149,15 @@ def test_table_cannot_be_a_document(workspace):
     assert_fault(workspace.check(), 'coast-digest', 'notes', 'table')
 
 
+def test_copy_of_a_table_cannot_be_a_document(workspace):
+    """The same bytes under another file name are the same table."""
+    folder = workspace.path('sources/coast-digest')
+    shutil.copy(folder / 'spawners.csv', folder / 'copy.txt')
+    workspace.edit('sources.toml', 'file = "notes.txt"', 'file = "copy.txt"')
+    workspace.pin()
+    assert_fault(workspace.check(), 'coast-digest', 'notes', 'table')
+
+
 @pytest.mark.parametrize('name', ['annual.csv', 'dictionary.txt'])
 def test_path_that_leaves_the_folder_of_the_source_is_a_fault(workspace, name):
     """The file outside has the right bytes, so only the place is wrong."""
@@ -246,6 +255,12 @@ def test_holds_file_is_read_one_time(workspace):
 ])
 def test_fault_in_holds_toml(workspace, old, new, words):
     assert_fault(plant(workspace, 'holds.toml', old, new), *words)
+
+
+def test_hold_that_closes_no_row_is_a_fault_also_if_it_says_so(workspace):
+    """A rule that matches nothing stops the build. `rows = 0` must not make a dead hold pass."""
+    workspace.edit('holds.toml', "'Dellimar'", "'Nobody'")
+    assert_fault(plant(workspace, 'holds.toml', 'rows = 12', 'rows = 0'), 'river-office', 'rows')
 
 
 def test_table_that_the_gate_does_not_name_cannot_be_used(workspace):
@@ -365,7 +380,7 @@ def test_sql_that_leaves_its_own_row_is_refused(workspace, text):
 @pytest.mark.parametrize('file, old, new, words', [
     ('holds.toml', "\\\"Stock\\\" = 'Dellimar'", "\\\"Stock\\\" in (select 'Dellimar')", ['river-office']),
     (FIELD, "\\\"Notes\\\" = 'training day'", 'random() > 0.5', ['field-survey', 'counts', 'leave_out']),
-    (OFFICE, 'year = "Year"', 'year = "sql:(select 1990)"', ['river-office', 'effective-females', 'year']),
+    (OFFICE, 'year = "Year"', 'year = "sql:(select \\"Year\\")"', ['river-office', 'effective-females', 'year']),
 ])
 def test_the_guard_covers_each_place_with_sql(workspace, file, old, new, words):
     assert_fault(plant(workspace, file, old, new), *words)
@@ -562,6 +577,21 @@ def test_one_cell_has_one_meaning(tmp_path):
     made = source(rows, record(), record('again', sex='female'))
     workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
     assert_fault(workspace.check(), 'alpha', 'count', 'again')
+
+
+def test_two_records_with_one_id_are_a_fault(tmp_path):
+    """The second record must not take the place of the first without a word."""
+    rows = [['P', 1990, 41, 43]]
+    made = source(rows, record(), record(column='m', sex='female'), columns=('pop', 'year', 'n', 'm'))
+    workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
+    assert_fault(workspace.check(), 'alpha', 'count', 'two times')
+
+
+def test_where_that_matches_no_open_row_is_a_fault(tmp_path):
+    """A row filter with a spelling error would give a record without rows, and nobody would see why."""
+    made = source([['P', 1990, 41]], record(where='"pop" = \'p\''))
+    workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
+    assert_fault(workspace.check(), 'alpha', 'count', 'where')
 
 
 def test_one_cell_may_have_two_records_that_differ_only_in_the_year(tmp_path):

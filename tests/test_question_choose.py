@@ -289,6 +289,10 @@ MEANINGS = {
     'property': ({}, {'base': RECRUITS, 'maturity': 'adults', 'year_basis': 'return'}, ['property', 'stage']),
     'fishery': ({'base': CATCH}, {'base': CATCH, 'fishery': 'sport'}, ['fishery']),
     'recruit-year': ({'base': RECRUITS}, {'base': RECRUITS, 'year_basis': 'return'}, ['year_basis']),
+    # Return year and calendar year are the same year only for fish in the river, not for recruits.
+    'at-sea': ({'base': RECRUITS, 'year_basis': 'return'}, {'base': RECRUITS, 'year_basis': 'calendar'},
+               ['year_basis']),
+    'only-jacks': ({}, {'maturity': 'jacks'}, ['maturity']),
     'not-stated': ({}, {'sex': '?'}, []),
     'other-words': ({}, {'sex': '!males seen from the air'}, []),
     'run': ({}, {'stage': 'run'}, []),
@@ -356,6 +360,7 @@ def special_pairs():
     round_numbers = [6_000_000 + 50_000 * step for step in range(12)]
     few = [7_000_001, 7_300_001, 7_600_001, 7_900_001] * 3
     three = [8_000_000 + 100_000 * step + (7 if step < 3 else 0) for step in range(12)]
+    two = [12_000_000 + 100_000 * step + (7 if step < 2 else 0) for step in range(12)]
     close = numbers(9_000_101)
     twice = numbers(11_000_001)
     return {
@@ -364,6 +369,7 @@ def special_pairs():
         'round': (round_numbers, round_numbers, None),
         'four-values': (few, few, None),
         'three-odd': (three, three, '12 of 12'),
+        'two-odd': (two, two, None),
         'near': (close, [round(number * 1.004) for number in close], '12 of 12'),
         'not-near': (numbers(10_000_001), [round(number * 1.006) for number in numbers(10_000_001)], None),
         'repeated': (series('repeated north', twice) + series('repeated north', twice[:4]), twice, '8 of 8'),
@@ -682,7 +688,7 @@ NO_TERM = {
     'females': ({'sex': 'female'}, 'sex'), 'silent': ({'sex': '?'}, 'sex'),
     'worded': ({'sex': '!males seen from the air'}, 'sex'), 'wild': ({'origin': 'natural'}, 'origin'),
     'eggs': ({'adjustment': 'effective'}, 'adjustment'), 'age': ({'maturity': '?'}, 'maturity'),
-    'jacks': ({'maturity': 'all'}, 'maturity'),
+    'jacks': ({'maturity': 'all'}, 'maturity'), 'index': ({'scale': 'relative'}, 'scale'),
 }
 
 
