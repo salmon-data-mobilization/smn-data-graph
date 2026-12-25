@@ -400,7 +400,6 @@ def build_dict(spec, table: str, psf_meta: dict) -> pd.DataFrame:
 
 def decompositions(dict_df: pd.DataFrame) -> pd.DataFrame:
     rows = []
-    gcdfo_v = "gcdfo main @ GitHub (owl:versionInfo 0.0.9)"
     for _, r in dict_df.loc[dict_df.property_iri.notna()].iterrows():
         scope = (("gap", "", *MIXED_COUNT_GAP) if r.column_name in MIXED_COUNT_COLS else
                  ("matched", NS["smn"] + "SpawnerStageContext", "Spawner stage context", ""))
