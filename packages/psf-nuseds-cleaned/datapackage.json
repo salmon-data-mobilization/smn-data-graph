@@ -494,11 +494,10 @@
             "type": "number",
             "description": "Calculated by PSF and previously present in NuSEDS: The maximum value (excluding NAs) among the following fields in NuSEDS: NATURAL_ADULT_SPAWNERS, NATURAL_JACK_SPAWNERS, NATURAL_SPAWNERS_TOTAL, ADULT_BROODSTOCK_REMOVALS, JACK_BROODSTOCK_REMOVALS, TOTAL_BROODSTOCK_REMOVALS, OTHER_REMOVALS, TOTAL_RETURN_TO_RIVER",
             "unit_iri": "http://qudt.org/vocab/unit/INDIV",
-            "term_iri": "https://w3id.org/gcdfo/salmon#SpawnerAbundance",
+            "term_iri": "https://w3id.org/smn/ObservedRateOrAbundance",
             "term_type": "owl_class",
             "property_iri": "https://w3id.org/smn/Abundance",
-            "entity_iri": "https://w3id.org/smn/SalmonGroup",
-            "constraint_iri": "https://w3id.org/smn/SpawnerStageContext"
+            "entity_iri": "https://w3id.org/smn/SalmonGroup"
           },
           {
             "name": "CENSUS_SITE",
@@ -739,15 +738,14 @@
           },
           {
             "name": "spawner_abundance",
-            "title": "Spawner abundance (sum of stream MAX_ESTIMATE)",
+            "title": "Sum of stream MAX_ESTIMATE",
             "type": "number",
-            "description": "Sum of MAX_ESTIMATE over the CU's stream sites with a non-missing estimate of this classification in this year. Not infilled or expanded; NOT the PSE CU-level spawner abundance.",
+            "description": "Sum of MAX_ESTIMATE over the CU's stream sites with a non-missing estimate of this classification in this year. Not always a spawner count: a MAX_ESTIMATE value can also count removed fish or the total return to the river. Not infilled or expanded; NOT the PSE CU-level spawner abundance.",
             "unit_iri": "http://qudt.org/vocab/unit/INDIV",
-            "term_iri": "https://w3id.org/gcdfo/salmon#SpawnerAbundance",
+            "term_iri": "https://w3id.org/smn/ObservedRateOrAbundance",
             "term_type": "owl_class",
             "property_iri": "https://w3id.org/smn/Abundance",
-            "entity_iri": "https://w3id.org/smn/SalmonGroup",
-            "constraint_iri": "https://w3id.org/smn/SpawnerStageContext"
+            "entity_iri": "https://w3id.org/smn/SalmonGroup"
           },
           {
             "name": "n_sites",
@@ -763,7 +761,7 @@
           "ESTIMATE_CLASSIFICATION"
         ]
       },
-      "title": "Spawner abundance by CU, year and estimate classification (corpus aggregate)",
+      "title": "Sum of MAX_ESTIMATE by CU, year and estimate classification (corpus aggregate)",
       "description": "Sum of MAX_ESTIMATE over stream sites, by PSE CU x year x NuSEDS estimate classification. Source of the RDF Data Cube."
     },
     {

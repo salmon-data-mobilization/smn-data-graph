@@ -209176,7 +209176,7 @@ corpus:graph\/psf-nuseds-cleaned\/cube {
 		qb:structure corpus:cube\/psf-nuseds-cleaned\/cu-year-spawners\/structure ;
 		a qb:DataSet ;
 		rdfs:comment "Sum of stream-level MAX_ESTIMATE; not infilled, not expanded; not the PSE CU-level abundance series."@en ;
-		rdfs:label "Spawner abundance by CU, species, year and estimate classification (PSF cleaned NuSEDS)"@en ;
+		rdfs:label "Sum of MAX_ESTIMATE by CU, species, year and estimate classification (PSF cleaned NuSEDS)"@en ;
 		prov:wasDerivedFrom corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners ;
 		def:unitMeasure unit:INDIV .
 }
@@ -316451,18 +316451,18 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 		csvw:title "PSE region ID" ;
 		def:columnRole "identifier" ;
 		def:semanticStatus "not-required" .
-	corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners\/column\/spawner_abundance dcterms:description "Sum of MAX_ESTIMATE over the CU's stream sites with a non-missing estimate of this classification in this year. Not infilled or expanded; NOT the PSE CU-level spawner abundance." ;
+	corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners\/column\/spawner_abundance dcterms:description "Sum of MAX_ESTIMATE over the CU's stream sites with a non-missing estimate of this classification in this year. Not always a spawner count: a MAX_ESTIMATE value can also count removed fish or the total return to the river. Not infilled or expanded; NOT the PSE CU-level spawner abundance." ;
 		<http://qudt.org/schema/qudt/unit> unit:INDIV ;
 		a csvw:Column ;
 		csvw:datatype "number" ;
 		csvw:name "spawner_abundance" ;
-		csvw:title "Spawner abundance (sum of stream MAX_ESTIMATE)" ;
+		csvw:title "Sum of stream MAX_ESTIMATE" ;
 		def:columnRole "measurement" ;
-		def:semanticStatus "matched" ;
+		def:semanticStatus "partial" ;
 		def:variable id:variable\/psf-nuseds-cleaned\/cu_year_spawners\/spawner_abundance .
 	corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners dcterms:description "Sum of MAX_ESTIMATE over stream sites, by PSE CU x year x NuSEDS estimate classification. Source of the RDF Data Cube." ;
-		dcterms:title "Spawner abundance by CU, year and estimate classification (corpus aggregate)" ;
-		dcterms:type gcdfo:SpawnerAbundance ;
+		dcterms:title "Sum of MAX_ESTIMATE by CU, year and estimate classification (corpus aggregate)" ;
+		dcterms:type smn:ObservedRateOrAbundance ;
 		a csvw:Table ;
 		csvw:column corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners\/column\/ESTIMATE_CLASSIFICATION , corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners\/column\/FULL_CU_IN_PSE , corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners\/column\/SPECIES , corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners\/column\/SPECIES_QUALIFIED , corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners\/column\/Year , corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners\/column\/cu_name_pse , corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners\/column\/cuid , corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners\/column\/n_sites , corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners\/column\/region , corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners\/column\/regionid , corpus:dataset\/psf-nuseds-cleaned\/table\/cu_year_spawners\/column\/spawner_abundance ;
 		csvw:url "data/cu_year_spawners.csv" .
@@ -317259,11 +317259,11 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 		rdfs:comment "Number of stream sites contributing an estimate."@en ;
 		rdfs:isDefinedBy def: ;
 		rdfs:label "number of stream sites"@en .
-	def:spawnerAbundance qb:concept gcdfo:SpawnerAbundance ;
+	def:spawnerAbundance qb:concept smn:Abundance ;
 		a qb:MeasureProperty ;
-		rdfs:comment "Sum of stream-level MAX_ESTIMATE (not infilled or expanded)."@en ;
+		rdfs:comment "Sum of stream-level MAX_ESTIMATE (not infilled or expanded). Not always a spawner count: a MAX_ESTIMATE value can also count removed fish or the total return to the river."@en ;
 		rdfs:isDefinedBy def: ;
-		rdfs:label "spawner abundance"@en .
+		rdfs:label "sum of stream MAX_ESTIMATE"@en .
 	def:species a qb:DimensionProperty ;
 		rdfs:comment "Cube dimension: species (NCBITaxon IRI)."@en ;
 		rdfs:isDefinedBy def: ;
@@ -317314,14 +317314,18 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 		foaf:name "Pacific Salmon Commission (salmon-demo-corpus)" .
 	id:agent\/org\/pacific-salmon-foundation a foaf:Organization ;
 		foaf:name "Pacific Salmon Foundation" .
-	id:gap\/psf-nuseds-cleaned\/constraint-adult-life-stage dcterms:type "I-ADOPT constraint" ;
+	id:gap\/psf-nuseds-cleaned\/constraint-adult-not-a-jack-maturity-class dcterms:type "I-ADOPT constraint" ;
 		a def:SemanticGap ;
-		rdfs:label "adult life stage"@en ;
-		skos:scopeNote "No smn/gcdfo concept found for 'adult life stage'."@en .
+		rdfs:label "adult (not a jack) maturity class"@en ;
+		skos:scopeNote "No smn/gcdfo concept found for 'adult (not a jack) maturity class'."@en .
 	id:gap\/psf-nuseds-cleaned\/constraint-jack-precocious-male-maturity-class dcterms:type "I-ADOPT constraint" ;
 		a def:SemanticGap ;
 		rdfs:label "jack (precocious male) maturity class"@en ;
 		skos:scopeNote "No smn/gcdfo concept found for 'jack (precocious male) maturity class'."@en .
+	id:gap\/psf-nuseds-cleaned\/constraint-mixed-count-scope-spawners-removals-or-total-return-to-river dcterms:type "I-ADOPT constraint" ;
+		a def:SemanticGap ;
+		rdfs:label "mixed count scope: spawners, removals or total return to river"@en ;
+		skos:scopeNote "PSF defines MAX_ESTIMATE as the maximum of 8 NuSEDS fields, and spawner_abundance sums it over stream sites. A value can therefore count spawners, removed fish or the total return to the river, so smn:SpawnerStageContext is not true of every value. A term would have to say that a value can be any of these counts, and name them. Without such a term, each MAX_ESTIMATE value would have to name the NuSEDS field that it comes from."@en .
 	id:gap\/psf-nuseds-cleaned\/constraint-natural-in-river-spawning-excludes-broodstock-removals dcterms:type "I-ADOPT constraint" ;
 		a def:SemanticGap ;
 		rdfs:label "natural (in-river) spawning, excludes broodstock removals"@en ;
@@ -317330,10 +317334,10 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 		a def:SemanticGap ;
 		rdfs:label "PSF-derived: NATURAL_SPAWNERS_TOTAL or sum of components"@en ;
 		skos:scopeNote "No smn/gcdfo concept found for 'PSF-derived: NATURAL_SPAWNERS_TOTAL or sum of components'."@en .
-	id:gap\/psf-nuseds-cleaned\/statistical-modifier-maximum-across-alternative-escapement-fields dcterms:type "I-ADOPT statistical_modifier" ;
+	id:gap\/psf-nuseds-cleaned\/statistical-modifier-maximum-across-alternative-nuseds-count-fields dcterms:type "I-ADOPT statistical_modifier" ;
 		a def:SemanticGap ;
-		rdfs:label "maximum across alternative escapement fields"@en ;
-		skos:scopeNote "MAX_ESTIMATE is the maximum over 8 NuSEDS fields (spawners, broodstock removals, other removals, total return to river), not a statistic over a sample; smn:MaximumStatisticalModifier would misstate it."@en .
+		rdfs:label "maximum across alternative NuSEDS count fields"@en ;
+		skos:scopeNote "PSF defines MAX_ESTIMATE as the maximum of 8 NuSEDS fields (spawners, broodstock removals, other removals, total return to river), not as a statistic over a sample; smn:MaximumStatisticalModifier would misstate it."@en .
 	id:gap\/psf-nuseds-cleaned\/variable-adult-broodstock-removals dcterms:type "measurement variable" ;
 		a def:SemanticGap ;
 		rdfs:label "variable: Adult broodstock removals"@en .
@@ -317377,26 +317381,25 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 		a def:SemanticGap ;
 		rdfs:label "variable: Weighted percent spawn"@en .
 	id:variable\/psf-nuseds-cleaned\/cu_year_spawners\/spawner_abundance a iop:Variable ;
-		rdfs:label "Spawner abundance (sum of stream MAX_ESTIMATE) (spawner_abundance)"@en ;
-		skos:closeMatch gcdfo:SpawnerAbundance ;
-		iop:hasConstraint smn:SpawnerStageContext ;
+		rdfs:label "Sum of stream MAX_ESTIMATE (spawner_abundance)"@en ;
+		skos:broadMatch smn:ObservedRateOrAbundance ;
 		iop:hasObjectOfInterest smn:SalmonGroup ;
 		iop:hasProperty smn:Abundance ;
-		iop:hasStatisticalModifier smn:TotalStatisticalModifier .
+		iop:hasStatisticalModifier smn:TotalStatisticalModifier ;
+		def:hasGap id:gap\/psf-nuseds-cleaned\/constraint-mixed-count-scope-spawners-removals-or-total-return-to-river .
 	id:variable\/psf-nuseds-cleaned\/nuseds_cuid_streamid\/MAX_ESTIMATE a iop:Variable ;
 		rdfs:label "Maximum estimate (MAX_ESTIMATE)"@en ;
-		skos:broadMatch gcdfo:SpawnerAbundance ;
-		iop:hasConstraint smn:SpawnerStageContext ;
+		skos:broadMatch smn:ObservedRateOrAbundance ;
 		iop:hasObjectOfInterest smn:SalmonGroup ;
 		iop:hasProperty smn:Abundance ;
-		def:hasGap id:gap\/psf-nuseds-cleaned\/statistical-modifier-maximum-across-alternative-escapement-fields .
+		def:hasGap id:gap\/psf-nuseds-cleaned\/constraint-mixed-count-scope-spawners-removals-or-total-return-to-river , id:gap\/psf-nuseds-cleaned\/statistical-modifier-maximum-across-alternative-nuseds-count-fields .
 	id:variable\/psf-nuseds-cleaned\/nuseds_cuid_streamid\/NATURAL_ADULT_SPAWNERS a iop:Variable ;
 		rdfs:label "Natural adult spawners (NATURAL_ADULT_SPAWNERS)"@en ;
 		skos:broadMatch gcdfo:SpawnerAbundance ;
 		iop:hasConstraint smn:SpawnerStageContext ;
 		iop:hasObjectOfInterest smn:SalmonGroup ;
 		iop:hasProperty smn:Abundance ;
-		def:hasGap id:gap\/psf-nuseds-cleaned\/constraint-adult-life-stage , id:gap\/psf-nuseds-cleaned\/constraint-natural-in-river-spawning-excludes-broodstock-removals .
+		def:hasGap id:gap\/psf-nuseds-cleaned\/constraint-adult-not-a-jack-maturity-class , id:gap\/psf-nuseds-cleaned\/constraint-natural-in-river-spawning-excludes-broodstock-removals .
 	id:variable\/psf-nuseds-cleaned\/nuseds_cuid_streamid\/NATURAL_JACK_SPAWNERS a iop:Variable ;
 		rdfs:label "Natural jack spawners (NATURAL_JACK_SPAWNERS)"@en ;
 		skos:broadMatch gcdfo:SpawnerAbundance ;
@@ -317423,7 +317426,7 @@ corpus:graph\/psf-nuseds-cleaned\/provenance {
 	corpus:activity\/psf-nuseds-cleaned\/build a prov:Activity ;
 		rdfs:comment "Ontology files used: {\"gcdfo\": {\"url\": \"https://raw.githubusercontent.com/dfo-pacific-science/dfo-salmon-ontology/45627c158fa835363fe88292d92588b5f508a4ba/ontology/dfo-salmon.ttl\", \"path\": \"data/raw/_vocab/gcdfo.ttl\", \"sha256\": \"5a3a8582676c4619a5654e4a9dc395ec5c0e51b3771c685aa90c32b6e60fe1e4\"}, \"smn\": {\"url\": \"https://raw.githubusercontent.com/salmon-data-mobilization/salmon-domain-ontology/3efeb85662622e77e7627559501ea6d53e63d8ef/salmon-domain-ontology.ttl\", \"path\": \"data/raw/_vocab/smn.ttl\", \"sha256\": \"0791ab222444722a23a2a59de9f277813c00ebc705353cc167acb45c62060bc3\"}}" ;
 		rdfs:label "salmon-demo-corpus pipeline build of psf-nuseds-cleaned" ;
-		prov:endedAtTime "2026-12-25T05:23:09Z"^^xsd:dateTime ;
+		prov:endedAtTime "2026-12-25T07:28:19Z"^^xsd:dateTime ;
 		prov:used <https://doi.org/10.5281/zenodo.19959144> , <https://w3id.org/gcdfo/salmon> , corpus:distribution\/psf-nuseds-cleaned\/source-csv , <https://w3id.org/smn> ;
 		prov:wasAssociatedWith corpus:agent\/software\/metasalmonpy-0.6.1 .
 	corpus:agent\/software\/metasalmonpy-0.6.1 a prov:SoftwareAgent ;
