@@ -21,6 +21,12 @@ SELECT DISTINCT ?this WHERE {
 """ ] .
 
 :Record sh:property :Group .
-# An abundance is about a group of salmon and never about one fish.
+# An abundance is about a group of salmon and never about one fish. An entity with both types passes,
+# because neither ontology says that the two classes are disjoint.
 :Group a sh:PropertyShape ; sh:path iadopt:hasObjectOfInterest ;
     sh:node [ sh:property [ sh:path ( [ sh:zeroOrOnePath rdf:type ] [ sh:zeroOrMorePath rdfs:subClassOf ] ) ; sh:hasValue smn:SalmonGroup ] ] .
+
+:Record sh:property :Abundance .
+# Each property is smn:Abundance itself, a subclass of it, or a described property of that type.
+:Abundance a sh:PropertyShape ; sh:path iadopt:hasProperty ;
+    sh:node [ sh:property [ sh:path ( [ sh:zeroOrOnePath rdf:type ] [ sh:zeroOrMorePath rdfs:subClassOf ] ) ; sh:hasValue smn:Abundance ] ] .
