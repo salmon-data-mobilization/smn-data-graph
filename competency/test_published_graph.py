@@ -122,6 +122,44 @@ def test_points_outside_the_region_are_the_flagged_ones(store):
     assert '719256264' in (ROOT.parent / 'docs/nuseds-graph.md').read_text(encoding='utf-8')
 
 
+def ontology_terms(store):
+    """Every smn and gcdfo address in the statements of a store."""
+    return {node.value for quad in store for node in quad
+            if isinstance(node, NamedNode) and node.value.startswith((NS['smn'], NS['gcdfo']))}
+
+
+def unusable(terms, snapshots):
+    """The terms that the committed file of their own ontology does not declare, or retires."""
+    usable = {row['t'].value for source, file in snapshots.items() for row in file.query(PREFIXES + f'''
+        SELECT ?t WHERE {{ ?t a ?type FILTER(STRSTARTS(STR(?t), "{NS[source]}"))
+            FILTER NOT EXISTS {{ ?t <http://www.w3.org/2002/07/owl#deprecated> true }} }}''')}
+    return sorted(terms - usable)
+
+
+def test_every_ontology_term_is_declared_and_not_retired(store, snapshots, capsys):
+    # The smn part of term-status.json is written by hand, so it is checked here too.
+    status = json.loads((ROOT / 'snapshots/term-status.json').read_text(encoding='utf-8'))
+    places = {'the graph': ontology_terms(store),
+              'the smn part of term-status.json': {t for pin in status if pin['source'] == 'smn' for t in pin['checked']}}
+    with capsys.disabled():
+        print('\nLooked up smn and gcdfo terms: ' + ', '.join(f'{len(terms)} in {place}' for place, terms in places.items()) + '.')
+    assert all(places.values()), 'A place has no term, so it was not checked.'
+    faults = {place: unusable(terms, snapshots) for place, terms in places.items()}
+    assert not any(faults.values()), (
+        f'The committed smn or gcdfo file does not declare these terms, or retires them: {faults}. '
+        'If a build used a newer ontology file, move the pin in class-hierarchy.json (docs/competency.md).')
+
+
+@pytest.mark.parametrize('term', ['smn:PopulationInvented', 'gcdfo:IntegratedStatusThreeCategory'])
+def test_term_check_finds_an_invented_and_a_retired_class(store, snapshots, term):
+    planted = NamedNode('urn:toy:planted')
+    store.load(PREFIXES + f'ex:thing a {term} .', format=RdfFormat.TURTLE, to_graph=planted)
+    found = unusable(ontology_terms(store), snapshots)
+    store.remove_graph(planted)  # The other tests read the published graph alone.
+    prefix, _, name = term.partition(':')
+    assert found == [NS[prefix] + name]
+
+
 def mapping_faults(metadata, snapshots):
     """Compare the mapping files with the ontologies and with the build. Return the number of mapped codes and the faults."""
     with (metadata / 'dataset.csv').open(encoding='utf-8', newline='') as file:
