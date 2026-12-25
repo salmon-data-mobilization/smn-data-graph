@@ -47,7 +47,10 @@ def variables(store, pattern):
 def ontology_files(store):
     """The address and the SHA-256 of each ontology file, as the build recorded them in the graph."""
     [note] = [row['note'].value for row in select(store, 'SELECT ?note WHERE { ?build a prov:Activity ; rdfs:comment ?note }')]
-    return json.loads(note.partition(': ')[2])
+    files = json.loads(note.partition(': ')[2])
+    # The queries give the same rows without some of the files, so a file that the build does not record must fail here.
+    assert set(files) == set(corpuslib.VOCAB_FILES), f'The graph records these ontology files: {sorted(files)}'
+    return files
 
 
 def test_group_question_answers_from_the_published_graph(store):
@@ -70,10 +73,14 @@ def test_question_selects_published_abundance_variables(store, key):
         <{v}/error> a obo:STATO_0000562 ; dct:subject <{v}/record> ; prov:wasGeneratedBy ex:method ;
             qudt:numericValue 1 ; qudt:scaleType ex:scale ; qudt:hasUnit unit:NUM .''' for v in variables(store, ''))
     invented = NamedNode('urn:toy:records')
-    store.load(PREFIXES + records, format=RdfFormat.TURTLE, to_graph=invented)
-    stated = variables(store, 'iadopt:hasProperty smn:Abundance')
-    answered = sorted(row['item'].value for row in select(store, read(ROOT / 'questions' / f'{key}.toml')['query']))
-    store.remove_graph(invented)  # The other tests read the published graph alone.
+    statements = len(store)
+    try:
+        store.load(PREFIXES + records, format=RdfFormat.TURTLE, to_graph=invented)
+        stated = variables(store, 'iadopt:hasProperty smn:Abundance')
+        answered = sorted(row['item'].value for row in select(store, read(ROOT / 'questions' / f'{key}.toml')['query']))
+    finally:
+        store.remove_graph(invented)  # The other tests read the published graph alone.
+    assert len(store) == statements
     assert stated and answered == sorted(f'{v}/record' for v in stated)
 
 
@@ -108,6 +115,18 @@ def test_yearly_number_has_its_approved_name(store):
     assert 'largest NuSEDS estimate (spawners or total return)' in rows[0][1]
     column = 'PREFIX csvw: <http://www.w3.org/ns/csvw#> SELECT ?title WHERE { ?column csvw:name "largest_estimate" ; csvw:title ?title }'
     assert [row['title'].value for row in select(store, column)] == [rows[0][1]]
+
+
+def test_columns_have_the_definitions_of_dfo(store):
+    # An agent once wrote these texts from the column names, and two were wrong. DFO pads some cells with 0xFF.
+    with (ROOT.parent / 'pipelines/nuseds-data-dictionary-en.csv').open(encoding='latin-1', newline='') as file:
+        dfo = {row['Field Name'].upper(): ' '.join(row['Field Definition'].replace('\xff', ' ').split()) for row in csv.DictReader(file)}
+    texts = {row['name'].value: row['text'].value for row in select(store, '''PREFIX csvw: <http://www.w3.org/ns/csvw#>
+        SELECT ?name ?text WHERE { ?column csvw:name ?name ; dct:description ?text }''')}
+    quoted = {name for name, text in texts.items() if text.startswith('DFO NuSEDS data dictionary: "')}
+    assert len(quoted) == 35
+    assert not [name for name in quoted if f'"{dfo[name]}"' not in texts[name]]
+    assert not [name for name, text in texts.items() if name in dfo and text.startswith('[agent]')]
 
 
 def test_angling_method_has_its_ruled_term(store):
@@ -196,9 +215,11 @@ def test_every_ontology_term_is_declared_and_not_retired(store, snapshots, capsy
     NS['smn'] + 'PopulationInvented', NS['gcdfo'] + 'IntegratedStatusThreeCategory', 'https://w3id.org/smn#Population'])
 def test_term_check_finds_an_invented_a_retired_and_a_miswritten_class(store, snapshots, term):
     planted = NamedNode('urn:toy:planted')
-    store.load(PREFIXES + f'ex:thing a <{term}> .', format=RdfFormat.TURTLE, to_graph=planted)
-    found = unusable(ontology_terms(store), snapshots)
-    store.remove_graph(planted)  # The other tests read the published graph alone.
+    try:
+        store.load(PREFIXES + f'ex:thing a <{term}> .', format=RdfFormat.TURTLE, to_graph=planted)
+        found = unusable(ontology_terms(store), snapshots)
+    finally:
+        store.remove_graph(planted)  # The other tests read the published graph alone.
     assert found == [term]
 
 
@@ -281,9 +302,11 @@ def download(name, file, folder):
 def result_rows(path):
     if not path.exists():
         return Counter()  # A result has at least its header, so a missing file never equals one.
-    # SPARQL leaves the order of tied rows and of joined parts open, so neither counts.
+    # SPARQL leaves the order of tied rows and of joined parts open, so neither counts. The header must stay first.
     with path.open(encoding='utf-8', newline='') as file:
-        return Counter(tuple(' | '.join(sorted(cell.split(' | '))) for cell in row) for row in csv.reader(file))
+        rows = csv.reader(file)
+        header = ('header', *next(rows, ()))
+        return Counter([header, *(tuple(' | '.join(sorted(cell.split(' | '))) for cell in row) for row in rows)])
 
 
 def disagreements(store, saved, work):
@@ -324,21 +347,25 @@ def test_saved_query_results_agree_with_the_graph(queried, tmp_path, capsys):
 def test_comparison_finds_a_deleted_observation(queried, tmp_path):
     observation = next(select(queried, 'SELECT ?o WHERE { ?o a qb:Observation }'))['o']
     deleted = list(queried.quads_for_pattern(observation, None, None, None))
-    for quad in deleted:
-        queried.remove(quad)
-    _, found = disagreements(queried, QUERIES, tmp_path / 'work')
-    queried.extend(deleted)
+    try:
+        for quad in deleted:
+            queried.remove(quad)
+        _, found = disagreements(queried, QUERIES, tmp_path / 'work')
+    finally:
+        queried.extend(deleted)
     assert '02-classification-by-decade.csv' in found
 
 
 def test_comparison_finds_a_changed_yearly_value(queried, tmp_path):
     old = next(queried.quads_for_pattern(None, NamedNode('https://w3id.org/salmon-demo-corpus/def/largestEstimate'), None, None))
     new = Quad(old.subject, old.predicate, Literal('1' + old.object.value, datatype=old.object.datatype), old.graph_name)
-    queried.remove(old)
-    queried.add(new)
-    _, found = disagreements(queried, QUERIES, tmp_path / 'work')
-    queried.remove(new)
-    queried.add(old)
+    try:
+        queried.remove(old)
+        queried.add(new)
+        _, found = disagreements(queried, QUERIES, tmp_path / 'work')
+    finally:
+        queried.remove(new)
+        queried.add(old)
     assert set(found) == {'08-largest-estimate-by-decade.csv'}
 
 
@@ -350,6 +377,24 @@ def test_comparison_finds_a_changed_saved_row(queried, tmp_path):
     _, found = disagreements(queried, saved, tmp_path / 'work')
     old, new = tuple(f'{before[-1]}0'.split(',')), tuple(before[-1].split(','))
     assert found[path.name] == {'only in the saved file': [old], 'only from the graph': [new]}
+
+
+def test_comparison_finds_a_moved_header(queried, tmp_path):
+    saved = shutil.copytree(QUERIES, tmp_path / 'saved')
+    path = saved / '05-monitoring-by-year.csv'
+    header, first, *others = path.read_text(encoding='utf-8').splitlines()
+    path.write_text('\n'.join([first, header, *others]) + '\n', encoding='utf-8')
+    _, found = disagreements(queried, saved, tmp_path / 'work')
+    assert list(found) == [path.name]
+
+
+def test_graph_must_record_every_ontology_file():
+    [name, *_] = corpuslib.VOCAB_FILES
+    note = json.dumps(json.dumps({name: {'url': 'urn:toy:file', 'sha256': '0' * 64}}))[1:-1]
+    store = Store()
+    store.load(PREFIXES + f'ex:build a prov:Activity ; rdfs:comment "Ontology files used: {note}" .', format=RdfFormat.TURTLE)
+    with pytest.raises(AssertionError, match='records these ontology files'):
+        ontology_files(store)
 
 
 def test_ontology_file_must_open_and_have_the_recorded_hash(tmp_path):

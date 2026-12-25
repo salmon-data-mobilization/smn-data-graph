@@ -16,6 +16,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import shutil
 import sys
@@ -58,6 +59,8 @@ ATTRIBUTION = ("Carturan, B. and Peacock, S. (2026). Cleaned spawner survey data
                "Derived from Fisheries and Oceans Canada NuSEDS (2025-11-03 extract, Open Government "
                "Licence - Canada).")
 NUSEDS_OPEN_DATA = "https://open.canada.ca/data/en/dataset/c48669a3-045b-400d-b730-48aafe8c5ee6"
+# A byte copy of Data_Dictionary_NuSEDS_EN.csv from that record (read 2026-12-25; Open Government Licence - Canada).
+DFO_DICTIONARY = C.ROOT / "pipelines" / "nuseds-data-dictionary-en.csv"
 
 GRAPHS = {k: f"{C.BASE}graph/{SLUG}/{k}" for k in ("metadata", "mappings", "identity", "cube", "provenance")}
 DS = f"{C.BASE}dataset/{SLUG}"
@@ -65,9 +68,9 @@ SRC_DS = f"https://doi.org/{DOI}"
 
 # --------------------------------------------------------------------------
 # Column specification. Descriptions come from PSF's METADATA_2_nuseds_cuid_streamid.csv
-# when the field is listed there; otherwise from the text below (written by the corpus
-# agent from the field name and observed values, NOT from the DFO NuSEDS data dictionary;
-# marked "[agent]"). Only TOTAL_RETURN_TO_RIVER and largest_estimate use that dictionary.
+# when the field is listed there, then from DFO's NuSEDS data dictionary (DFO_DICTIONARY),
+# with the text below as a note about this file; otherwise the text below alone, which the
+# corpus agent wrote from the field name and observed values (marked "[agent]").
 # role, value_type, unit_iri, label, fallback description
 # --------------------------------------------------------------------------
 INDIV = NS["unit"] + "INDIV"
@@ -75,8 +78,8 @@ NUM = NS["unit"] + "NUM"
 PCT = NS["unit"] + "PERCENT"
 COLS = [
     ("SPECIES", "categorical", "string", None, "Species", None),
-    ("WATERSHED_CDE", "attribute", "string", None, "DFO watershed code", "[agent] DFO legacy watershed code of the waterbody."),
-    ("FWA_WATERSHED_CDE", "attribute", "string", None, "BC FWA watershed code", "[agent] BC Freshwater Atlas watershed code of the waterbody."),
+    ("WATERSHED_CDE", "attribute", "string", None, "DFO watershed code", None),
+    ("FWA_WATERSHED_CDE", "attribute", "string", None, "BC FWA watershed code", None),
     ("POP_ID", "identifier", "integer", None, "NuSEDS population ID", None),
     ("GFE_ID", "identifier", "integer", None, "NuSEDS stream ID (GFE_ID)", None),
     ("FULL_CU_IN", "attribute", "string", None, "DFO CU index", None),
@@ -90,49 +93,45 @@ COLS = [
     ("LOCAL_NAME_1", "attribute", "string", None, "Local name 1", None),
     ("LOCAL_NAME_2", "attribute", "string", None, "Local name 2", None),
     ("Year", "temporal", "integer", None, "Analysis year", None),
-    ("NATURAL_ADULT_SPAWNERS", "measurement", "number", INDIV, "Natural adult spawners", "[agent] NuSEDS count/estimate of adult salmon spawning naturally (excluding broodstock removals)."),
-    ("NATURAL_JACK_SPAWNERS", "measurement", "integer", INDIV, "Natural jack spawners", "[agent] NuSEDS count/estimate of jacks (precocious males) spawning naturally."),
-    ("NATURAL_SPAWNERS_TOTAL", "measurement", "integer", INDIV, "Natural spawners total", "[agent] NuSEDS total natural spawners (adults + jacks)."),
-    ("ADULT_BROODSTOCK_REMOVALS", "measurement", "integer", INDIV, "Adult broodstock removals", "[agent] Adults removed for hatchery broodstock."),
-    ("JACK_BROODSTOCK_REMOVALS", "measurement", "integer", INDIV, "Jack broodstock removals", "[agent] Jacks removed for hatchery broodstock."),
-    ("TOTAL_BROODSTOCK_REMOVALS", "measurement", "integer", INDIV, "Total broodstock removals", "[agent] All fish removed for hatchery broodstock."),
-    ("OTHER_REMOVALS", "measurement", "integer", INDIV, "Other removals", "[agent] Other in-river removals (e.g. fisheries, mortalities)."),
-    ("TOTAL_RETURN_TO_RIVER", "measurement", "number", INDIV, "Total return to river",
-     'DFO NuSEDS data dictionary: "The complete accounting of sexually maturing fish that have returned to the freshwater environment. '
-     'Total return to river = natural spawners + artificial spawners (e.g. hatchery broodstock) + other removals (harvest, ESSR) + unspecified returns. '
-     'Historic estimates prior to 2001 were labeled Unspecified Returns. It is unknown whether this estimate includes only adults or both adults and jacks, '
-     'or whether it refers to the total return to the river or just a portion of it."'),
+    ("NATURAL_ADULT_SPAWNERS", "measurement", "number", INDIV, "Natural adult spawners", None),
+    ("NATURAL_JACK_SPAWNERS", "measurement", "integer", INDIV, "Natural jack spawners", None),
+    ("NATURAL_SPAWNERS_TOTAL", "measurement", "integer", INDIV, "Natural spawners total", None),
+    ("ADULT_BROODSTOCK_REMOVALS", "measurement", "integer", INDIV, "Adult broodstock removals", None),
+    ("JACK_BROODSTOCK_REMOVALS", "measurement", "integer", INDIV, "Jack broodstock removals", None),
+    ("TOTAL_BROODSTOCK_REMOVALS", "measurement", "integer", INDIV, "Total broodstock removals", None),
+    ("OTHER_REMOVALS", "measurement", "integer", INDIV, "Other removals", None),
+    ("TOTAL_RETURN_TO_RIVER", "measurement", "number", INDIV, "Total return to river", None),
     ("ENUMERATION_METHODS", "attribute", "string", None, "Enumeration methods (list)", None),
     ("ADULT_PRESENCE", "categorical", "string", None, "Adult presence", None),
     ("JACK_PRESENCE", "categorical", "string", None, "Jack presence", None),
-    ("START_DTT", "temporal", "string", None, "Survey start date", "[agent] Date the first inspection was made; format DD-MON-YY (two-digit year; century ambiguous)."),
-    ("END_DTT", "temporal", "string", None, "Survey end date", "[agent] Date of the last inspection; format DD-MON-YY."),
-    ("NATURAL_ADULT_FEMALES", "measurement", "integer", INDIV, "Natural adult females", "[agent] Natural adult female spawners."),
-    ("NATURAL_ADULT_MALES", "measurement", "integer", INDIV, "Natural adult males", "[agent] Natural adult male spawners."),
-    ("EFFECTIVE_FEMALES", "measurement", "integer", INDIV, "Effective females", "[agent] Females that spawned, adjusted for pre-spawn mortality."),
-    ("WEIGHTED_PCT_SPAWN", "measurement", "number", PCT, "Weighted percent spawn", "[agent] Weighted percentage of eggs spawned by females."),
-    ("WATERBODY_ID", "identifier", "string", None, "Waterbody ID", "[agent] NuSEDS waterbody identifier."),
+    ("START_DTT", "temporal", "string", None, "Survey start date", "Format DD-MON-YY (two-digit year; century ambiguous)."),
+    ("END_DTT", "temporal", "string", None, "Survey end date", "Format DD-MON-YY."),
+    ("NATURAL_ADULT_FEMALES", "measurement", "integer", INDIV, "Natural adult females", None),
+    ("NATURAL_ADULT_MALES", "measurement", "integer", INDIV, "Natural adult males", None),
+    ("EFFECTIVE_FEMALES", "measurement", "integer", INDIV, "Effective females", None),
+    ("WEIGHTED_PCT_SPAWN", "measurement", "number", PCT, "Weighted percent spawn", None),
+    ("WATERBODY_ID", "identifier", "string", None, "Waterbody ID", None),
     ("POPULATION", "attribute", "string", None, "Population name", None),
-    ("RUN_TYPE", "categorical", "string", None, "Run type", "[agent] Run timing type (e.g. FALL, SUMMER); numeric values 1/2 also occur."),
-    ("STREAM_ARRIVAL_DT_FROM", "temporal", "string", None, "Stream arrival date from", "[agent] Earliest stream arrival date, DD-MON-YY."),
-    ("STREAM_ARRIVAL_DT_TO", "temporal", "string", None, "Stream arrival date to", "[agent] Latest stream arrival date, DD-MON-YY."),
-    ("START_SPAWN_DT_FROM", "temporal", "string", None, "Start spawn date from", "[agent] DD-MON-YY."),
-    ("START_SPAWN_DT_TO", "temporal", "string", None, "Start spawn date to", "[agent] DD-MON-YY."),
-    ("PEAK_SPAWN_DT_FROM", "temporal", "string", None, "Peak spawn date from", "[agent] DD-MON-YY."),
-    ("PEAK_SPAWN_DT_TO", "temporal", "string", None, "Peak spawn date to", "[agent] DD-MON-YY."),
-    ("END_SPAWN_DT_FROM", "temporal", "string", None, "End spawn date from", "[agent] DD-MON-YY."),
-    ("END_SPAWN_DT_TO", "temporal", "string", None, "End spawn date to", "[agent] DD-MON-YY."),
-    ("ACCURACY", "categorical", "string", None, "Accuracy", "[agent] Qualitative accuracy rating (HIGH/MED/LOW/UNK)."),
-    ("PRECISION", "categorical", "string", None, "Precision", "[agent] Qualitative precision rating (HIGH/MED/LOW/UNK)."),
-    ("INDEX_YN", "categorical", "string", None, "Index flag", "[agent] Y/N/U flag; meaning not documented in PSF metadata."),
-    ("RELIABILITY", "categorical", "string", None, "Reliability", "[agent] Qualitative reliability rating."),
-    ("ESTIMATE_STAGE", "categorical", "string", None, "Estimate stage", "[agent] FINAL, NEAR FINAL or PRELIMINARY."),
+    ("RUN_TYPE", "categorical", "string", None, "Run type", "Values are for example FALL, SUMMER, 1 and 2."),
+    ("STREAM_ARRIVAL_DT_FROM", "temporal", "string", None, "Stream arrival date from", "Format DD-MON-YY."),
+    ("STREAM_ARRIVAL_DT_TO", "temporal", "string", None, "Stream arrival date to", "Format DD-MON-YY."),
+    ("START_SPAWN_DT_FROM", "temporal", "string", None, "Start spawn date from", "Format DD-MON-YY."),
+    ("START_SPAWN_DT_TO", "temporal", "string", None, "Start spawn date to", "Format DD-MON-YY. \"Above\" means START_SPAWN_DT_FROM."),
+    ("PEAK_SPAWN_DT_FROM", "temporal", "string", None, "Peak spawn date from", "Format DD-MON-YY."),
+    ("PEAK_SPAWN_DT_TO", "temporal", "string", None, "Peak spawn date to", "Format DD-MON-YY. \"Above\" means PEAK_SPAWN_DT_FROM."),
+    ("END_SPAWN_DT_FROM", "temporal", "string", None, "End spawn date from", "Format DD-MON-YY."),
+    ("END_SPAWN_DT_TO", "temporal", "string", None, "End spawn date to", "Format DD-MON-YY. \"Above\" means END_SPAWN_DT_FROM."),
+    ("ACCURACY", "categorical", "string", None, "Accuracy", "Values are HIGH, MED, LOW and UNK."),
+    ("PRECISION", "categorical", "string", None, "Precision", "Values are HIGH, MED, LOW and UNK."),
+    ("INDEX_YN", "categorical", "string", None, "Index flag", "Values are Y, N and U."),
+    ("RELIABILITY", "categorical", "string", None, "Reliability", None),
+    ("ESTIMATE_STAGE", "categorical", "string", None, "Estimate stage", None),
     ("ESTIMATE_CLASSIFICATION", "categorical", "string", None, "Estimate classification", None),
-    ("NO_INSPECTIONS_USED", "measurement", "integer", NUM, "Number of inspections used", "[agent] Number of stream inspections used for the estimate."),
+    ("NO_INSPECTIONS_USED", "measurement", "integer", NUM, "Number of inspections used", None),
     ("ESTIMATE_METHOD", "categorical", "string", None, "Estimate method", None),
-    ("CREATED_DTT", "temporal", "string", None, "Record created date", "[agent] DD-MON-YY."),
-    ("UPDATED_DTT", "temporal", "string", None, "Record updated date", "[agent] DD-MON-YY."),
-    ("ACT_ID", "identifier", "integer", None, "NuSEDS activity ID", "[agent] NuSEDS activity (row) identifier; unique per row."),
+    ("CREATED_DTT", "temporal", "string", None, "Record created date", "Format DD-MON-YY."),
+    ("UPDATED_DTT", "temporal", "string", None, "Record updated date", "Format DD-MON-YY."),
+    ("ACT_ID", "identifier", "integer", None, "NuSEDS activity ID", "Unique per row."),
     ("Returns", "measurement", "number", INDIV, "Returns (PSF)", "[agent] PSF-derived returns value; Source names the NuSEDS field(s) used."),
     ("Source", "categorical", "string", None, "Returns source", "[agent] NuSEDS field(s) PSF used for Returns."),
     ("Spawners", "measurement", "integer", INDIV, "Spawners (PSF)", "[agent] PSF-derived spawners value."),
@@ -364,11 +363,23 @@ def build_codes(c, dict_df: pd.DataFrame, table: str, source_view: str, vocab: C
     return pd.DataFrame(rows)
 
 
+def dfo_definitions() -> dict[str, str]:
+    """Column name -> definition, from DFO's NuSEDS data dictionary. DFO pads some cells with 0xFF."""
+    with DFO_DICTIONARY.open(encoding="latin-1", newline="") as f:
+        return {r["Field Name"].upper(): " ".join(r["Field Definition"].replace("\xff", " ").split()) for r in csv.DictReader(f)}
+
+
 def build_dict(spec, table: str, psf_meta: dict) -> pd.DataFrame:
     rows = []
+    dfo = dfo_definitions()
     for name, role, vtype, unit, label, desc in spec:
         d = psf_meta.get(name) if name not in DERIVED else None
-        description = d if d else (desc or f"[agent] {label}.")
+        if d:
+            description = d
+        elif name in dfo and name not in DERIVED:
+            description = f'DFO NuSEDS data dictionary: "{dfo[name]}"' + (f" In this file: {desc}" if desc else "")
+        else:
+            description = desc or f"[agent] {label}."
         rows.append({"dataset_id": DATASET_ID, "table_id": table, "column_name": name, "column_label": label,
                      "column_description": description, "column_role": role, "value_type": vtype,
                      "unit_label": {INDIV: "Individual", NUM: "Number", PCT: "Percent"}.get(unit),
@@ -546,7 +557,8 @@ def stage_package() -> dict:
         "escapement_estimates", ATTRIBUTION, "irregular", "biota;inlandWaters",
         "salmon; NuSEDS; escapement; spawner survey; Conservation Unit; Pacific Salmon Explorer",
         "unclassified",
-        (f"Source {SRC_DS} retrieved via Zenodo API; md5 verified; column definitions from {META_URL}. "
+        (f"Source {SRC_DS} retrieved via Zenodo API; md5 verified; column definitions from {META_URL}, "
+         f"and from DFO's NuSEDS data dictionary where the text says so ({NUSEDS_OPEN_DATA}, Open Government Licence - Canada). "
          "PSF cleaning: https://salmonwatersheds.github.io/population-indicators/spawner-surveys/code/1_nuseds_collation.html ; "
          "CU matching: https://github.com/salmonwatersheds/salmon_data_demise/blob/main/code/b_nuseds_cuid_pse.Rmd"),
         C.now_utc()[:10]]
