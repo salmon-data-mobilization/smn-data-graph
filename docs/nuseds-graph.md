@@ -29,4 +29,4 @@ SELECT DISTINCT ?unit WHERE {
 
 **Its addresses are provisional.** IRIs under `https://w3id.org/salmon-demo-corpus/` identify things in the graph. They do not open in a browser.
 
-**It is not a cohort release view.** Its counts have no `sosa:observedProperty`, so the [competency questions](competency.md) about observations return no row from it. Use the queries in [`queries/psf-nuseds-cleaned/`](../queries/psf-nuseds-cleaned/).
+**It is not a cohort release view.** Its counts have no `sosa:observedProperty`, so the [competency questions](competency.md) about observations return no row from it. The question `group-abundance` is about variables and does find the abundance variables in the file alone, because they name `smn:Abundance` and `smn:SalmonGroup` themselves. Use the queries in [`queries/psf-nuseds-cleaned/`](../queries/psf-nuseds-cleaned/).

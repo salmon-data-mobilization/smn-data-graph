@@ -74,6 +74,22 @@ def run():
         # Each shape repeats its target text, so change every copy.
         mutate('own type outranks the stated property', qid, STATED % '?v', '', 'shape', count=-1)
         mutate('variable without a property not reported', qid, STATED % '?v', STATED % '?v' + ' ' + UNTYPED % '?v', 'shape', count=-1)
+    qid = 'group-abundance'
+    mutate('class refused as the property', qid, 'rdf:type?/', 'rdf:type/')
+    mutate('stated property skipped', qid, 'iadopt:hasProperty/', 'iadopt:hasProperty?/')
+    mutate('stated property skipped', qid, 'iadopt:hasProperty/', 'iadopt:hasProperty?/', 'shape')
+    mutate('any property of a group accepted', qid, 'iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance ; ', '')
+    mutate('class refused as the object', qid, '?group rdf:type?/', '?group rdf:type/')
+    mutate('class refused as the object', qid, '[ sh:zeroOrOnePath rdf:type ]', 'rdf:type', 'shape')
+    mutate('one fish or a place taken for a group', qid, 'smn:SalmonGroup', 'smn:Entity')
+    mutate('one fish taken for a group', qid, 'sh:hasValue smn:SalmonGroup', 'sh:hasValue smn:Entity', 'shape')
+    mutate('group with two types answered twice', qid, 'SELECT DISTINCT', 'SELECT')
+    mutate('one fish beside a group accepted', qid, 'sh:node [', 'sh:qualifiedMinCount 1 ; sh:qualifiedValueShape [', 'shape')
+    mutate('length beside an abundance accepted', qid, ':Record sh:property :Abundance .', '', 'shape')
+    described = 'sh:path iadopt:hasProperty ;\n    sh:node [ sh:property [ sh:path ( [ sh:zeroOrOnePath rdf:type ]'
+    mutate('class refused as the property', qid, described, described.replace('[ sh:zeroOrOnePath rdf:type ]', 'rdf:type'), 'shape')
+    mutate('one fish not checked', qid, ', smn:SalmonIndividual)', ')', 'shape')
+    mutate('length checked as an abundance', qid, 'iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance ; ', '', 'shape')
     for qid, q in questions.items():
         for path, cls in re.findall(r'(\S+)/rdfs:subClassOf\* ([\w:]+)', q['query']):
             mutate(f'subclass walk removed: {path} {cls}', qid, f' {path}/rdfs:subClassOf* {cls}', f' {path} {cls}')

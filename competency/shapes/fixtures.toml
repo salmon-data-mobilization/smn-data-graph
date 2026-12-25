@@ -93,6 +93,17 @@ ex:textIndex sosa:observedProperty ex:monthlyVariable ; sosa:hasFeatureOfInteres
 'ex:month13' = [['Month', 'dct:temporal']]
 'ex:textIndex' = [['Value', 'sosa:hasSimpleResult']]
 
+[group-abundance]
+fixture = '''
+ex:mixedObject iadopt:hasProperty smn:Abundance ; iadopt:hasObjectOfInterest smn:SalmonGroup, smn:SalmonIndividual .
+ex:mixedProperty iadopt:hasProperty smn:Abundance, smn:forkLength ; iadopt:hasObjectOfInterest smn:SalmonGroup .
+ex:wholeAndProperty iadopt:hasProperty smn:Abundance, gcdfo:SpawnerAbundance ; iadopt:hasObjectOfInterest smn:SalmonGroup .
+'''
+[group-abundance.malformed]
+'ex:mixedObject' = [['Group', 'iadopt:hasObjectOfInterest']]
+'ex:mixedProperty' = [['Abundance', 'iadopt:hasProperty']]
+'ex:wholeAndProperty' = [['Abundance', 'iadopt:hasProperty']]
+
 [inference-ruling]
 fixture = '''
 ex:applied prov:wasGeneratedBy ex:untypedPlan .
