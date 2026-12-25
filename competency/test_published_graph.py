@@ -86,7 +86,7 @@ def test_question_selects_published_abundance_variables(store, key):
 
 def test_whole_variable_is_not_its_property(store):
     # Ruled 2026-12-23: smn:Abundance is the property; gcdfo:SpawnerAbundance is the whole variable.
-    spawners = variables(store, 'skos:broadMatch|skos:closeMatch gcdfo:SpawnerAbundance')
+    spawners = variables(store, 'dct:type gcdfo:SpawnerAbundance')
     assert spawners and spawners <= variables(store, 'iadopt:hasProperty smn:Abundance')
     assert not variables(store, 'iadopt:hasProperty gcdfo:SpawnerAbundance')
 
@@ -102,7 +102,7 @@ def test_mixed_counts_are_not_linked_to_the_spawner_terms(store):
     concepts = select(store, 'SELECT ?c WHERE { ?m a qb:MeasureProperty ; qb:concept ?c }')
     assert [row['c'].value for row in concepts] == ['https://w3id.org/smn/Abundance']
     gap = f'<{corpus}id/gap/psf-nuseds-cleaned/constraint-mixed-count-scope-spawners-removals-or-total-return-to-river>'
-    assert variables(store, f'''iadopt:hasProperty smn:Abundance ; skos:broadMatch smn:ObservedRateOrAbundance ;
+    assert variables(store, f'''iadopt:hasProperty smn:Abundance ; dct:type smn:ObservedRateOrAbundance ;
         <{corpus}def/hasGap> {gap} . {gap} skos:scopeNote ?note''') == {
         column + 'MAX_ESTIMATE', corpus + 'id/variable/psf-nuseds-cleaned/cu_year_largest_estimates/largest_estimate'}
 
@@ -221,6 +221,12 @@ def test_term_check_finds_an_invented_a_retired_and_a_miswritten_class(store, sn
     finally:
         store.remove_graph(planted)  # The other tests read the published graph alone.
     assert found == [term]
+
+
+def test_no_variable_has_a_skos_match(store):
+    # SKOS says that both ends of a match are concepts, so a match from a variable to its class would make both list entries.
+    match = 'skos:exactMatch|skos:closeMatch|skos:broadMatch|skos:narrowMatch|skos:relatedMatch'
+    assert variables(store, 'dct:type ?class') and not variables(store, f'{match} ?term')
 
 
 def mapping_faults(metadata, snapshots):
