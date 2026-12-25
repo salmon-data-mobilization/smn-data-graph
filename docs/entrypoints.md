@@ -39,4 +39,4 @@ One line per feature: the command to run and the document to read. Add a feature
 | Page-quote check | `python3 scripts/check_page_quote.py < request.json` | [verification.md](verification.md) |
 | PDF table locator for extraction targets | `python3 scripts/pdf_table_scan.py PDF CAPTION_REGEX [ROW_REGEX]` | [verification.md](verification.md#locate-target-tables) |
 | Spec lint (CI; field consistency only) | `python -m pytest -q tests/test_spec_lint.py` | [CODING_STANDARDS.md](../CODING_STANDARDS.md) |
-| NuSEDS corpus pipeline (legacy) | `.venv/bin/python -I pipelines/psf-nuseds-cleaned.py` | [psf-nuseds-cleaned.py](../pipelines/psf-nuseds-cleaned.py) |
+| NuSEDS corpus pipeline (legacy) | `.venv/bin/python -I pipelines/psf-nuseds-cleaned.py` | [psf-nuseds-cleaned.py](../pipelines/psf-nuseds-cleaned.py), [nuseds-graph.md](nuseds-graph.md) |
