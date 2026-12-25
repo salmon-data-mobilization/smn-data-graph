@@ -14,6 +14,7 @@ SCOPE = 'test_register_and_release_boundaries'
 CONTROL = 'test_bad_control_writes_nothing'
 INPUT = 'test_inconsistent_inputs_fail_closed'
 PARITY = 'test_engine_parity.py::test_engine_parity[abundance-error]'
+ORPHAN = 'test_shapes.py::test_shape_cases[abundance-error]'
 ABUNDANCE = ('?this dct:subject ?item . ?item sosa:observedProperty ?v . '
              '{ ?v iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance } UNION '
              '{ ?v rdf:type/rdfs:subClassOf* smn:Abundance . FILTER NOT EXISTS { ?v iadopt:hasProperty ?stated } }')
@@ -60,7 +61,11 @@ MUTANTS = [
      "(output / 'report.json').unlink()\n        output.rmdir()", REPORT),
     ('idle node shape hidden', 'in by_shape.items()}', 'in by_shape.items() if nodes}', 'test_node_shape_focus_counts'),
     ('uncorrelated error target', 'FILTER(NOT EXISTS { ?this dct:subject ?item } ||\n         EXISTS { ' + ABUNDANCE + ' })',
-     '{ FILTER NOT EXISTS { ?this dct:subject ?item } }\n  UNION { ' + ABUNDANCE + ' }', PARITY, 'shapes/abundance-error.ttl'),
+     '{ FILTER NOT EXISTS { ?this dct:subject ?item } }\n  UNION { ' + ABUNDANCE + ' }', ORPHAN, 'shapes/abundance-error.ttl'),
+    # RDFLib passes ?this into the first branch of this shorter form and Oxigraph does not.
+    ('engine-dependent error target', 'FILTER(NOT EXISTS { ?this dct:subject ?item } ||\n         EXISTS { ' + ABUNDANCE + ' })',
+     '{ FILTER NOT EXISTS { ?this dct:subject ?item } }\n  UNION { ?this dct:subject/sosa:observedProperty/iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance }',
+     PARITY, 'shapes/abundance-error.ttl'),
     ('door reports conforming nodes as targets', "'targeted': names(targets)", "'targeted': names(targets - failures)", PARITY),
     ('door loses one failing node', "'failing': names(failures)", "'failing': names(failures)[1:]", PARITY),
     ('door undercounts violations', 'count=count)', 'count=count-1)', PARITY),
