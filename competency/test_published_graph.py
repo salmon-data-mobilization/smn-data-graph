@@ -182,9 +182,11 @@ def test_every_ontology_term_is_declared_and_not_retired(store, snapshots, capsy
     NS['smn'] + 'PopulationInvented', NS['gcdfo'] + 'IntegratedStatusThreeCategory', 'https://w3id.org/smn#Population'])
 def test_term_check_finds_an_invented_a_retired_and_a_miswritten_class(store, snapshots, term):
     planted = NamedNode('urn:toy:planted')
-    store.load(PREFIXES + f'ex:thing a <{term}> .', format=RdfFormat.TURTLE, to_graph=planted)
-    found = unusable(ontology_terms(store), snapshots)
-    store.remove_graph(planted)  # The other tests read the published graph alone.
+    try:
+        store.load(PREFIXES + f'ex:thing a <{term}> .', format=RdfFormat.TURTLE, to_graph=planted)
+        found = unusable(ontology_terms(store), snapshots)
+    finally:
+        store.remove_graph(planted)  # The other tests read the published graph alone.
     assert found == [term]
 
 
@@ -312,21 +314,25 @@ def test_saved_query_results_agree_with_the_graph(queried, tmp_path, capsys):
 def test_comparison_finds_a_deleted_observation(queried, tmp_path):
     observation = next(select(queried, 'SELECT ?o WHERE { ?o a qb:Observation }'))['o']
     deleted = list(queried.quads_for_pattern(observation, None, None, None))
-    for quad in deleted:
-        queried.remove(quad)
-    _, found = disagreements(queried, QUERIES, tmp_path / 'work')
-    queried.extend(deleted)
+    try:
+        for quad in deleted:
+            queried.remove(quad)
+        _, found = disagreements(queried, QUERIES, tmp_path / 'work')
+    finally:
+        queried.extend(deleted)
     assert '02-classification-by-decade.csv' in found
 
 
 def test_comparison_finds_a_changed_yearly_value(queried, tmp_path):
     old = next(queried.quads_for_pattern(None, NamedNode('https://w3id.org/salmon-demo-corpus/def/largestEstimate'), None, None))
     new = Quad(old.subject, old.predicate, Literal('1' + old.object.value, datatype=old.object.datatype), old.graph_name)
-    queried.remove(old)
-    queried.add(new)
-    _, found = disagreements(queried, QUERIES, tmp_path / 'work')
-    queried.remove(new)
-    queried.add(old)
+    try:
+        queried.remove(old)
+        queried.add(new)
+        _, found = disagreements(queried, QUERIES, tmp_path / 'work')
+    finally:
+        queried.remove(new)
+        queried.add(old)
     assert set(found) == {'08-largest-estimate-by-decade.csv'}
 
 
