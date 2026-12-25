@@ -125,10 +125,13 @@ def load_meanings():
 
 
 class Vocabulary:
-    """The smn and gcdfo files of one stated commit each. `sources` records which files, for build.json."""
+    """The smn and gcdfo files of one stated commit each. `sources` records which files, for build.json.
+
+    `mode` is kept so that the reading sheet can give the command that repeats the build.
+    """
 
     def __init__(self, mode):
-        self.store, self.sources = ox.Store(), []
+        self.mode, self.store, self.sources = mode, ox.Store(), []
         for source, address, commit, data in self._main() if mode == 'main' else self._snapshot():
             self.store.load(data, format=ox.RdfFormat.TURTLE)
             self.sources.append(dict(source=source, address=address, commit=commit, sha256=sha256_bytes(data)))

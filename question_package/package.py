@@ -29,7 +29,7 @@ PROVENANCE = 'reproducibility/provenance'
 LONGEST_CELL = 100_000
 SDK_LICENCES = ('CC-BY-4.0', 'Open Government Licence - Canada', 'MIT')
 OWN_TERMS = 'Each source has its own terms: see reproducibility/provenance/sources.csv.'
-NOT_READ = 'When this package was built, no person had read it.'
+NOT_READ = 'The first line of README.md says if a person has read this package.'
 NO_TERM = 'No shared term states this meaning.'
 POPULATION = ['record', 'population', 'species']  # one population of one record: a row of populations.csv
 DICTIONARY = ('dataset_id', 'table_id', 'column_name', 'column_label', 'column_description', 'column_role',
@@ -50,8 +50,8 @@ TEXT = dict(
     record='The meaning record that selected this number.',
     source='The source, as sources.csv names it.',
     authority='Who defines the population names of this source.',
-    population='The population, as the source prints it.',
-    region='The region, as the source prints it.',
+    population='The population, as the record names it, with double spaces made single: see keys in records.json.',
+    region='The region, as the record names it, with double spaces made single: see keys in records.json.',
     part='The part of the population or year that the row is about.',
     species='The species.',
     year='The year of the row.',
@@ -62,7 +62,7 @@ TEXT = dict(
     not_stated='The facets that the source does not state for this row, or none.',
     also_counted_in='Other records that count the same fish as this row, or none. Do not add such rows.',
     same_numbers_as=f'Other series that print the same numbers. "{NO_COPY}" does not show that the evidence is '
-    f'independent.',
+    f'independent. The words also stand where the test could not run: see "not testable" in populations.csv.',
     source_flag='A flag or comment that the source prints for this row.',
     source_table='The table of the source.',
     source_column='The column of the source table.',
@@ -344,7 +344,8 @@ def populations(ws, result):
             out.append(dict(
                 need=name, record=record, population='' if blank(population) else population, species=species,
                 first_year=int(part['year'].min()), last_year=int(part['year'].max()), years=part['year'].nunique(),
-                copies_found='; '.join(sorted(set(part['same_numbers_as']))) if testable else 'not testable',
+                copies_found=('; '.join(sorted(set(part['same_numbers_as']) - {NO_COPY})) or NO_COPY) if testable
+                else 'not testable',
                 changes_between_years=changes_between_years(part, facets_of(ws, found))))
     return sorted(out, key=lambda row: [str(row[key]) for key in ('need', 'record', 'population', 'species')])
 
@@ -354,20 +355,23 @@ def changes_between_years(part, facets):
 
     A facet changes if two years state different sets of values. Values that differ inside each year in the same
     way (both sexes in every year) are no change. A facet that some row does not state is not known, because
-    nobody can say that it stayed the same.
+    nobody can say that it stayed the same. The same holds for words outside the closed list ("!words"): the
+    program cannot compare them, and such words often say that the method changed.
     """
     if part['year'].nunique() == 1:
         return 'one year only'
     changes, unknown, steady = [], [], []
     for facet in facets:
         values = part[f'm_{facet}']
-        stated = part[values.ne('?').to_numpy()]
-        by_year = {frozenset(group) for _, group in stated.groupby('year')[f'm_{facet}']}
-        if len(by_year) > 1:
+        stated = values[values.ne('?')]
+        # Most facets have one value in all rows. Only the others need the costly comparison of the years.
+        changed = stated.nunique() > 1 and len({frozenset(group) for _, group in stated.groupby(part['year'])}) > 1
+        not_known = values.str.startswith(('?', '!')).any()
+        if changed:
             changes.append(facet)
-        if values.eq('?').any():
+        if not_known:
             unknown.append(facet)
-        if len(by_year) <= 1 and not values.eq('?').any():
+        if not changed and not not_known:
             steady.append(facet)
     texts = (('changes', changes), ('not known', unknown), ('no change found in', steady))
     return '; '.join(f'{words}: {", ".join(names)}' for words, names in texts if names)
@@ -467,14 +471,15 @@ def write_provenance(ws, result, tables, folder):
     write_rows(out / 'populations.csv', populations(ws, result))
     (out / 'links.nq').write_bytes(links(ws, result))
     data = {f'data/{name}.csv': det.sha256_file(folder / 'data' / f'{name}.csv') for name in tables}
-    (folder / 'README.md').write_text(reading_sheet(ws, result, tables, data, left), encoding='utf-8')
+    review_digest = data_digest(data, question, decisions)
+    (folder / 'README.md').write_text(reading_sheet(ws, result, tables, review_digest, left), encoding='utf-8')
     det.write_json(
         out / 'build.json',
         dict(
             program_commit=program_commit(),
             question=question['id'],
             data_sha256=data,
-            data_review_sha256=data_digest(data),
+            data_review_sha256=review_digest,
             readme_sha256=det.sha256_file(folder / 'README.md'),
             vocabularies=ws.vocabulary.sources,
             libraries={name: version(name) for name in ('duckdb', 'pandas', 'pyoxigraph', 'metasalmonpy')}
@@ -483,9 +488,11 @@ def write_provenance(ws, result, tables, folder):
                         relations=ws.digest('relations.toml'), reviews=ws.digest('reviews.csv')),
             not_tested=[
                 NOT_TESTED,
+                'The second reading compares the row id, the printed value, the value in its unit, the year, the '
+                'population and the species with the source file, and in the joined table the ids and the two values. '
+                'The other columns come from the record or from the first reading and are not compared.',
                 'A key that is an expression (sql:) is not computed again in the second reading.',
                 'test_output_sha256 in reviews.csv is checked for its form only.',
-                'No person had read the package when it was built.',
             ],
         ),
     )
@@ -511,15 +518,23 @@ def write_provenance(ws, result, tables, folder):
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def data_digest(data):
-    """The digest that a review of a package is bound to, so that the review counts for these numbers only.
+def data_digest(data, question, decisions):
+    """The digest that the reading of a package is bound to: the reading counts for these numbers with this meaning.
 
-    One data file: its SHA-256. Several: the SHA-256 of their `sha256sum` lines in the order of the file names.
-    A person can compute both with `sha256sum`, and build.json has the result as data_review_sha256.
+    A part of the meaning that is the same in all rows (the sex, the statistic) is in no data file. It is in the
+    digest of the record, so the records are a part of this digest. A person can compute it again. Write these
+    lines to a file, each as `sha256sum` prints it (the digest, two spaces, the name, a line feed):
+
+    1. one line for each file in `data/`, in the order of the names, for example `DIGEST  data/spawners.csv`;
+    2. the line of `reproducibility/provenance/question.toml`, which is a copy of the question file;
+    3. one line `DIGEST  record ID` for each record that gives a row to a data table, in the order of the ids,
+       with the digest that records.json has as `sha256` for this record.
+
+    The SHA-256 of this file is the digest. build.json has it as data_review_sha256.
     """
-    if len(data) == 1:
-        return next(iter(data.values()))
-    return sha256_bytes(''.join(f'{digest}  {name}\n' for name, digest in sorted(data.items())).encode('utf-8'))
+    lines = sorted(data.items()) + [(f'{PROVENANCE}/question.toml', question['_']['sha256'])]
+    lines += sorted({(f'record {d["record"]}', d['digest']) for d in decisions if d.get('used')})
+    return sha256_bytes(''.join(f'{digest}  {name}\n' for name, digest in lines).encode('utf-8'))
 
 
 def capped(lines, limit, file):
@@ -589,13 +604,13 @@ def table_sheet(ws, found, table):
     return [*out, '']
 
 
-def reading_sheet(ws, result, tables, data, left):
+def reading_sheet(ws, result, tables, review_digest, left):
     """README.md: what a person who knows the fish must read before a study uses a number.
 
     Long lists stay in the CSV files.
     """
     question, qid = result['question'], result['question']['id']
-    review = review_state(ws, 'package', qid, data_digest(data))[1]
+    review = review_state(ws, 'package', qid, review_digest)[1]
     first = 'No person has read this package.'
     if review:
         first = f'{review["reviewer"]} read this package on {review["date"]}: {review["verdict"]}.'
@@ -632,7 +647,8 @@ def reading_sheet(ws, result, tables, data, left):
         '',
         f'Checked with metasalmonpy {version("metasalmonpy")}: validate_salmon_datapackage(require_iris=False), '
         'warnings as errors.',
-        f'Repeat the build: python -m question_package build WORKSPACE {qid} NEW_PACKAGE --trusted-holds-sha256 DIGEST',
+        f'Repeat the build: python -m question_package build WORKSPACE {qid} NEW_PACKAGE --trusted-holds-sha256 DIGEST'
+        + (' --vocabulary snapshot' if ws.vocabulary.mode == 'snapshot' else ''),
         '',
         'Local use only.',
     ]
