@@ -557,7 +557,8 @@ def stage_package() -> dict:
         "escapement_estimates", ATTRIBUTION, "irregular", "biota;inlandWaters",
         "salmon; NuSEDS; escapement; spawner survey; Conservation Unit; Pacific Salmon Explorer",
         "unclassified",
-        (f"Source {SRC_DS} retrieved via Zenodo API; md5 verified; column definitions from {META_URL}. "
+        (f"Source {SRC_DS} retrieved via Zenodo API; md5 verified; column definitions from {META_URL}, "
+         f"and from DFO's NuSEDS data dictionary where the text says so ({NUSEDS_OPEN_DATA}, Open Government Licence - Canada). "
          "PSF cleaning: https://salmonwatersheds.github.io/population-indicators/spawner-surveys/code/1_nuseds_collation.html ; "
          "CU matching: https://github.com/salmonwatersheds/salmon_data_demise/blob/main/code/b_nuseds_cuid_pse.Rmd"),
         C.now_utc()[:10]]

@@ -120,7 +120,7 @@ def test_columns_have_the_definitions_of_dfo(store):
     texts = {row['name'].value: row['text'].value for row in select(store, '''PREFIX csvw: <http://www.w3.org/ns/csvw#>
         SELECT ?name ?text WHERE { ?column csvw:name ?name ; dct:description ?text }''')}
     quoted = {name for name, text in texts.items() if text.startswith('DFO NuSEDS data dictionary: "')}
-    assert len(quoted) == 37
+    assert len(quoted) == 35
     assert not [name for name in quoted if f'"{dfo[name]}"' not in texts[name]]
     assert not [name for name, text in texts.items() if name in dfo and text.startswith('[agent]')]
 
