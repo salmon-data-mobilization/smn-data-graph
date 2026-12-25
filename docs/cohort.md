@@ -16,6 +16,8 @@ manifest_pin=$(shasum -a 256 .cache/cohort-example/manifest.json | cut -d' ' -f1
 .cache/cohort-env/bin/python -m pytest -q tests
 ```
 
+The [Cohort slice workflow](../.github/workflows/cohort.yml) runs these tests on every pull request.
+
 [The D1 adapter](../cohort/slice.py) consumes `observations.csv` and `manifest.json`. For a local Chilko integration, set `COHORT_D1_FIXTURE` to the existing export directory and run the tests. No private path, row, receipt or generated output belongs in Git. The adapter verifies the export hash against its manifest; it does not re-extract raw sources or compute calendar conversions.
 
 | Output | Grain and use |

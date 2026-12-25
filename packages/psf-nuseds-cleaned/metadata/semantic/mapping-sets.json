@@ -4,39 +4,39 @@
   "mapping_sets": [
     {
       "path": "metadata/semantic/psf-nuseds-cleaned-enumeration-method.sssom.tsv",
-      "sha256": "e3ca540a358a666723e88ad852c4fa7d46e9729467e01b1b0492d35099d4a0f5",
+      "sha256": "48ac834c2e49ab7c023b94b04fc6637d11c6e0d822b94f736d9554a98237bc09",
       "row_count": 23,
       "mapping_set_id": "https://w3id.org/salmon-demo-corpus/mapping/psf-nuseds-cleaned/enumeration-method",
-      "mapping_set_version": "2026-10-22",
+      "mapping_set_version": "2026-12-25",
       "license": "https://creativecommons.org/licenses/by/4.0/",
       "subject_source": "https://w3id.org/salmon-demo-corpus/code/nuseds/enumeration-method/",
       "subject_source_version": "psf-nuseds-cleaned 2026-02-20",
       "object_source": "https://w3id.org/gcdfo/salmon",
-      "object_source_version": "main sha256:5a3a8582676c4619"
+      "object_source_version": "main sha256:e7ffcad08fd40430"
     },
     {
       "path": "metadata/semantic/psf-nuseds-cleaned-estimate-classification.sssom.tsv",
-      "sha256": "655188201ac36e5505c98c4ac97ea50548496ce6fe28e0ed0fc468a81a7d66b1",
+      "sha256": "86046b82ec5e0dc7e562f439b3114ba55483589435a603705edfed442ff51ab8",
       "row_count": 11,
       "mapping_set_id": "https://w3id.org/salmon-demo-corpus/mapping/psf-nuseds-cleaned/estimate-classification",
-      "mapping_set_version": "2026-10-22",
+      "mapping_set_version": "2026-12-25",
       "license": "https://creativecommons.org/licenses/by/4.0/",
       "subject_source": "https://w3id.org/salmon-demo-corpus/code/nuseds/estimate-classification/",
       "subject_source_version": "psf-nuseds-cleaned 2026-02-20",
       "object_source": "https://w3id.org/gcdfo/salmon",
-      "object_source_version": "main sha256:5a3a8582676c4619"
+      "object_source_version": "main sha256:e7ffcad08fd40430"
     },
     {
       "path": "metadata/semantic/psf-nuseds-cleaned-estimate-method.sssom.tsv",
-      "sha256": "1933abf8da725fb3398851310f74a0aedae929bea58b7fafceeff6f83138572e",
+      "sha256": "8b7990d9234ac112cadbb7739c5e579fa2ec89f8692332ae379079d033ac6ff9",
       "row_count": 25,
       "mapping_set_id": "https://w3id.org/salmon-demo-corpus/mapping/psf-nuseds-cleaned/estimate-method",
-      "mapping_set_version": "2026-10-22",
+      "mapping_set_version": "2026-12-25",
       "license": "https://creativecommons.org/licenses/by/4.0/",
       "subject_source": "https://w3id.org/salmon-demo-corpus/code/nuseds/estimate-method/",
       "subject_source_version": "psf-nuseds-cleaned 2026-02-20",
       "object_source": "https://w3id.org/gcdfo/salmon",
-      "object_source_version": "main sha256:5a3a8582676c4619"
+      "object_source_version": "main sha256:e7ffcad08fd40430"
     }
   ],
   "provenance": {

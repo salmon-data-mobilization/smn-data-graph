@@ -1,10 +1,9 @@
 name: Competency register
 on:
-  pull_request:
-    paths: ['competency/**', 'graph/**', '.github/workflows/competency.yml']
+  pull_request:  # No path filter: this job runs on every pull request.
   push:
     branches: [main]
-    paths: ['competency/**', 'graph/**', '.github/workflows/competency.yml']
+    paths: ['competency/**', 'graph/**', 'packages/**', 'queries/**', 'pipelines/corpuslib.py', 'docs/nuseds-graph.md', '.github/workflows/competency.yml']
 permissions:
   contents: read
 jobs:

@@ -196,7 +196,8 @@ class VocabIndex:
 
     def label(self, iri: str) -> str | None:
         for r in self.store.query(
-            f"SELECT ?l WHERE {{ <{iri}> <{NS['skos']}prefLabel>|<{NS['rdfs']}label> ?l }} LIMIT 1"
+            f"SELECT ?l WHERE {{ <{iri}> <{NS['skos']}prefLabel>|<{NS['rdfs']}label> ?l }}"
+            ' ORDER BY DESC(LANG(?l) = "en") ?l LIMIT 1'  # The English label, if there is one.
         ):
             return r["l"].value
         return None

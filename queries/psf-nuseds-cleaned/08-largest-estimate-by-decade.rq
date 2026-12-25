@@ -1,0 +1,14 @@
+# CQ8: Did a yearly value change between two builds? The sum of the yearly values of each decade.
+# The sum is a check, not an abundance: it adds spawners, removed fish and total returns.
+# Each value is read as a decimal, because a sum of doubles depends on the order of the rows.
+PREFIX smn: <https://w3id.org/smn/>
+PREFIX def: <https://w3id.org/salmon-demo-corpus/def/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+
+SELECT ?decade (COUNT(?obs) AS ?yearly_values) (SUM(xsd:decimal(STR(?v))) AS ?sum_of_largest_estimates)
+WHERE {
+  ?obs def:largestEstimate ?v ; smn:returnYear ?y .
+  BIND(FLOOR(xsd:integer(STR(?y)) / 10) * 10 AS ?decade)
+}
+GROUP BY ?decade
+ORDER BY ?decade

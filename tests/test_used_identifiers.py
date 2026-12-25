@@ -1,5 +1,6 @@
 import csv
 import hashlib
+import json
 import shutil
 import tempfile
 import unittest
@@ -20,12 +21,52 @@ class UsedIdentifiers(unittest.TestCase):
         self.assertEqual(index['files'][path], hashlib.sha256((PUBLIC_PACKAGE / path).read_bytes()).hexdigest())
         measure = index['identifiers']['https://w3id.org/gcdfo/salmon#SpawnerAbundance']
         self.assertTrue(any(u['role'] == 'measurement' and u['path'] == path
-                            and u['column_name'] == 'spawner_abundance' and u['record'] >= 2
+                            and u['column_name'] == 'NATURAL_SPAWNERS_TOTAL' and u['record'] >= 2
                             for u in measure['uses']))
         term = index['identifiers']['http://purl.obolibrary.org/obo/NCBITaxon_74940']
         self.assertTrue(any(u['role'] == 'code_term' and u['code_value'] == 'Chinook' for u in term['uses']))
         self.assertIsNone(term['authority_version'])
         self.assertIsNone(term['pin'])
+
+    def test_mixed_counts_are_not_called_spawners(self):
+        # A MAX_ESTIMATE value can count removed fish or the total return. The table cu_year_largest_estimates sums it.
+        identifiers = index_package(PUBLIC_PACKAGE)['identifiers']
+        spawners = {'NATURAL_ADULT_SPAWNERS', 'NATURAL_JACK_SPAWNERS', 'NATURAL_SPAWNERS_TOTAL', 'Spawners'}
+        mixed = {'MAX_ESTIMATE', 'largest_estimate'}
+        # component_iri is a decomposition row: a column must not lose its rows when its term changes.
+        for iri, fields, columns in (
+            ('https://w3id.org/gcdfo/salmon#SpawnerAbundance', ['term_iri'], spawners),
+            ('https://w3id.org/smn/SpawnerStageContext', ['constraint_iri', 'component_iri'], spawners),
+            ('https://w3id.org/smn/Abundance', ['property_iri', 'component_iri'], spawners | mixed),
+            ('https://w3id.org/smn/SalmonGroup', ['entity_iri', 'component_iri'], spawners | mixed),
+        ):
+            uses = {(u['field'], u.get('column_name', u['table_id'])) for u in identifiers[iri]['uses']}
+            self.assertEqual(uses, {(f, c) for f in fields for c in columns}, iri)
+        uses = identifiers['https://w3id.org/smn/ObservedRateOrAbundance']['uses']
+        self.assertEqual({u.get('column_name', u['table_id']) for u in uses}, mixed | {'cu_year_largest_estimates'})
+
+    def test_package_copies_agree(self):
+        # datapackage.json repeats the dictionary, and term-gaps.csv repeats the gap rows of the decompositions.
+        def rows(path):
+            with (PUBLIC_PACKAGE / path).open(encoding='utf-8', newline='') as fp:
+                return list(csv.DictReader(fp))
+
+        dictionary = rows('metadata/column_dictionary.csv')
+        [label] = [r['column_label'] for r in dictionary if r['column_name'] == 'largest_estimate']
+        self.assertIn('largest NuSEDS estimate (spawners or total return)', label)
+        names = {'name': 'column_name', 'title': 'column_label', 'description': 'column_description',
+                 **{n: n for n in dictionary[0] if n.endswith('_iri') or n == 'term_type'}}
+        resources = json.loads((PUBLIC_PACKAGE / 'datapackage.json').read_text(encoding='utf-8'))['resources']
+        self.assertEqual(
+            [[t['name'], *(f.get(n, '') for n in names)] for t in resources if isinstance(t['schema'], dict)
+             for f in t['schema']['fields']],
+            [[r['table_id'], *(r[n] for n in names.values())] for r in dictionary])
+        gaps = {(r['table_id'], r['column_name'], 'I-ADOPT ' + r['component_role'], r['component_label'], r['rationale'])
+                for r in rows('metadata/semantic/measurement-decompositions.csv') if r['component_status'] == 'gap'}
+        listed = [tuple(r.values()) for r in rows('review/term-gaps.csv') if r['gap_kind'].startswith('I-ADOPT ')]
+        self.assertEqual(sorted(listed), sorted(gaps))
+        self.assertEqual({column for _, column, _, label, _ in gaps if label.startswith('mixed count scope')},
+                         {'MAX_ESTIMATE', 'largest_estimate'})
 
     def test_decomposition_keeps_stated_source_separate_from_authority_pin(self):
         entry = index_package(PUBLIC_PACKAGE)['identifiers']['https://w3id.org/smn/Abundance']

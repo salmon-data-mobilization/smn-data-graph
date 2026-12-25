@@ -1,12 +1,12 @@
 {
-  "quads_dataset": 326769,
-  "quads_store_total": 330008,
+  "quads_dataset": 326781,
+  "quads_store_total": 330256,
   "per_graph": {
-    "metadata": 1184,
-    "mappings": 1649,
-    "identity": 114765,
+    "metadata": 1192,
+    "mappings": 1646,
+    "identity": 114766,
     "cube": 209158,
-    "provenance": 13
+    "provenance": 19
   },
   "cu": 393,
   "streams": 2377,
@@ -14,6 +14,6 @@
   "populations": 6184,
   "cube_observations": 26141,
   "graph_file": "graph/psf-nuseds-cleaned.trig",
-  "graph_file_bytes": 16808786,
+  "graph_file_bytes": 17266885,
   "parquet_bytes": 6581214
 }
