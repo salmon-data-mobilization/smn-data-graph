@@ -41,7 +41,7 @@ data/nuseds_cuid_streamid.csv,ESTIMATE_CLASSIFICATION,categorical,partial,
 data/nuseds_cuid_streamid.csv,ESTIMATE_METHOD,categorical,partial,
 data/nuseds_cuid_streamid.csv,MAX_ESTIMATE,measurement,partial,maximum across alternative escapement fields
 data/nuseds_cuid_streamid.csv,NATURAL_ADULT_SPAWNERS,measurement,partial,"natural (in-river) spawning, excludes broodstock removals | adult life stage"
-data/nuseds_cuid_streamid.csv,NATURAL_JACK_SPAWNERS,measurement,partial,"natural (in-river) spawning, excludes broodstock removals | jack (precocious male) life stage"
+data/nuseds_cuid_streamid.csv,NATURAL_JACK_SPAWNERS,measurement,partial,"natural (in-river) spawning, excludes broodstock removals | jack (precocious male) maturity class"
 data/nuseds_cuid_streamid.csv,NATURAL_SPAWNERS_TOTAL,measurement,partial,"natural (in-river) spawning, excludes broodstock removals"
 data/nuseds_cuid_streamid.csv,Spawners,measurement,partial,PSF-derived: NATURAL_SPAWNERS_TOTAL or sum of components
 data/nuseds_cuid_streamid.csv,primary_enumeration_method,categorical,partial,

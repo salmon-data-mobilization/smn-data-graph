@@ -175,7 +175,7 @@
             "term_iri": "https://w3id.org/gcdfo/salmon#SpawnerAbundance",
             "term_type": "owl_class",
             "property_iri": "https://w3id.org/smn/Abundance",
-            "entity_iri": "https://w3id.org/smn/SalmonIndividual",
+            "entity_iri": "https://w3id.org/smn/SalmonGroup",
             "constraint_iri": "https://w3id.org/smn/SpawnerStageContext"
           },
           {
@@ -187,7 +187,7 @@
             "term_iri": "https://w3id.org/gcdfo/salmon#SpawnerAbundance",
             "term_type": "owl_class",
             "property_iri": "https://w3id.org/smn/Abundance",
-            "entity_iri": "https://w3id.org/smn/SalmonIndividual",
+            "entity_iri": "https://w3id.org/smn/SalmonGroup",
             "constraint_iri": "https://w3id.org/smn/SpawnerStageContext"
           },
           {
@@ -199,7 +199,7 @@
             "term_iri": "https://w3id.org/gcdfo/salmon#SpawnerAbundance",
             "term_type": "owl_class",
             "property_iri": "https://w3id.org/smn/Abundance",
-            "entity_iri": "https://w3id.org/smn/SalmonIndividual",
+            "entity_iri": "https://w3id.org/smn/SalmonGroup",
             "constraint_iri": "https://w3id.org/smn/SpawnerStageContext"
           },
           {
@@ -453,7 +453,7 @@
             "term_iri": "https://w3id.org/gcdfo/salmon#SpawnerAbundance",
             "term_type": "owl_class",
             "property_iri": "https://w3id.org/smn/Abundance",
-            "entity_iri": "https://w3id.org/smn/SalmonIndividual",
+            "entity_iri": "https://w3id.org/smn/SalmonGroup",
             "constraint_iri": "https://w3id.org/smn/SpawnerStageContext"
           },
           {
@@ -497,7 +497,7 @@
             "term_iri": "https://w3id.org/gcdfo/salmon#SpawnerAbundance",
             "term_type": "owl_class",
             "property_iri": "https://w3id.org/smn/Abundance",
-            "entity_iri": "https://w3id.org/smn/SalmonIndividual",
+            "entity_iri": "https://w3id.org/smn/SalmonGroup",
             "constraint_iri": "https://w3id.org/smn/SpawnerStageContext"
           },
           {
@@ -746,7 +746,7 @@
             "term_iri": "https://w3id.org/gcdfo/salmon#SpawnerAbundance",
             "term_type": "owl_class",
             "property_iri": "https://w3id.org/smn/Abundance",
-            "entity_iri": "https://w3id.org/smn/SalmonIndividual",
+            "entity_iri": "https://w3id.org/smn/SalmonGroup",
             "constraint_iri": "https://w3id.org/smn/SpawnerStageContext"
           },
           {
