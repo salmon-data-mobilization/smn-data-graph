@@ -1,4 +1,6 @@
 """Check that the committed graph and the abundance questions name a measured property in the same way."""
+import json
+
 import pytest
 from pyoxigraph import NamedNode, RdfFormat, Store
 
@@ -55,3 +57,18 @@ def test_whole_variable_is_not_its_property(store):
     spawners = variables(store, 'skos:broadMatch|skos:closeMatch gcdfo:SpawnerAbundance')
     assert spawners and spawners <= variables(store, 'iadopt:hasProperty smn:Abundance')
     assert not variables(store, 'iadopt:hasProperty gcdfo:SpawnerAbundance')
+
+
+def test_yearly_number_has_its_approved_name(store):
+    # Approved 2026-12-25: most source values are total returns, so the yearly sum is not called spawner abundance.
+    rows = [(row['m'].value, row['label'].value) for row in select(
+        store, 'SELECT ?m ?label WHERE { ?m a qb:MeasureProperty ; qb:concept smn:Abundance ; rdfs:label ?label }')]
+    assert [m for m, _ in rows] == ['https://w3id.org/salmon-demo-corpus/def/largestEstimate']
+    assert 'largest NuSEDS estimate (spawners or total return)' in rows[0][1]
+
+
+def test_guide_names_the_ontology_files_of_the_build(store):
+    # Each build reads the newest ontology files, so the addresses in the guide must move with the graph.
+    [note] = [row['note'].value for row in select(store, 'SELECT ?note WHERE { ?build a prov:Activity ; rdfs:comment ?note }')]
+    guide = (ROOT.parent / 'docs/nuseds-graph.md').read_text(encoding='utf-8')
+    assert all(file['url'] in guide for file in json.loads(note.partition(': ')[2]).values())

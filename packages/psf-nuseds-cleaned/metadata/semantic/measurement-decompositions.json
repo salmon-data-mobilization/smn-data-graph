@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "artifact": {
     "path": "metadata/semantic/measurement-decompositions.csv",
-    "sha256": "ebfe4bc61167e8a3138f29a777f21cd13e20df4b28a6523ed8fe9d729be5f798",
+    "sha256": "35556fed282a00f0930697ab6d50bc31d9a6bc10c56afcbfb4131a188ccef62a",
     "row_count": 32
   },
   "provenance": {

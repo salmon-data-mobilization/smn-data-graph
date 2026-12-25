@@ -28,10 +28,10 @@ class UsedIdentifiers(unittest.TestCase):
         self.assertIsNone(term['pin'])
 
     def test_mixed_counts_are_not_called_spawners(self):
-        # A MAX_ESTIMATE value can count removed fish or the total return. The table cu_year_spawners sums it.
+        # A MAX_ESTIMATE value can count removed fish or the total return. The table cu_year_largest_estimates sums it.
         identifiers = index_package(PUBLIC_PACKAGE)['identifiers']
         spawners = {'NATURAL_ADULT_SPAWNERS', 'NATURAL_JACK_SPAWNERS', 'NATURAL_SPAWNERS_TOTAL', 'Spawners'}
-        mixed = {'MAX_ESTIMATE', 'spawner_abundance'}
+        mixed = {'MAX_ESTIMATE', 'largest_estimate'}
         # component_iri is a decomposition row: a column must not lose its rows when its term changes.
         for iri, fields, columns in (
             ('https://w3id.org/gcdfo/salmon#SpawnerAbundance', ['term_iri'], spawners),
@@ -42,7 +42,7 @@ class UsedIdentifiers(unittest.TestCase):
             uses = {(u['field'], u.get('column_name', u['table_id'])) for u in identifiers[iri]['uses']}
             self.assertEqual(uses, {(f, c) for f in fields for c in columns}, iri)
         uses = identifiers['https://w3id.org/smn/ObservedRateOrAbundance']['uses']
-        self.assertEqual({u.get('column_name', u['table_id']) for u in uses}, mixed | {'cu_year_spawners'})
+        self.assertEqual({u.get('column_name', u['table_id']) for u in uses}, mixed | {'cu_year_largest_estimates'})
 
     def test_decomposition_keeps_stated_source_separate_from_authority_pin(self):
         entry = index_package(PUBLIC_PACKAGE)['identifiers']['https://w3id.org/smn/Abundance']
