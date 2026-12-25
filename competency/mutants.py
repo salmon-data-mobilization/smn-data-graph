@@ -104,6 +104,16 @@ def run():
 
 def sweep_cases(shapes):
     """Name links by their enclosing shape and path, never by a parser's blank-node ID."""
+    operators = {SH.inversePath: '^{}', SH.zeroOrOnePath: '{}?', SH.zeroOrMorePath: '{}*', SH.oneOrMorePath: '{}+'}
+
+    def step_name(step):
+        if not isinstance(step, BNode):
+            return name(step)
+        links = list(shapes.predicate_objects(step))
+        if len(links) != 1 or links[0][0] not in operators:
+            raise ValueError(f'unknown path operator: {sorted(name(p) for p, _ in links)}')
+        return operators[links[0][0]].format(step_name(links[0][1]))
+
     def name(node):
         if not isinstance(node, BNode):
             return shapes.namespace_manager.normalizeUri(node)
@@ -112,8 +122,7 @@ def sweep_cases(shapes):
         path = shapes.value(node, SH.path)
         if path is not None:
             steps = list(shapes.items(path)) or [path]
-            part += '(' + '/'.join(name(step) if not isinstance(step, BNode) else
-                                   '^' + name(shapes.value(step, SH.inversePath)) for step in steps) + ')'
+            part += '(' + '/'.join(map(step_name, steps)) + ')'
         return name(parent) + '/' + part
 
     targets = {SH.target, SH.targetNode, SH.targetClass, SH.targetSubjectsOf, SH.targetObjectsOf}
