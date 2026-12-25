@@ -245,9 +245,23 @@ def test_dataset_table_states_what_the_package_is(packages):
     assert females['license'] == '' and 'sources.csv' in females['provenance_note']  # one source states no licence
     assert not females.get('created') and not females.get('modified')
     harvest, = packages['harvest'].metadata('dataset')
-    assert harvest['license'] == 'CC-BY-4.0'
+    assert harvest['license'] == 'CC-BY-4.0' and 'sources.csv' not in harvest['provenance_note']
     spawners, = packages['recruits-per-spawner'].metadata('dataset')
     assert (spawners['temporal_start'], spawners['temporal_end']) == ('1990', '2002')  # the open column has 2002
+
+
+def test_licence_of_a_source_that_nobody_confirmed_is_no_licence_of_the_package(tmp_path):
+    """The metadata said CC-BY-4.0, and only sources.csv said that the redistribution is not confirmed."""
+    workspace = copy_fixture(tmp_path)
+    start, name, rest = workspace.read('sources.toml').partition('[catch-book]')
+    assert 'redistribution = "confirmed"' in rest
+    workspace.write('sources.toml', start + name + rest.replace('"confirmed"', '"unconfirmed"', 1))
+    package = assert_passes(workspace.build('harvest')).package
+    dataset, = package.metadata('dataset')
+    assert dataset['license'] == '' and 'sources.csv' in dataset['provenance_note']
+    assert 'licenses' not in json.loads((package.folder / 'datapackage.json').read_text(encoding='utf-8'))
+    source_row, = package.provenance('sources.csv')
+    assert (source_row['licence'], source_row['redistribution']) == ('CC-BY-4.0', 'unconfirmed')
 
 
 # --- Provenance -------------------------------------------------------------------------------------------------------
@@ -261,7 +275,9 @@ def test_question_is_copied(packages, fixture_workspace):
 def test_sources_csv_lets_a_reader_find_the_source(females):
     rows = [list(row.values()) for row in females.provenance('sources.csv')]
     entries = tomllib.loads((FIXTURE / 'sources.toml').read_text(encoding='utf-8'))
-    assert len(rows) == 2  # only the tables that the package uses
+    # The tables that the package uses, and the one that prints the same numbers with another meaning.
+    assert sorted(row['source'] for row in females.provenance('sources.csv')) == ['coast-digest', 'lake-archive',
+                                                                                  'river-office']
     for name, file, document in (('river-office', 'annual.csv', 'dictionary.txt'),
                                  ('lake-archive', 'broods.csv', 'readme.txt')):
         entry = entries[name]
@@ -276,8 +292,8 @@ def test_sources_csv_lets_a_reader_find_the_source(females):
 
 def test_long_citations_are_complete_and_a_missing_landing_page_is_said(tmp_path):
     citations = {name: f'{name} ' + 'and many authors, ' * 90 + 'the end.' for name in ('one', 'two', 'three')}
-    sources = {name: source([['P', 1990, 101 + place]], citation=text, landing_page='not stated')
-               for place, (name, text) in enumerate(citations.items())}
+    sources = {name: source([['P', 1990, 101 + place]], citation=text, landing_page='not stated',
+                            redistribution='confirmed') for place, (name, text) in enumerate(citations.items())}
     ask = question('all', [need()], [f'{name}/count' for name in sources])
     package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
     rows = [list(row.values()) for row in package.provenance('sources.csv')]
@@ -477,16 +493,17 @@ def test_dictionary_says_where_a_name_comes_from_and_what_no_copy_means(females)
 
 
 def test_records_json_has_the_complete_records(females):
-    """Used and expected-to-be-refused records, with everything that the top of their file gives them."""
+    """Used and expected-to-be-refused records, and the one that contradicts two of them, with everything that the top
+    of their file gives them."""
     content = females.provenance_json('records.json')
     text = json.dumps(content, ensure_ascii=False)
     entries = content if isinstance(content, list) else content.get('records', content)
-    assert len(entries) == 5
+    assert len(entries) == 6
     values = leaves(content)
     for words in ('River-Office-stock', 'Lake-Archive-group', 'EFS', 'effective female spawners, in fish, summed over '
                   'the season', 'The column name says escapement, but the numbers are effective females.', 'proposed'):
         assert words in values, words
-    assert 'coast-digest' not in text
+    assert 'coast-digest/spawners' in text and 'stream-walks/adults' not in text
 
 
 def test_both_sides_of_a_contradiction_are_in_records_json_and_in_sources_csv(tmp_path):
@@ -500,6 +517,61 @@ def test_both_sides_of_a_contradiction_are_in_records_json_and_in_sources_csv(tm
     assert [one['id'] for one in package.provenance_json('records.json')] == ['north/count', 'south/count',
                                                                              'west/count']
     assert [row['source'] for row in package.provenance('sources.csv')] == ['north', 'south', 'west']
+
+
+@pytest.mark.parametrize('case', ['refused', 'another property'])
+def test_side_of_a_contradiction_that_the_question_does_not_read_is_in_the_provenance(tmp_path, case):
+    """The sheet said `Decide which meaning is right`, and the quotes of the other side were in no file."""
+    same, refused = numbers(1000), case == 'refused'
+    other = record(sex='female') if refused else record(base=RECRUITS)
+    sources = {'north': source(series('Bear', same)), 'south': source(series('Bear Lake', same), other),
+               'west': source(series('Elk', numbers(3000)))}
+    ask = question('all', [need(sex=['both'])], ['west/count'])
+    more = question('other', [need(sex='female') if refused else need(base=RECRUITS)], ['south/count'])
+    package = assert_passes(make_workspace(tmp_path, sources, [ask, more]).build('all')).package
+    assert package.counts('north/count') == {'contradicted': 12}
+    records = {one['id']: one for one in package.provenance_json('records.json')}
+    assert sorted(records) == ['north/count', 'south/count', 'west/count']
+    assert records['south/count']['review'] == 'proposed' and len(records['south/count']['sha256']) == 64
+    assert [row['source'] for row in package.provenance('sources.csv')] == ['north', 'south', 'west']
+
+
+@pytest.mark.parametrize('years, group', [(12, 'used'), (24, 'contradicted')])
+def test_holds_of_the_table_of_a_copy_are_in_the_package(tmp_path, years, group):
+    """An open table printed the numbers that a hold closes in another table. The package named the copy, and said that
+    no hold closes a row, so nobody would look."""
+    same = numbers(1000, years)
+    hold = {'where': f'"year" >= \'{1986 + years}\'', 'rows': 4, 'open_columns': [],
+            'why': 'A study tests its forecast.'}
+    sources = {'a': source(series('Bear', same)), 'c': source([['Elk', 1990, 77]]),
+               'b': source(series('Bear Lake', same), record(base=RECRUITS), holds=[hold])}
+    asks = [question('all', [need()], ['c/count']), question('other', [need(base=RECRUITS)], ['b/count'])]
+    package = assert_passes(make_workspace(tmp_path, sources, asks).build('all')).package
+    assert package.counts('a/count') == {group: years}
+    line = 'closed by hold b/t#1 (columns that stay open: none): A study tests its forecast.'
+    assert f'- 4 rows: {line}' in package.readme.splitlines() and 'No hold closes' not in package.readme
+    assert [row['rows'] for row in package.provenance('left_out.csv') if row['reason'] == line] == ['4']
+
+
+def test_sheet_says_that_no_hold_closes_a_row_only_of_the_tables_that_it_names(tmp_path):
+    hold = {'where': '"pop" = \'Bear\'', 'rows': 1, 'open_columns': [], 'why': 'Closed for a test.'}
+    sources = {'a': source([['Elk', 1990, 77]]),
+               'b': source([['Bear', 1990, 78], ['Elk', 1990, 79]], record(base=RECRUITS), holds=[hold])}
+    asks = [question('all', [need()], ['a/count']), question('other', [need(base=RECRUITS)], ['b/count'])]
+    package = assert_passes(make_workspace(tmp_path, sources, asks).build('all')).package
+    assert '- No hold closes a row of a table that this package names.' in package.readme.splitlines()
+
+
+@pytest.mark.parametrize('blank', [4, 12])
+def test_population_that_is_not_stated_is_counted(tmp_path, blank):
+    """The sheet said `Not stated by the source: nothing` for a table whose rows have no population."""
+    rows = [['' if step < blank else 'Bear', year, value]
+            for step, (_, year, value) in enumerate(series('Bear', numbers(1000)))]
+    package = assert_passes(make_workspace(tmp_path, {'a': source(rows)}, [question('all', [need()], ['a/count'])])
+                            .build('all')).package
+    assert f'Not stated by the source: population: {blank} rows.' in package.readme.splitlines()
+    assert Counter((row['population'], row['not_stated']) for row in package.table('fish')) == Counter(
+        ('', 'population') if step < blank else ('Bear', 'none') for step in range(12))
 
 
 def test_build_json_names_every_input(females, fixture_workspace):
@@ -677,8 +749,9 @@ def test_reading_sheet_has_each_count_in_the_line_that_says_what_it_counts(packa
             'for this stock and year',
             'Not stated by the source: made_by: 63 rows; origin: 44 rows; adjustment: 5 rows; maturity: 5 rows; scale: '
             '5 rows; sex: 5 rows.',
-            'Left out: contradicted: 12 rows; other species: 2 rows; value missing: 2 rows; left out by the record: '
-            '1 rows; no year: 1 rows. See left_out.csv.',
+            'Left out of the records that are not refused: contradicted: 12 rows; species not accepted: the source '
+            'states another one: 2 rows; value missing: 2 rows; left out by the record: 1 rows; no year: 1 rows. See '
+            'left_out.csv, which also has the rows of the refused records.',
             '## Table units: 35 rows'):
         assert line in lines, line
 
@@ -761,6 +834,8 @@ def test_joined_table_says_that_it_has_no_marks(tmp_path, same_source):
     words = 'are marked only in the tables of the two needs'
     description, = [row['description'] for row in package.metadata('tables') if row['table_id'] == 'units']
     assert words in description and words in package.readme
+    between = 'An overlap between the left and the right number is marked in no table'
+    assert between in description and between in package.readme
     assert len(package.table('units')) == (1 if same_source else 2)
     assert ('A left number stands one time for each source of its right number.' in package.readme) is not same_source
 

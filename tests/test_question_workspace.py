@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from pathlib import Path
 
 import pytest
 from question_package_helpers import (CATCH, LENGTH, RECRUITS, RELEASES, ROOT, SHARE, SPAWNERS, assert_fault,
@@ -204,8 +205,9 @@ def test_table_with_a_hold_is_no_document_of_another_source(tmp_path, case, word
     assert 'the quote' not in result.text
 
 
+@pytest.mark.parametrize('fault', ['unknown key', 'tables as a list'])
 @pytest.mark.parametrize('words', ['Closed Creek', 'Closed Crick'], ids=['right', 'wrong'])
-def test_new_edition_of_a_table_is_no_document_if_its_source_has_a_fault(tmp_path, words):
+def test_new_edition_of_a_table_is_no_document_if_its_source_has_a_fault(tmp_path, words, fault):
     """The bytes are not the pinned ones, so only the path in sources.toml says that the file is a table."""
     guess = record()
     guess['evidence'][0] |= {'says': words, 'in': 'leak'}
@@ -214,7 +216,10 @@ def test_new_edition_of_a_table_is_no_document_if_its_source_has_a_fault(tmp_pat
     table = workspace.path('sources/alpha/t.csv')
     table.write_text(table.read_text(encoding='utf-8') + 'New Creek,1991,42\n', encoding='utf-8')
     data = tomllib.loads(workspace.read('sources.toml'))
-    data['alpha']['unknown'] = 'x'
+    if fault == 'unknown key':
+        data['alpha']['unknown'] = 'x'
+    else:
+        data['alpha']['tables'] = [*data['alpha']['tables'].values()]
     data['beta']['folder'] = 'sources'
     for kind in ('tables', 'documents'):
         for entry in data['beta'][kind].values():
@@ -235,6 +240,37 @@ def test_file_of_the_workspace_is_no_file_of_a_publisher(workspace, file):
         'file = "sources/coast-digest/spawners.csv"').replace('file = "notes.txt"', f'file = "{file}"'))
     workspace.pin()
     assert_fault(workspace.check(), 'coast-digest', 'notes', 'a file of this workspace is no file of a publisher')
+
+
+@pytest.mark.parametrize('file', ['holds.toml', 'records/a.toml', 'questions/all.toml'])
+def test_file_that_the_workspace_has_as_a_link_is_no_file_of_a_publisher(tmp_path, file):
+    """The link pointed to a file outside the workspace, and a source named that file as its document."""
+    workspace = make_workspace(tmp_path, {'a': source([['P', 1990, 41]])}, [question('all', [need()], ['a/count'])])
+    (tmp_path / 'approved').mkdir()
+    real = tmp_path / 'approved' / Path(file).name
+    shutil.move(workspace.path(file), real)
+    workspace.path(file).symlink_to(real)
+    data = tomllib.loads(workspace.read('sources.toml'))
+    data['a']['folder'] = '..'
+    data['a']['tables']['t']['file'] = 'workspace/sources/a/t.csv'
+    data['a']['documents'] = {'words': {'file': f'approved/{real.name}', 'sha256': sha256(real.read_bytes())}}
+    write_toml(workspace.path('sources.toml'), data)
+    assert_fault(workspace.check(), "source 'a'", 'words', 'a file of this workspace is no file of a publisher')
+
+
+@pytest.mark.parametrize('key', ['folder', 'file'])
+def test_path_with_a_nul_character_is_a_fault_of_its_source(tmp_path, key):
+    """The program stopped with an unexpected error, and the fault of the other source was not listed."""
+    made = {name: source([['P', 1990, 41 + place]]) for place, name in enumerate('ab')}
+    workspace = make_workspace(tmp_path, made, [question('all', [need()], ['a/count'])])
+    data = tomllib.loads(workspace.read('sources.toml'))
+    place = data['a'] if key == 'folder' else data['a']['tables']['t']
+    place[key] += chr(0)
+    data['b']['unknown'] = 'x'
+    write_toml(workspace.path('sources.toml'), data)
+    result = workspace.check()
+    assert_fault(result, "source 'a'", f'{key}: the text has a NUL character')
+    assert_fault(result, "source 'b'", 'unknown')
 
 
 @pytest.mark.parametrize('line', ['<p>{words}</p><img src="data:image/png;base64,{long}">', '"{words} {long}"'])

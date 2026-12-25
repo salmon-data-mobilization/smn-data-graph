@@ -10,6 +10,7 @@ import warnings
 from collections import Counter
 from fractions import Fraction
 from importlib.metadata import version
+from itertools import permutations
 from pathlib import Path
 from urllib.parse import quote
 
@@ -21,10 +22,11 @@ from metasalmonpy import (sdp_schema, validate_salmon_datapackage, validate_sdp_
 from metasalmonpy.resource_types import format_number_token, numeric_token_lossy
 
 from question_package import sources
-from question_package.choose import GROUPS, NO_COPY, rules_of
+from question_package.choose import GROUPS, NO_COPY, by_key, named_rows, rules_of, species_keys
 from question_package.sources import blank
 from question_package.terms import LIMITS, NOT_TESTED, ROOT, Fault, det, factor, require, sha256_bytes
-from question_package.workspace import KEY, public, review_state, rule_id, state_of, stop_at, translate
+from question_package.workspace import (KEY, public, record_digest, review_state, rule_id, state_of, stop_at,
+                                        translate)
 
 PROVENANCE = 'reproducibility/provenance'
 LONGEST_CELL = 100_000
@@ -45,7 +47,8 @@ ONE_NUMBER = dict(
     description='One row is one number of one source for one population and year. Do not add the rows: see README.md.',
     observation_unit='one printed number of one source', observation_unit_iri='', primary_key='row_id')
 MARKS = ('Copies, overlaps and meanings that differ between rows are marked only in the tables of the two needs. Find '
-         'them by the row ids before you fit or add the pairs.')
+         'them by the row ids before you fit or add the pairs. An overlap between the left and the right number is '
+         'marked in no table: see the overlap rules in README.md.')
 ONE_PAIR = dict(description=f'One row is one pair of a left and a right number with the same key. {MARKS}',
                 observation_unit='one pair of numbers', observation_unit_iri='', primary_key='unit_id')
 ROLES = dict(row_id='identifier', unit_id='identifier', year='temporal')  # every other column starts as an attribute
@@ -64,12 +67,14 @@ TEXT = dict(
     printed_value='The number as the source prints it.',
     printed_unit='The unit in which the source prints the number.',
     source_words='The codes that the source prints for the facets that vary by row.',
-    not_stated='The facets that the source does not state for this row, or none.',
+    not_stated='What the source does not state for this row (parts of the meaning, the species, the population), or '
+    'none.',
     also_counted_in='Other records in this table that count the same fish as this row, or none. Do not add such rows. '
     '"not known": a key of an overlap rule is blank. A row of the other record that it could meet can then say none. '
     'A record in another table of the package is not named here: see the overlap rules in README.md.',
     same_numbers_as=f'Other series that print the same numbers. "{NO_COPY}" does not show that the evidence is '
     f'independent. The words also stand where the test could not run: see "not testable" in populations.csv. '
+    'A year in which a series has two rows with the same key is not compared. '
     'Only years in which both numbers are above 20 are counted.',
     source_flag='A flag or comment that the source prints for this row.',
     source_table='The table of the source.',
@@ -146,9 +151,10 @@ def data_table(ws, found):
         if used[f'm_{facet}'].nunique() > 1 or used[f'm_{facet}'].eq('?').any():
             t[facet] = used[f'm_{facet}'].map(shown)
     t['source_words'] = source_words(ws, used)
-    unknown = used[[f'm_{f}' for f in facets]].eq('?').assign(species=used['species'].eq('?')).to_numpy()
+    unknown = used[[f'm_{f}' for f in facets]].eq('?').assign(
+        species=used['species'].eq('?'), population=used['population'].isna()).to_numpy()
     kinds, which = np.unique(unknown, axis=0, return_inverse=True)
-    names = [*facets, 'species']
+    names = [*facets, 'species', 'population']
     texts = ['; '.join(f for f, u in zip(names, kind, strict=True) if u) or 'none' for kind in kinds]
     t['not_stated'] = np.array(texts, dtype=object)[which.ravel()]
     if used['also_counted_in'].ne('none').any():
@@ -297,7 +303,8 @@ def write_sdp(ws, result, tables, folder):
                         f'{name}: a cell of {column} is longer than 100,000 characters')
     used = used_sources(ws, result)
     licences = {ws.sources[s]['license'] for s in used}
-    licence = next(iter(licences)) if len(licences) == 1 and licences <= set(SDK_LICENCES) else ''
+    confirmed = all(ws.sources[s]['redistribution'] == 'confirmed' for s in used)
+    licence = next(iter(licences)) if confirmed and len(licences) == 1 and licences <= set(SDK_LICENCES) else ''
     years = pd.concat([t['year'] for t in tables.values()])
     dataset = dict(
         dataset_id=qid, title=question['ask'],
@@ -350,6 +357,8 @@ def left_out(ws, result):
         out.append([need, record, population, shown(species), reason, len(rows), ranges(rows['year'])])
 
     for name, found in result['needs'].items():
+        # The package names these records as copies. A hold of their tables can close the numbers of an open copy.
+        tables |= {ws.records[record]['_']['table'] for record in found['near']}
         rest = found['rows'][found['rows']['group'] != 'used']
         kinds = rest.groupby([*POPULATION, 'group', 'why'], dropna=False)
         for (record, population, species, group, why), part in kinds:
@@ -484,15 +493,18 @@ def write_provenance(ws, result, tables, folder):
     out.mkdir(parents=True)
     (out / 'question.toml').write_text(question['_']['text'], encoding='utf-8')
     decisions = [d for found in result['needs'].values() for d in found['decisions']]
-    # A record that lost all its rows is here too: a person can only judge a contradiction with both sides.
-    kept = sorted({d['record'] for d in decisions if d['verdict'] != 'refused'}
-                  | {item['record'] for item in question['expect'].get('refuse', [])})
-    states = {d['record']: (d['digest'], d['review']) for d in decisions}
-    records = [dict(public(ws.records[name]), sha256=states[name][0], review=states[name][1]) for name in kept]
+    # A person can only judge a contradiction with both sides. So a record that lost all its rows is here too, and so
+    # is the other side, also if it is refused or no need reads it.
+    kept = {d['record'] for d in decisions if d['verdict'] != 'refused'}
+    kept |= {record for d in decisions for record, _ in d.get('against', [])}
+    records = []
+    for name in sorted(kept | {item['record'] for item in question['expect'].get('refuse', [])}):
+        digest = record_digest(ws, ws.records[name])
+        state = review_state(ws, 'record', name, digest)[0]
+        records.append(dict(public(ws.records[name]), sha256=digest, review=state))
     det.write_json(out / 'records.json', records)
     rows = []
-    for table in sorted({ws.records[d['record']]['_']['table'] for d in decisions if d['verdict'] != 'refused'},
-                        key=lambda t: (t.source, t.name)):
+    for table in sorted({ws.records[name]['_']['table'] for name in kept}, key=lambda t: (t.source, t.name)):
         source = ws.sources[table.source]
         documents = '; '.join(f'{entry["file"]} {entry["sha256"]}' for _, entry in sorted(source['documents'].items()))
         rows.append(dict(
@@ -589,13 +601,25 @@ def top(counter, limit=8):
     return '; '.join([f'{name}: {n} rows' for name, n in items[:limit]] + more)
 
 
-def two_tables(result, rule):
-    """A sentence for the parts of a rule that are in another table than their whole. A rule works inside one table."""
-    tables, whole = [set(f['used']['record']) for f in result['needs'].values() if len(f['used'])], rule['whole']
-    apart = [part for part in rule['part'] if any(part in t for t in tables) and any(whole in t for t in tables)
-             and not any({part, whole} <= t for t in tables)]
-    return (f' Here {whole} is in another table than {" and ".join(apart)}, so for them this rule leaves no row '
-            'out and marks no row. The tables count the same fish.' if apart else '')
+def two_tables(ws, result, rule):
+    """A sentence for each two tables, one with the part and one with the whole: a rule works inside one table.
+
+    It stands only for used rows that meet by the keys of the rule. A row of the part that has its whole in its own
+    table has its mark there.
+    """
+    def keys(found, part, name):
+        rows = found['used'][found['used']['record'] == name]
+        return {*by_key(species_keys(ws, rule, part, named_rows(rule, name, rows)), rule['on'])}
+
+    out = []
+    for (one, near), (other, far) in permutations(result['needs'].items(), 2):
+        parts = [part for part in rule['part']
+                 if (keys(near, part, part) & keys(far, part, rule['whole'])) - keys(near, part, rule['whole'])]
+        if parts:
+            out.append(f' Table {one} has rows of {" and ".join(parts)}, and table {other} has rows of '
+                       f'{rule["whole"]} for the same keys. This rule marks nothing between these two tables, and they '
+                       f'{"can " if rule.get("partly") else ""}count the same fish.')
+    return ''.join(out)
 
 
 def table_sheet(ws, found, table):
@@ -647,7 +671,8 @@ def table_sheet(ws, found, table):
     refused = [f'- {d["record"]}: {d["reason"]}' for d in found['decisions'] if d['verdict'] == 'refused']
     out += ['', 'Sources refused:', *(capped(refused, 12, 'decisions.csv') or ['- none'])]
     rest = found['rows'][found['rows']['group'] != 'used']
-    unused = [f'- {d["record"]}: {d["verdict"]}: {top(Counter(rest["group"][rest["record"] == d["record"]]))}'
+    unused = [f'- {d["record"]}: {d["verdict"]}: '
+              + (d['reason'] or top(Counter(rest['group'][rest['record'] == d['record']])))
               for d in found['decisions'] if d['verdict'] != 'refused' and not d.get('used')]
     if unused:
         out += ['', 'Sources with no row in the package:', *capped(unused, 12, 'decisions.csv')]
@@ -658,7 +683,8 @@ def table_sheet(ws, found, table):
                    'A relative row shows change in one place only. It is not a number of fish.')
     if 'm_made_by' in used:
         out.append(f'How the numbers were made: {rows_of_each("made_by")}.')
-    out.append(f'Left out: {top(Counter(rest["group"])) or "no open row"}. See left_out.csv.')
+    out.append(f'Left out of the records that are not refused: {top(Counter(rest["group"])) or "no open row"}. '
+               'See left_out.csv, which also has the rows of the refused records.')
     # The names are counted inside each source: two sources can name the same fish in different words. For the warning
     # the names of each year are compared, and not their number: a set of the same size can have other populations.
     decades = used.assign(decade=(used['year'].astype(int) // 10) * 10).groupby(['source', 'decade'])['population']
@@ -716,10 +742,11 @@ def reading_sheet(ws, result, tables, review_digest, left):
             '',
         ]
     holds = [f'- {row[5]} rows: {row[4]}' for row in left if row[4].startswith('closed by hold')]
-    none = ['- No hold closes a row of the tables that were read.']
+    none = ['- No hold closes a row of a table that this package names.']
     out += ['## Rows with closed cells', '', *(capped(holds, 12, 'left_out.csv') or none)]
+    partly = ' Only partly: some fish of the part can be outside the whole, and the sums were not compared.'
     rules = [f'- {rule_id(rule)} ({state_of(ws, "within", rule_id(rule), rule)}): {rule["why"]}'
-             + two_tables(result, rule) for rule in rules_of(ws, result)]
+             + (partly if rule.get('partly') else '') + two_tables(ws, result, rule) for rule in rules_of(ws, result)]
     out += ['', '## Overlap rules that name these records', '', *(rules or ['- none'])]
     contradicted = any(found['rows']['group'].eq('contradicted').any() for found in result['needs'].values())
     parts = Counter(record for found in result['needs'].values() if len(found['used'])

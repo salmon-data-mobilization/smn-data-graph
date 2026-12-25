@@ -15,8 +15,8 @@ from question_package.terms import FACETS, factor, require
 from question_package.workspace import apart_from_year, digest_of, record_digest, review_state, rule_id, translate
 
 GROUPS = (
-    'left out by the record', 'value missing', 'no year', 'other species', 'facet not accepted', 'contradicted',
-    'parts larger than their whole', 'inside a whole', 'used',
+    'left out by the record', 'value missing', 'no year', 'species not accepted', 'facet not accepted',
+    'contradicted', 'parts larger than their whole', 'inside a whole', 'used',
 )
 TESTED = ('abundance', 'catch', 'recruits')
 DIFFER = ('property', 'stage', 'sex', 'adjustment', 'origin', 'maturity', 'fishery', 'statistic', 'unit', 'year_basis')
@@ -201,7 +201,7 @@ def number_test(ws):
             rows = rows[(rows['group'] == '') & ~rows['species'].isin(['?', 'other']) & rows['population'].notna()]
             parts.append(rows.assign(record=name, x=rows['number'].astype(float), place=rows.index))
     names, contradicted = {}, {}
-    ws.twins = dict(names=names, contradicted=contradicted, tested=set(), against={})
+    ws.twins = dict(names=names, contradicted=contradicted, tested=set(), against={}, near={})
     if not parts:
         return ws.twins
     data = pd.concat(parts, ignore_index=True)
@@ -244,6 +244,7 @@ def number_test(ws):
             record, population, part, _ = series.loc[other]
             label = f'{record} | {population}{" / " + part if part else ""} ({same} of {shared} years)'
             names.setdefault(tuple(series.loc[one]), []).append(label)
+            ws.twins['near'].setdefault(tuple(series.loc[one]), set()).add(record)
     contradictions(ws, data, series, years, contradicted)
     return ws.twins
 
@@ -301,14 +302,14 @@ def contradictions(ws, data, series, years, contradicted):
                 left -= equal[x, y]
         return len(left) < 10
 
-    for sa, sb in sorted(apart_in):
+    for sa, sb in sorted(pair for pair, apart in apart_in.items() if apart):
         a, b = (ws.records[series.loc[s, 'record']] for s in (sa, sb))
         if a['source'] != b['source'] and not explained(sa, sb) and not explained(sb, sa):
             record, population, _, _ = series.loc[sb]
             facets = ', '.join(differ[sa, sb])
             text = f'contradicted: {record} | {population} prints the same numbers with another {facets}'
             contradicted.setdefault(tuple(series.loc[sa]), []).append(text)
-            ws.twins['against'].setdefault(tuple(series.loc[sa]), set()).add(f'{record} ({facets})')
+            ws.twins['against'].setdefault(tuple(series.loc[sa]), set()).add((record, facets))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -335,7 +336,8 @@ def rows_of(ws, need, record):
     free = d['group'] == ''
     wanted = need['species']
     other = (d['species'] == 'other') | (False if wanted == 'any' else ~d['species'].isin(wanted))
-    d.loc[free & other, 'group'] = 'other species'
+    d.loc[free & other, 'group'] = 'species not accepted: the source states another one'
+    d.loc[free & other & d['species'].eq('?'), 'group'] = 'species not accepted: not stated by the source'
     for facet in FACETS:
         if facet in info['by_row'] and need[facet] != 'any':
             d.loc[(d['group'] == '') & ~d[f'm_{facet}'].isin(need[facet]), 'group'] = f'facet not accepted: {facet}'
@@ -413,7 +415,7 @@ def apply_overlap(ws, question, d):
 def select_need(ws, question, need, records):
     """Judge the records of one need and put each open row in exactly one group."""
     twins = number_test(ws)
-    decisions, frames = [], []
+    decisions, frames, near = [], [], set()
     for record in records:
         reasons = judge(ws, need, record)
         rows = record['_']['rows']
@@ -424,6 +426,8 @@ def select_need(ws, question, need, records):
         else:
             frames.append(rows_of(ws, need, record))
         entry['reason'] = '; '.join(entry['reasons'])
+        if not reasons and not len(rows):
+            entry['reason'] = 'no open row' + (': holds close all its rows' if record['_']['table'].holds else '')
         decisions.append(entry)
     names = ['row_id', 'record', 'group', 'value', 'population', 'species', 'year', 'part', 'region']
     d = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=names)
@@ -432,6 +436,7 @@ def select_need(ws, question, need, records):
         d['same_numbers_as'] = ['; '.join(sorted(twins['names'].get(k, []))) or NO_COPY for k in keys]
         d['why'] = ['; '.join(sorted(set(twins['contradicted'].get(k, [])))) for k in keys]
         d['against'] = [twins['against'].get(k, set()) for k in keys]
+        near = set().union(*(twins['near'].get(k, ()) for k in keys))
         d.loc[d['group'] != '', 'why'] = ''  # a row that is out for another cause keeps that cause
         d.loc[d['why'] != '', 'group'] = 'contradicted'
         d = apply_overlap(ws, question, d)
@@ -447,7 +452,8 @@ def select_need(ws, question, need, records):
             require(sum(groups.values()) == entry['open_rows'], f'{entry["record"]}: the groups of rows do not add up')
         entry['digest'] = record_digest(ws, ws.records[entry['record']])
         entry['review'] = review_state(ws, 'record', entry['record'], entry['digest'])[0]
-    return dict(need=need, decisions=decisions, rows=d,
+    # `near`: the records that the number test names for a row of the need, also if no need reads them.
+    return dict(need=need, decisions=decisions, rows=d, near=near,
                 used=d[d['group'] == 'used'].sort_values(['record', 'source_record']) if len(d) else d)
 
 
@@ -546,6 +552,7 @@ def verdict_lines(result):
         for d in found['decisions']:
             counts = {group: d.get(group.replace(' ', '_')) for group in GROUPS}
             rows = ', '.join(f'{group} {n}' for group, n in counts.items() if n)
-            other = f'; same numbers with another meaning: {", ".join(d["against"])}' if d.get('against') else ''
+            against = ', '.join(f'{record} ({facets})' for record, facets in d.get('against', []))
+            other = f'; same numbers with another meaning: {against}' if against else ''
             yield (f'{name}: {d["record"]}: {d["verdict"]}: {d["reason"] or rows}; digest {d["digest"]}; '
                    f'{d["review"]}{other}')

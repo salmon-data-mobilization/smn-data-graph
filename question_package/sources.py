@@ -180,17 +180,19 @@ def read_sources(workspace):
 
 def own_file(workspace, path):
     """True for a file that the program reads as a part of the workspace, for example holds.toml or a record file."""
-    folder, name = path.resolve().parent, path.resolve().name
-    return folder == workspace.resolve() and name in TOP or folder in [(workspace / part).resolve()
-                                                                       for part in ('records', 'questions')]
+    path, folders = path.resolve(), [workspace / part for part in ('records', 'questions')]
+    read = [*(workspace / name for name in TOP), *(file for folder in folders for file in folder.glob('*.toml'))]
+    # Such a file can be a link to a file in another folder.
+    return path.parent in [folder.resolve() for folder in folders] or path in [file.resolve() for file in read]
 
 
 def table_files(workspace, source):
     """The files that a source names as its tables, also if the source has a fault. None of them can be a document."""
     tables = source.get('tables') if isinstance(source, dict) else None
-    entries = tables.values() if isinstance(tables, dict) else ()
-    return {(workspace / str(source.get('folder')) / str(entry.get('file'))).resolve()
-            for entry in entries if isinstance(entry, dict)}
+    entries = tables.values() if isinstance(tables, dict) else tables if isinstance(tables, list) else ()
+    paths = [workspace / str(source.get('folder')) / str(entry.get('file'))
+             for entry in entries if isinstance(entry, dict)]
+    return {path.resolve() for path in paths if '\0' not in str(path)}  # locate_source names a NUL as a fault
 
 
 def locate_source(workspace, name, source):

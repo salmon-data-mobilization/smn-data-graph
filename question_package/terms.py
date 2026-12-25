@@ -81,6 +81,7 @@ def read_toml(file, name):
 def text(value, where):
     """A nonblank string of one line or more; blank text would read as 'not given' without a word."""
     require(isinstance(value, str) and value.strip(), f'{where}: expected text that is not blank')
+    require('\0' not in value, f'{where}: the text has a NUL character')  # no path can have one
     return value
 
 

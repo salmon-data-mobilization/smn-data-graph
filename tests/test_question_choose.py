@@ -191,8 +191,40 @@ def test_question_with_none_shows_every_record_also_if_a_row_decides(tmp_path):
     ask = question('all', [need(species=['chum'])], [])
     ask['expect'] = {'use': [], 'none': 'No source has chum.'}
     result = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all'))
-    assert 'a/count: accepted, but no row is used: other species 2' in result.text
+    assert 'a/count: accepted, but no row is used: species not accepted 2' in result.text
     assert 'b/count: refused: species' in result.text
+
+
+def test_row_whose_species_is_not_stated_is_not_called_another_species(tmp_path):
+    """The reading sheet said `other species` for four years of sockeye whose species cell is blank."""
+    fish = ['sockeye'] * 6 + [''] * 4 + ['chum'] * 2
+    rows = [[*row, one] for row, one in zip(series('Bear', numbers(1001)), fish, strict=True)]
+    sources = {'a': source(rows, record(keys={'species': 'kind'}), columns=('pop', 'year', 'n', 'kind'))}
+    ask = question('all', [need(species=['sockeye'])], ['a/count'])
+    package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
+    assert package.counts('a/count') == {'species': 6, 'used': 6}
+    silent, another = (f'species not accepted: {why}'
+                       for why in ('not stated by the source', 'the source states another one'))
+    assert {(row['species'], row['reason'], row['rows']) for row in package.provenance('left_out.csv')} == {
+        ('not_stated', silent, '4'), ('chum', another, '2')}
+    assert f'refused: {silent}: 4 rows; {another}: 2 rows. See left_out.csv' in package.readme
+
+
+@pytest.mark.parametrize('case', ['closed', 'only a header'])
+def test_record_without_an_open_row_says_so(tmp_path, case):
+    """The reason was empty: `accepted, but no row is used: ;`."""
+    hold = {'where': '"pop" = \'P\'', 'rows': 2, 'open_columns': [], 'why': 'Closed for a test.'}
+    none = source([['P', 1990, 41], ['P', 1991, 42]], holds=[hold]) if case == 'closed' else source([])
+    words = 'accepted, but no row is used: no open row' + (': holds close all its rows' if case == 'closed' else '')
+    alone = make_workspace(tmp_path / 'alone', {'a': none}, [question('all', [need()], ['a/count'])]).build('all')
+    assert alone.code == 2 and f'fish: a/count: {words}; digest ' in alone.text
+    sources = {'a': none, 'b': source([['Q', 1990, 43]])}
+    workspace = make_workspace(tmp_path / 'both', sources, [question('all', [need()], ['b/count'])])
+    package = assert_passes(workspace.build('all')).package
+    assert f'- a/count: {words}' in package.readme.splitlines()
+    assert words.endswith(package.decision('a/count')['reason']) and package.decision('a/count')['reason']
+    assert [one['id'] for one in package.provenance_json('records.json')] == ['a/count', 'b/count']
+    assert [row['source'] for row in package.provenance('sources.csv')] == ['a', 'b']
 
 
 def test_record_in_use_that_does_not_fit_shows_its_reason(tmp_path):
@@ -791,6 +823,19 @@ def test_years_with_few_fish_are_not_counted_and_the_package_says_so(tmp_path):
         'Only years in which both numbers are above 20 are counted.')
 
 
+def test_years_with_two_rows_are_not_compared_and_the_package_says_so(tmp_path):
+    """The two sources print the same rows for 20 years. In 11 of them there is a second visit to the stock."""
+    values, second = numbers(5001, 20), numbers(9001, 11)
+    rows = {name: [*series(name, values), *series(name, second)] for name in 'PQ'}
+    sources = {'a': source(rows['P'], record(row='one visit to the stock')),
+               'b': source(rows['Q'], record(row='one visit to the stock', sex='female'))}
+    package = assert_passes(make_workspace(tmp_path, sources, [question('all', [need()], ['a/count'])]).build('all')
+                            ).package
+    assert {row['same_numbers_as'] for row in package.rows_of('fish', 'a/count')} == {'b/count | Q (9 of 9 years)'}
+    assert ('A year in which a series has two rows with the same key is not compared.'
+            in package.column('fish', 'same_numbers_as')['column_description'])
+
+
 def test_row_of_a_contradicted_series_that_is_out_for_another_cause_keeps_that_cause(tmp_path):
     """A blank cell was listed in left_out.csv as `contradicted`, and `value missing` was not there."""
     values = numbers(5001)
@@ -1374,10 +1419,63 @@ def test_rule_between_two_tables_says_that_it_marks_nothing(tmp_path):
     assert [row['also_counted_in'] for row in package.table('stocks')] == ['book/stock', 'book/sport', 'none']
     text = package.column('stocks', 'also_counted_in')['column_description']
     assert text.startswith('Other records in this table that count') and 'in another table of the package' in text
+    inside, apart = rule_lines(package)
+    assert apart.endswith(' Table stocks has rows of book/stock and book/sport, and table regions has rows of '
+                          'book/region for the same keys. This rule marks nothing between these two tables, and they '
+                          'count the same fish.')
+    assert inside.startswith('- book/sport in book/stock (') and 'Table ' not in inside
+
+
+def rule_lines(package):
+    """The lines of the reading sheet about the overlap rules."""
     rules = package.readme.split('## Overlap rules that name these records')[1]
-    inside, apart = [line for line in rules.splitlines() if line.startswith('- book/')]
-    assert 'Here book/region is in another table than book/stock and book/sport, so for them this rule' in apart
-    assert inside.startswith('- book/sport in book/stock (') and 'another table' not in inside
+    return [line for line in rules.splitlines() if line.startswith('- book/')]
+
+
+@pytest.mark.parametrize('case', ['default', 'mark', 'partly'])
+def test_rule_that_works_in_one_table_can_mark_nothing_in_another(tmp_path, case):
+    """The rule took three rows out of the first table. The sheet said that it leaves no row out, for the second one."""
+    rows = [['P', 1990 + step, 100 + step, 10 + step] for step in range(3)]
+    made = {'book': source(rows, record('total', base=CATCH, column='total'),
+                           record('sport', base=CATCH, column='sport', fishery='sport'),
+                           columns=('pop', 'year', 'total', 'sport'))}
+    ask = question('catch', [need('any_gear', base=CATCH), need('sport_only', base=CATCH, fishery='sport'),
+                             need('all_gear', base=CATCH, fishery='all')],
+                   ['book/total', 'book/sport'], **({'overlap': 'mark'} if case == 'mark' else {}))
+    rules = [rule('sport', 'total', **({'partly': True} if case == 'partly' else {}))]
+    package = assert_passes(make_workspace(tmp_path, made, [ask], rules).build('catch')).package
+    inside = package.counts('book/sport', need='any_gear')
+    assert inside == ({'inside': 3} if case == 'default' else {'used': 3})
+    line, = rule_lines(package)
+    start = '- book/sport in book/total (proposed): total has sport.'
+    partly = ' Only partly: some fish of the part can be outside the whole, and the sums were not compared.'
+    # In the first table a row of the part that stays has its mark, so nothing is said about it and the third table.
+    assert line == start + (partly if case == 'partly' else '') + ''.join(
+        f' Table sport_only has rows of book/sport, and table {other} has rows of book/total for the same keys. This '
+        f'rule marks nothing between these two tables, and they {"can " if case == "partly" else ""}count the same '
+        'fish.' for other in ('any_gear', 'all_gear'))
+
+
+@pytest.mark.parametrize('case', ['two species', 'another population'])
+def test_two_tables_with_other_fish_do_not_count_the_same_fish(tmp_path, case):
+    """The sheet compared only the names of the records. One table had only sockeye, and the other one only chum."""
+    one, two = ('sockeye', 'chum') if case == 'two species' else ('sockeye', 'sockeye')
+    rows = [[pop, 1990 + step, fish, 100 + step, 10 + step, gear] for step in range(3)
+            for pop, gear in (('Seymour', 'net'), ('Fraser', 'rod')) for fish in sorted({one, two})]
+    keys = {'species': 'fish'}
+    sport = record('sport', base=CATCH, column='sport', keys=keys, sex='=sexes',
+                   codes={'sex': {'net': 'both', 'rod': 'female'}}, level='stream')
+    made = {'book': source(rows, record('total', base=CATCH, column='total', keys=keys), sport,
+                           columns=('pop', 'year', 'fish', 'total', 'sport', 'sexes'))}
+    other = case == 'another population'
+    sexes = {'sex': 'female'} if other else {}
+    ask = question('catch', [need('streams', base=CATCH, level='stream', species=[one], **sexes),
+                             need('stocks', base=CATCH, species=[two])], ['book/total', 'book/sport'])
+    rules = [rule('sport', 'total', **({'population': 'Seymour'} if other else {}))]
+    package = assert_passes(make_workspace(tmp_path, made, [ask], rules).build('catch')).package
+    assert {row['population'] for row in package.table('streams')} == ({'Fraser'} if other else {'Fraser', 'Seymour'})
+    line, = rule_lines(package)
+    assert line.endswith(': total has sport.')
 
 
 def test_rule_names_exact_records_and_a_rule_can_name_one_population(tmp_path):
