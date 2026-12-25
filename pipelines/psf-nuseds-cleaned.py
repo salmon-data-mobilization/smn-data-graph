@@ -180,22 +180,30 @@ CUBE_COLS = [
     ("Year", "temporal", "integer", None, "Analysis year", "NuSEDS analysis (return/spawning) year."),
     ("ESTIMATE_CLASSIFICATION", "categorical", "string", None, "Estimate classification",
      "NuSEDS estimate classification of the contributing stream estimates ('MISSING' where blank)."),
-    ("spawner_abundance", "measurement", "number", INDIV, "Spawner abundance (sum of stream MAX_ESTIMATE)",
-     "Sum of MAX_ESTIMATE over the CU's stream sites with a non-missing estimate of this classification in this year. Not infilled or expanded; NOT the PSE CU-level spawner abundance."),
+    ("spawner_abundance", "measurement", "number", INDIV, "Sum of stream MAX_ESTIMATE",
+     "Sum of MAX_ESTIMATE over the CU's stream sites with a non-missing estimate of this classification in this year. Not always a spawner count: a MAX_ESTIMATE value can also count removed fish or the total return to the river. Not infilled or expanded; NOT the PSE CU-level spawner abundance."),
     ("n_sites", "measurement", "integer", NUM, "Number of stream sites",
      "Number of PSE stream sites (streamid) contributing a non-missing MAX_ESTIMATE."),
 ]
 
 SPAWNER_COLS = {  # columns given term gcdfo:SpawnerAbundance, with extra constraint gaps
-    "NATURAL_ADULT_SPAWNERS": ["adult life stage", "natural (in-river) spawning, excludes broodstock removals"],
+    "NATURAL_ADULT_SPAWNERS": ["adult (not a jack) maturity class", "natural (in-river) spawning, excludes broodstock removals"],
     "NATURAL_JACK_SPAWNERS": ["jack (precocious male) maturity class", "natural (in-river) spawning, excludes broodstock removals"],
     "NATURAL_SPAWNERS_TOTAL": ["natural (in-river) spawning, excludes broodstock removals"],
     "Spawners": ["PSF-derived: NATURAL_SPAWNERS_TOTAL or sum of components"],
-    "MAX_ESTIMATE": [],
 }
-MAX_EST_MOD_GAP = ("maximum across alternative escapement fields",
-                   "MAX_ESTIMATE is the maximum over 8 NuSEDS fields (spawners, broodstock removals, other removals, "
-                   "total return to river), not a statistic over a sample; smn:MaximumStatisticalModifier would misstate it.")
+# Counts of salmon that are not always spawners. Their term is the parent class of gcdfo:SpawnerAbundance,
+# and they have no spawner constraint. smn:Abundance is their property, so it cannot also be their term.
+MIXED_COUNT_COLS = ("MAX_ESTIMATE", "spawner_abundance")
+MIXED_COUNT_GAP = ("mixed count scope: spawners, removals or total return to river",
+                   "PSF defines MAX_ESTIMATE as the maximum of 8 NuSEDS fields, and spawner_abundance sums it over stream "
+                   "sites. A value can therefore count spawners, removed fish or the total return to the river, so "
+                   "smn:SpawnerStageContext is not true of every value. A term would have to say that a value can be any "
+                   "of these counts, and name them. Without such a term, each MAX_ESTIMATE value would have to name the "
+                   "NuSEDS field that it comes from.")
+MAX_EST_MOD_GAP = ("maximum across alternative NuSEDS count fields",
+                   "PSF defines MAX_ESTIMATE as the maximum of 8 NuSEDS fields (spawners, broodstock removals, other removals, "
+                   "total return to river), not as a statistic over a sample; smn:MaximumStatisticalModifier would misstate it.")
 
 
 def log(msg: str) -> None:
@@ -365,10 +373,12 @@ def build_dict(spec, table: str, psf_meta: dict) -> pd.DataFrame:
                      "required": name in ("ACT_ID", "IndexId", "GFE_ID", "Year", "POP_ID") if table == MAIN_T else role in ("identifier", "temporal"),
                      "property_iri": None, "entity_iri": None, "constraint_iri": None, "statistical_modifier_iri": None})
     df = pd.DataFrame(rows)
-    sa = (df.column_name.isin(SPAWNER_COLS.keys()) if table == MAIN_T else df.column_name.eq("spawner_abundance"))
-    df.loc[sa, ["term_iri", "term_type", "property_iri", "entity_iri", "constraint_iri"]] = [
-        NS["gcdfo"] + "SpawnerAbundance", "owl_class", NS["smn"] + "Abundance",
-        NS["smn"] + "SalmonGroup", NS["smn"] + "SpawnerStageContext"]
+    spawners, mixed = df.column_name.isin(SPAWNER_COLS), df.column_name.isin(MIXED_COUNT_COLS)
+    df.loc[spawners | mixed, ["term_type", "property_iri", "entity_iri"]] = [
+        "owl_class", NS["smn"] + "Abundance", NS["smn"] + "SalmonGroup"]
+    df.loc[spawners, ["term_iri", "constraint_iri"]] = [
+        NS["gcdfo"] + "SpawnerAbundance", NS["smn"] + "SpawnerStageContext"]
+    df.loc[mixed, "term_iri"] = NS["smn"] + "ObservedRateOrAbundance"
     if table == MAIN_T:
         df.loc[df.column_name == "SPECIES", ["term_iri", "term_type"]] = ["http://rs.tdwg.org/dwc/terms/scientificName", "property"]
     return df
@@ -377,10 +387,12 @@ def build_dict(spec, table: str, psf_meta: dict) -> pd.DataFrame:
 def decompositions(dict_df: pd.DataFrame) -> pd.DataFrame:
     rows = []
     gcdfo_v = "gcdfo main @ GitHub (owl:versionInfo 0.0.9)"
-    for _, r in dict_df.loc[dict_df.term_iri == NS["gcdfo"] + "SpawnerAbundance"].iterrows():
+    for _, r in dict_df.loc[dict_df.property_iri.notna()].iterrows():
+        scope = (("gap", "", *MIXED_COUNT_GAP) if r.column_name in MIXED_COUNT_COLS else
+                 ("matched", NS["smn"] + "SpawnerStageContext", "Spawner stage context", ""))
         comps = [("property", "matched", NS["smn"] + "Abundance", "Abundance", ""),
                  ("entity", "matched", NS["smn"] + "SalmonGroup", "Salmon group", "Each value counts a group of salmon, not one fish."),
-                 ("constraint", "matched", NS["smn"] + "SpawnerStageContext", "Spawner stage context", "")]
+                 ("constraint", *scope)]
         extra = SPAWNER_COLS.get(r.column_name, [])
         for g in extra:
             comps.append(("constraint", "gap", "", g, f"No smn/gcdfo concept found for '{g}'."))
@@ -397,11 +409,15 @@ def decompositions(dict_df: pd.DataFrame) -> pd.DataFrame:
                 src, sv, su = "salmon-domain-ontology (smn)", "local flattened build checked 2026-10-22", "https://w3id.org/smn"
             else:
                 src, sv, su = "salmon-demo-corpus gap review", "2026-10-22", C.BASE
-            # Two choices were made after that review: the entity, and the wording of the jack gap.
+            # Made after that review: the entity, the mixed count gap, and the wording of three other gaps.
             if iri == NS["smn"] + "SalmonGroup":
                 sv = "main 3efeb85 checked 2026-12-24"
             elif label.startswith("jack "):
                 sv = "2026-10-22, reworded 2026-12-24"
+            elif label.startswith("adult ") or label == MAX_EST_MOD_GAP[0]:
+                sv = "2026-10-22, reworded 2026-12-25"
+            elif label == MIXED_COUNT_GAP[0]:
+                sv = "2026-12-25"
             rows.append({"dataset_id": DATASET_ID, "table_id": r.table_id, "column_name": r.column_name,
                          "measurement_concept_iri": r.term_iri, "component_order": i, "component_role": role,
                          "component_status": status, "component_relation": "", "related_component_order": "",
@@ -531,9 +547,9 @@ def stage_package() -> dict:
         "One row per NuSEDS population (IndexId) x stream (GFE_ID) x analysis year; all 90 source columns plus primary_enumeration_method.",
         "Escapement estimate", NS["smn"] + "EscapementEstimate", "ACT_ID"]
     tm.loc[CUBE_T, ["table_label", "description", "observation_unit", "observation_unit_iri", "primary_key"]] = [
-        "Spawner abundance by CU, year and estimate classification (corpus aggregate)",
+        "Sum of MAX_ESTIMATE by CU, year and estimate classification (corpus aggregate)",
         "Sum of MAX_ESTIMATE over stream sites, by PSE CU x year x NuSEDS estimate classification. Source of the RDF Data Cube.",
-        "Spawner abundance aggregate", NS["gcdfo"] + "SpawnerAbundance", "cuid,Year,ESTIMATE_CLASSIFICATION"]
+        "MAX_ESTIMATE aggregate", NS["smn"] + "ObservedRateOrAbundance", "cuid,Year,ESTIMATE_CLASSIFICATION"]
     tm = tm.reset_index()
     if PKG.exists() and not (PKG / "metadata").exists():
         pass
@@ -635,12 +651,12 @@ def stage_graph() -> dict:
         ("conservationUnit", "qb:DimensionProperty", "conservation unit", "Cube dimension: PSE Conservation Unit."),
         ("species", "qb:DimensionProperty", "species", "Cube dimension: species (NCBITaxon IRI)."),
         ("estimateClassification", "qb:DimensionProperty", "estimate classification", "Cube dimension: NuSEDS ESTIMATE_CLASSIFICATION code (mapped to gcdfo estimate types in the mappings graph)."),
-        ("spawnerAbundance", "qb:MeasureProperty", "spawner abundance", "Sum of stream-level MAX_ESTIMATE (not infilled or expanded)."),
+        ("spawnerAbundance", "qb:MeasureProperty", "sum of stream MAX_ESTIMATE", "Sum of stream-level MAX_ESTIMATE (not infilled or expanded). Not always a spawner count: a MAX_ESTIMATE value can also count removed fish or the total return to the river."),
         ("siteCount", "qb:MeasureProperty", "number of stream sites", "Number of stream sites contributing an estimate."),
         ("unitMeasure", "qb:AttributeProperty", "unit of measure", "QUDT unit of the measure."),
     ]:
         add_def(g, D + p, kind, label, comment, M)
-    g.add(D + "spawnerAbundance", "qb:concept", "gcdfo:SpawnerAbundance", M)
+    g.add(D + "spawnerAbundance", "qb:concept", "smn:Abundance", M)
     g.add(D + "conservationUnit", "rdfs:range", "gcdfo:ConservationUnit", M)
     g.add(D + "conservationUnit", "rdfs:subPropertyOf", "gcdfo:hasConservationUnit", M)
     g.add(D + "estimateClassification", "qb:codeList", C.BASE + "code/nuseds/estimate-classification", M)
@@ -718,7 +734,7 @@ def stage_graph() -> dict:
             g.add(col, D + "variable", var, M)
             g.add(var, "rdf:type", "iop:Variable", M)
             g.add(var, "rdfs:label", L(f"{r.column_label} ({r.column_name})", lang="en"), M)
-            g.add(var, "skos:broadMatch" if r.column_name != "spawner_abundance" else "skos:closeMatch", term, M)
+            g.add(var, "skos:broadMatch", term, M)
             rows = dec[(dec.table_id == r.table_id) & (dec.column_name == r.column_name)]
             pmap = {"property": "iop:hasProperty", "entity": "iop:hasObjectOfInterest",
                     "constraint": "iop:hasConstraint", "statistical_modifier": "iop:hasStatisticalModifier"}
@@ -890,7 +906,7 @@ def stage_graph() -> dict:
     qbds = f"{C.BASE}cube/{SLUG}/cu-year-spawners"
     dsd = f"{qbds}/structure"
     g.add(qbds, "rdf:type", "qb:DataSet", CB)
-    g.add(qbds, "rdfs:label", L("Spawner abundance by CU, species, year and estimate classification (PSF cleaned NuSEDS)", lang="en"), CB)
+    g.add(qbds, "rdfs:label", L("Sum of MAX_ESTIMATE by CU, species, year and estimate classification (PSF cleaned NuSEDS)", lang="en"), CB)
     g.add(qbds, "rdfs:comment", L("Sum of stream-level MAX_ESTIMATE; not infilled, not expanded; not the PSE CU-level abundance series.", lang="en"), CB)
     g.add(qbds, "qb:structure", dsd, CB)
     g.add(qbds, "prov:wasDerivedFrom", f"{DS}/table/{CUBE_T}", CB)
