@@ -15,7 +15,7 @@ PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX smn: <https://w3id.org/smn/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> . }
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty?/rdf:type?/rdfs:subClassOf* smn:Abundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> . }
 """ ] .
 
 :Record sh:property :Variable .
@@ -38,7 +38,7 @@ PREFIX sd: <https://w3id.org/salmon-demo-corpus/code/evidence-status/>
 PREFIX smn: <https://w3id.org/smn/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
 SELECT DISTINCT ?this WHERE {
-  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
+  ?this sosa:observedProperty ?v . ?v iadopt:hasProperty?/rdf:type?/rdfs:subClassOf* smn:Abundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> .
   FILTER(EXISTS { ?this sosa:hasSimpleResult ?value } || NOT EXISTS { ?a dct:subject ?this ; dct:type sd:no_value })
 }
 """ ] .
@@ -53,8 +53,10 @@ PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX smn: <https://w3id.org/smn/>
 PREFIX sosa: <http://www.w3.org/ns/sosa/>
-SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> . ?v iadopt:hasProperty ?property . }
+SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty ?v . ?v iadopt:hasProperty?/rdf:type?/rdfs:subClassOf* smn:Abundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> . ?v iadopt:hasProperty ?property . }
 """ ] .
 
 :VariableForm sh:property :Abundance .
-:Abundance a sh:PropertyShape ; sh:path ( sosa:observedProperty iadopt:hasProperty ) ; sh:minCount 1 ; sh:class smn:Abundance .
+# The property is smn:Abundance itself, a subclass of it, or a described property of that type.
+:Abundance a sh:PropertyShape ; sh:path ( sosa:observedProperty iadopt:hasProperty ) ; sh:minCount 1 ;
+    sh:node [ sh:property [ sh:path ( [ sh:zeroOrOnePath rdf:type ] [ sh:zeroOrMorePath rdfs:subClassOf ] ) ; sh:hasValue smn:Abundance ] ] .

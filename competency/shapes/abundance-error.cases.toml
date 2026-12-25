@@ -1,4 +1,5 @@
 [shape_cases.positive]
+"ex:classEstimate" = {class = "canonical"}
 "ex:estimate" = {class = "legacy", violations = [{shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}, {shape = "Unit", path = "qudt:hasUnit"}]}
 "ex:variableEstimate" = {class = "canonical"}
 
@@ -11,3 +12,4 @@
 "ex:noUnit" = {class = "malformed", violations = [{shape = "Unit", path = "qudt:hasUnit"}, {shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}]}
 "ex:noValue" = {class = "malformed", violations = [{shape = "Value", path = "qudt:numericValue"}, {shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}, {shape = "Unit", path = "qudt:hasUnit"}]}
 "ex:textValue" = {class = "malformed", violations = [{shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}, {shape = "Value", path = "qudt:numericValue"}]}
+"ex:wholeVariable" = {class = "out-of-kind"}

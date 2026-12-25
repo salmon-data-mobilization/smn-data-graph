@@ -54,6 +54,9 @@ def run():
     mutate('canonical unit changed to deprecated', 'abundance-error', 'sh:path qudt:hasUnit', 'sh:path qudt:unit', 'shape', check_terms)
     mutate('subclass walk added', 'inference-ruling', 'dct:type h:CoordinatorInference', 'dct:type/rdfs:subClassOf* h:CoordinatorInference', check=check_added_walk)
     mutate('decoy class', 'stock-assignment', 'dwc:Organism', 'smn:ReportingOrManagementStratum')
+    for qid in ('abundance-error', 'smolt-abundance'):
+        mutate('class refused as the property', qid, 'rdf:type?/', 'rdf:type/')
+        mutate('class refused as the property', qid, '[ sh:zeroOrOnePath rdf:type ]', 'rdf:type', 'shape')
     for qid, q in questions.items():
         for cls in re.findall(r'/rdfs:subClassOf\* ([\w:]+)', q['query']):
             mutate(f'subclass walk removed: {cls}', qid, f'/rdfs:subClassOf* {cls}', f' {cls}')

@@ -12,7 +12,7 @@ SCOPE = 'test_register_and_release_boundaries'
 CONTROL = 'test_bad_control_writes_nothing'
 INPUT = 'test_inconsistent_inputs_fail_closed'
 PARITY = 'test_engine_parity.py::test_engine_parity[abundance-error]'
-ABUNDANCE = '?this dct:subject ?item . ?item sosa:observedProperty/iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance'
+ABUNDANCE = '?this dct:subject ?item . ?item sosa:observedProperty/iadopt:hasProperty?/rdf:type?/rdfs:subClassOf* smn:Abundance'
 MUTANTS = [
     ('zero targets conform', "'not checked' if not targets", "'conforms' if not targets", REPORT),
     ('only failing nodes targeted', "'targeted': names(targets)", "'targeted': names(failures)", REPORT),
