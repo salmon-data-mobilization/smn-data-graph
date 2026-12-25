@@ -23,10 +23,10 @@ import duckdb
 import metasalmonpy
 import pyoxigraph
 import pytest
-from question_package_helpers import (FIXTURE, ROOT, SNAPSHOT, Package, assert_fault, assert_passes, copy_fixture,
-                                      event_path, is_write, leaves, make_workspace, need, network,  # noqa: F401
-                                      question, read_csv, record, run_main, sha256, source, total, watching, whole,
-                                      write_csv)
+from question_package_helpers import (FIXTURE, RELEASES, ROOT, SNAPSHOT, Package, assert_fault, assert_passes,
+                                      copy_fixture, event_path, is_write, leaves, make_workspace, need,
+                                      network, numbers, question, read_csv, record, run_main, series,  # noqa: F401
+                                      sha256, source, total, watching, whole, write_csv)
 
 QUESTIONS = ('effective-females', 'recruits-per-spawner', 'harvest', 'stream-spawners')
 OFFICE = 'river-office/effective-females'
@@ -222,12 +222,26 @@ def test_codes_have_the_shared_term_or_none(packages):
     assert all(row['code_label'].strip() for row in packages['stream-spawners'].metadata('codes'))
 
 
+def test_labels_of_maturity_name_jills_and_released_fish_are_not_called_hatchery_fish(tmp_path):
+    """Some sources count early females (jills) with the jacks. Fish that were released can be of natural origin."""
+    rows = [['P', 1990 + step, code, 41 + step] for step, code in enumerate('ajt')]
+    ages = record(maturity='=age', codes={'maturity': {'a': 'adults', 'j': 'jacks', 't': 'all'}})
+    sources = {'alpha': source(rows, ages, columns=('pop', 'year', 'age', 'n')),
+               'beta': source([['P', 1990, 51]], record(base=RELEASES))}
+    ask = question('all', [need(), need('young', base=RELEASES)], ['alpha/count', 'beta/count'])
+    package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
+    assert {code: row['code_label'] for code, row in package.codes('fish', 'maturity').items()} == {
+        'adults': 'adults without jacks and jills', 'jacks': 'jacks and jills only',
+        'all': 'adults, jacks and jills together'}
+    assert 'number of fish that were released, in fish' in package.column('young', 'value')['column_description']
+
+
 def test_dataset_table_states_what_the_package_is(packages):
     females, = packages['effective-females'].metadata('dataset')
     assert (females['temporal_start'], females['temporal_end']) == ('1990', '2001')  # 2002 is closed
     assert (females['creator'], females['contact_name'], females['contact_email']) == (
         'Invented Fish Office', 'Test Reader', 'reader@example.org')
-    assert 'no person' in females['description'].lower()
+    assert 'The first line of README.md says if a person has read this package.' in females['description']
     assert females['license'] == '' and 'sources.csv' in females['provenance_note']  # one source states no licence
     assert not females.get('created') and not females.get('modified')
     harvest, = packages['harvest'].metadata('dataset')
@@ -313,8 +327,8 @@ def test_left_out_csv_tells_what_a_refused_record_has(females):
 def test_closed_rows_are_one_line_for_each_hold(females):
     for why, number in (('The owners of this stock keep its numbers closed.', '12'),
                         ('A study tests its forecast on these years.', '3')):
-        row, = [row for row in females.provenance('left_out.csv') if why in row['reason']]
-        assert (row['rows'], row['population'], row['years']) == (number, '', '')
+        rows = [row for row in females.provenance('left_out.csv') if why in row['reason']]
+        assert [(row['rows'], row['population'], row['years']) for row in rows] == [(number, '', '')]
 
 
 def test_populations_csv(packages):
@@ -354,6 +368,38 @@ def test_changes_between_years(packages, tmp_path):
     assert facets_after('not known:', text) == {'origin'}
 
 
+def test_words_outside_the_closed_list_are_not_called_steady(tmp_path):
+    """The program cannot compare words that the closed list does not have, so it cannot say that nothing changed."""
+    made = source(series('P', [41, 42, 43]), record(made_by='!the method changes between years'))
+    small = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
+    text = assert_passes(small.build('all')).package.population('alpha/count', 'P')[-1]
+    assert 'made_by' in facets_after('not known:', text)
+    assert 'made_by' not in facets_after('no change found in:', text) and 'changes:' not in text
+
+
+def test_population_with_a_copy_does_not_also_say_that_no_copy_was_found(tmp_path):
+    """One part of the population has a copy in another source and the other part has none."""
+    values = numbers(20001)
+    rows = [['P', year, part, round(value * by)] for part, by in (('a', 1), ('b', 1.3))
+            for _, year, value in series('P', values)]
+    sources = {'alpha': source(rows, record(keys={'part': 'part'}), columns=('pop', 'year', 'part', 'n')),
+               'beta': source(series('P', values))}
+    small = make_workspace(tmp_path, sources, [question('all', [need()], ['alpha/count'])])
+    package = assert_passes(small.build('all')).package
+    assert package.population('alpha/count', 'P')[7] == 'beta/count | P (12 of 12 years)'
+    assert {row['same_numbers_as'] for row in package.rows_of('fish', 'alpha/count')} == {
+        'beta/count | P (12 of 12 years)', 'no copy found'}
+
+
+def test_dictionary_says_where_a_name_comes_from_and_what_no_copy_means(females):
+    """A population can be a fixed text or an expression of the record, and the number test does not always run."""
+    for column in ('population', 'region'):
+        assert females.column('effective_females', column)['column_description'] == (
+            f'The {column}, as the record names it, with double spaces made single: see keys in records.json.')
+    assert 'see "not testable" in populations.csv' in females.column('effective_females', 'same_numbers_as')[
+        'column_description']
+
+
 def test_records_json_has_the_complete_records(females):
     """Used and expected-to-be-refused records, with everything that the top of their file gives them."""
     content = females.provenance_json('records.json')
@@ -383,6 +429,13 @@ def test_build_json_names_every_input(females, fixture_workspace):
     assert head.stdout.strip() + ('-dirty' if changed else '') in values
     assert {duckdb.__version__, 'metasalmonpy', 'pandas', 'pyoxigraph'} <= values
     assert any('taxon' in value.lower() for value in values), 'it must say that taxon addresses were not tested'
+
+
+def test_build_json_says_what_the_second_reading_compares(females):
+    content = females.provenance_json('build.json')
+    compared = [value for value in content['not_tested'] if 'second reading compares' in value]
+    assert compared and all(word in compared[0] for word in ('printed value', 'year', 'population', 'species'))
+    assert not any('person' in value for value in content['not_tested']), 'the first line of README.md says it'
 
 
 def test_links_hold_meanings_and_no_number_and_no_population(packages):
@@ -416,7 +469,8 @@ def test_reading_sheet_of_the_copies(females, fixture_workspace):
     for words in ('How many effective female spawners did each sockeye stock have in each year?',
                   'These sources print the same numbers. Count them as one line of evidence.',
                   'The column name says escapement, but the numbers are effective females.',
-                  'metasalmonpy', 'python -m question_package build', 'DIGEST', 'proposed', 'fence damaged'):
+                  'metasalmonpy', 'python -m question_package build', 'DIGEST --vocabulary snapshot', 'proposed',
+                  'fence damaged'):
         assert words in text, words
     assert 'do not add the rows' in text.lower()
     assert 'shared term' in text
@@ -448,16 +502,133 @@ def test_reading_sheet_says_the_assumption_of_the_join(packages):
         'recruits-per-spawner'].readme
 
 
+def test_reading_sheet_asks_a_person_to_decide_a_contradiction(tmp_path, packages):
+    """North and south print the same numbers, one for both sexes and one for females. West is not involved."""
+    same = numbers(1000)
+    sources = {'north': source(series('Bear', same)), 'south': source(series('Bear Lake', same), record(sex='female')),
+               'west': source(series('Elk', numbers(3000)))}
+    ask = question('all', [need(sex=['both', 'female'])], ['west/count'])
+    lines = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package.readme.splitlines()
+    for name in ('north', 'south'):
+        assert f'- {name}/count: accepted, but no row is used: contradicted: 12 rows' in lines
+    assert lines.index('- north/count: accepted, but no row is used: contradicted: 12 rows') > lines.index(
+        'Sources refused:')
+    first = lines[lines.index('## What a person must check') + 2]
+    assert first == ('- Two sources print the same numbers with different meanings. Decide which meaning is right, or '
+                     'leave both out: see left_out.csv.')
+    harvest = packages['harvest'].readme
+    assert 'no row is used' not in harvest and 'different meanings' not in harvest
+
+
+def test_reading_sheet_counts_only_rows_that_another_record_also_counts(tmp_path):
+    """The second stock has no region, so nobody can tell if the region counts it. The rule names a refused record
+    in the second question: it was not applied there, and the sheet must not say so."""
+    columns, keys = ('pop', 'year', 'n', 'reg'), {'region': 'reg'}
+    parts = [['Bear', 1990, 500, 'N'], ['Bear', 1991, 510, 'N'], ['Elk', 1990, 300, '']]
+    wholes = [['All', 1990, 900, 'N'], ['All', 1991, 910, 'N']]
+    sources = {'alpha': source(parts, record(keys=keys), columns=columns),
+               'beta': source(wholes, record(level='region', keys=keys), columns=columns)}
+    rule = {'part': ['alpha/count'], 'whole': 'beta/count', 'on': ['region', 'year'], 'why': 'Stocks lie in regions.'}
+    marked = question('marked', [need(level=['stock', 'region'])], ['alpha/count'], overlap='mark')
+    stocks = question('stocks', [need()], ['alpha/count'])
+    workspace = make_workspace(tmp_path, sources, [marked, stocks], within=[rule])
+    package = assert_passes(workspace.build('marked')).package
+    marks = Counter(row['also_counted_in'] for row in package.rows_of('fish', 'alpha/count'))
+    assert marks == {'beta/count': 2, 'not known: blank region': 1}
+    lines = package.readme.splitlines()
+    assert any(line.startswith('4 rows are also counted in another record') for line in lines), 'parts and wholes'
+    assert any(line.startswith('For 1 rows the program cannot tell') for line in lines), package.readme
+    text = assert_passes(workspace.build('stocks')).package.readme
+    assert '## Overlap rules that name these records' in text and 'were applied' not in text
+    assert 'beta/count: level' in text, 'the whole is refused, so the rule did nothing'
+
+
+def test_reading_sheet_counts_the_populations_of_each_source_and_compares_their_names(tmp_path):
+    """Alpha and beta name the same fish, so their names are not added. Beta has one population in each decade, but
+    not the same one."""
+    sources = {'alpha': source(series('Bear', [41, 42, 43], first=1998) + series('Elk', [51, 52, 53], first=1998)),
+               'beta': source(series('Bear Lake', [61, 62], first=1998) + series('Elk Lake', [71, 72], first=2000))}
+    ask = question('all', [need()], ['alpha/count', 'beta/count'])
+    text = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package.readme
+    assert 'alpha: 1990s: 2; 2000s: 2' in text and 'beta: 1990s: 1; 2000s: 1' in text
+    assert '1990s: 3' not in text and 'two sources can name the same fish' in text
+    assert 'The set of populations changes over time.' in text
+    steady = {'alpha': source(series('Bear', [41, 42, 43], first=1998) + series('Elk', [51, 52, 53], first=1998))}
+    ask = question('steady', [need()], ['alpha/count'])
+    text = assert_passes(make_workspace(tmp_path / 'steady', steady, [ask]).build('steady')).package.readme
+    assert 'alpha: 1990s: 2; 2000s: 2' in text and 'The set of populations changes over time.' not in text
+
+
+def test_reading_sheet_has_each_count_in_the_line_that_says_what_it_counts(packages):
+    """A looser test finds the number 5 in any line. Here each line is whole, with its counts in their order."""
+    lines = packages['recruits-per-spawner'].readme.splitlines()
+    for line in (
+            '## Table spawners: 68 rows',
+            '50 rows are in a series that another series repeats. These sources print the same numbers. Count them as '
+            'one line of evidence. See populations.csv.',
+            '- field-survey/counts (proposed): 5 rows, 3 populations, 1990 to 1992, 1 zero values. One row: one value '
+            'for this stock and year',
+            'Not stated by the source: made_by: 63 rows; origin: 44 rows; adjustment: 5 rows; maturity: 5 rows; scale: '
+            '5 rows; sex: 5 rows.',
+            'Left out: contradicted: 12 rows; other species: 2 rows; value missing: 2 rows; left out by the record: '
+            '1 rows; no year: 1 rows. See left_out.csv.',
+            '## Table units: 35 rows'):
+        assert line in lines, line
+
+
+def test_long_lists_of_the_reading_sheet_end_with_the_number_of_the_rest(tmp_path):
+    """The sheet stays short. It says how many entries it does not show, and where they are."""
+    flags = [['P', 1990 + step, 41 + step, f'flag {step}'] for step in range(6)]
+    sources = {'used': source(flags, record(keys={'flag': 'note'}), columns=('pop', 'year', 'n', 'note'))}
+    sources |= {f'other{step}': source([['P', 1990, 51 + step]], record(sex='female')) for step in range(10, 23)}
+    ask = question('all', [need(sex='both')], ['used/count'], [{'record': 'other10/count', 'facets': ['sex']}])
+    other = question('other', [need(sex='female')], ['other10/count'])
+    text = assert_passes(make_workspace(tmp_path, sources, [ask, other]).build('all')).package.readme
+    assert 'flag 4: 1 rows; and 1 more: see the CSV files.' in text, 'six flags, and five are shown'
+    assert 'other21/count: sex: needs both, source says female\n- and 1 more: see decisions.csv' in text
+
+
+def test_reading_sheet_cuts_a_long_source_flag(tmp_path):
+    """A source can print a paragraph as a flag. The sheet stays short, and the data table keeps the full text."""
+    flag = 'The fence was open for nine days in the high water of the first week. ' * 3
+    made = source([['P', 1990, 41, flag], ['P', 1991, 42, 'short']], record(keys={'flag': 'note'}),
+                  columns=('pop', 'year', 'n', 'note'))
+    workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
+    package = assert_passes(workspace.build('all')).package
+    line, = [line for line in package.readme.splitlines() if line.startswith('Most frequent source flags')]
+    assert f'{flag[:80]}…: 1 rows' in line and flag[:81] not in line and 'short: 1 rows' in line
+    assert 'the full text is in the column source_flag' in line
+    assert package.table('fish')[0]['source_flag'] == flag.strip()
+
+
 def test_reading_sheet_says_what_a_row_is_if_the_key_repeats(tmp_path):
     made = source([['P', 1990, 41], ['P', 1990, 43]], record(row='one visit to the stock'))
     workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
     assert 'one visit to the stock' in assert_passes(workspace.build('all')).package.readme
 
 
+def review_digest(package):
+    """The digest that a reading is bound to, computed from the files of the package as a person would do it."""
+    files, question = package.files(), 'reproducibility/provenance/question.toml'
+    used = {row['record'] for name in files if name.startswith('data/') for row in read_csv(package.folder / name)
+            if 'record' in row}
+    records = sorted((one['id'], one['sha256']) for one in package.provenance_json('records.json'))
+    lines = [f'{sha256(content)}  {name}\n' for name, content in files.items() if name.startswith('data/')]
+    lines.append(f'{sha256(files[question])}  {question}\n')
+    lines += [f'{digest}  record {name}\n' for name, digest in records if name in used]
+    return sha256(''.join(lines).encode('utf-8'))
+
+
+@pytest.mark.parametrize('name', ['effective-females', 'recruits-per-spawner'])
+def test_a_person_can_compute_the_digest_of_a_reading(packages, name):
+    assert packages[name].provenance_json('build.json')['data_review_sha256'] == review_digest(packages[name])
+
+
 def test_reading_sheet_changes_only_with_a_review_of_this_data(tmp_path, packages):
     workspace = copy_fixture(tmp_path)
     data = packages['effective-females'].files()['data/effective_females.csv']
-    row = {'kind': 'package', 'id': 'effective-females', 'sha256': sha256(data), 'test': 'effective-females',
+    digest = review_digest(packages['effective-females'])
+    row = {'kind': 'package', 'id': 'effective-females', 'sha256': digest, 'test': 'effective-females',
            'test_output_sha256': sha256(packages['effective-females'].provenance_path('decisions.csv').read_bytes()),
            'author_family': 'family-one', 'reviewer': 'Ada Reader', 'reviewer_family': 'person', 'verdict': 'accept',
            'date': '2030-01-02'}
@@ -468,6 +639,45 @@ def test_reading_sheet_changes_only_with_a_review_of_this_data(tmp_path, package
     assert sha256(workspace.path('reviews.csv').read_bytes()) in leaves(package.provenance_json('build.json'))
     write_csv(workspace.path('reviews.csv'), [row | {'sha256': 'a' * 64}])
     package = assert_passes(workspace.build('effective-females', tmp_path / 'packages/other')).package
+    assert package.readme.splitlines()[0] == 'No person has read this package.'
+
+
+def test_reading_counts_if_the_author_of_the_records_is_also_a_person(tmp_path, packages):
+    """The rule that an author's own family gives no review is for records. Here it hid a reading that was done."""
+    workspace = copy_fixture(tmp_path)
+    write_csv(workspace.path('reviews.csv'), [
+        {'kind': 'package', 'id': 'harvest', 'sha256': review_digest(packages['harvest']), 'test': 'harvest',
+         'test_output_sha256': 'a' * 64, 'author_family': 'person', 'reviewer': 'Ada Reader',
+         'reviewer_family': 'person', 'verdict': 'accept', 'date': '2030-01-02'}])
+    package = assert_passes(workspace.build('harvest')).package
+    assert package.readme.splitlines()[0] == 'Ada Reader read this package on 2030-01-02: accept.'
+
+
+def test_reading_sheet_gives_the_words_of_the_source_for_how_the_numbers_were_made(packages):
+    """It printed `stated_outside_the_list: 1 rows`. The words of the source were only in records.json."""
+    lines = [line for line in packages['stream-spawners'].readme.splitlines() if line.startswith('How the numbers')]
+    assert len(lines) == 1 and 'counted: 3 rows' in lines[0]
+    assert re.search('the source says "[^"]+": 1 rows', lines[0])
+    for package in packages.values():
+        assert 'stated_outside_the_list' not in package.readme and 'not_stated:' not in package.readme
+
+
+@pytest.mark.parametrize('file, old, new', [
+    ('records/river-office.toml', 'row = "one value for this stock and year"', 'row = "one value for this stock"'),
+    ('questions/effective-females.toml', 'How many effective female spawners', 'How many effective females')])
+def test_reading_does_not_count_after_a_meaning_changed(tmp_path, packages, file, old, new):
+    """The data files are the same, but the record or the question that the person read says something else now."""
+    workspace = copy_fixture(tmp_path)
+    row = {'kind': 'package', 'id': 'effective-females', 'sha256': review_digest(packages['effective-females']),
+           'test': 'effective-females', 'test_output_sha256': 'a' * 64, 'author_family': 'family-one',
+           'reviewer': 'Ada Reader', 'reviewer_family': 'person', 'verdict': 'accept', 'date': '2030-01-02'}
+    write_csv(workspace.path('reviews.csv'), [row])
+    read = assert_passes(workspace.build('effective-females', tmp_path / 'packages/read')).package
+    assert read.readme.splitlines()[0] == 'Ada Reader read this package on 2030-01-02: accept.'
+    assert 'no person' not in ''.join(leaves(read.provenance_json('build.json')) + leaves(read.metadata('dataset')))
+    workspace.edit(file, old, new)
+    package = assert_passes(workspace.build('effective-females', tmp_path / 'packages/changed')).package
+    assert package.files()['data/effective_females.csv'] == read.files()['data/effective_females.csv']
     assert package.readme.splitlines()[0] == 'No person has read this package.'
 
 
@@ -741,6 +951,25 @@ def test_command_line_in_a_new_process(tmp_path, packages):
     fault = run('check', workspace.folder, '--trusted-holds-sha256', 'f' * 64)
     assert fault.returncode == 1
     assert fault.stderr == 'question package: holds.toml is not the approved file\n'
+
+
+def test_build_that_is_ended_removes_its_temporary_folder(tmp_path):
+    """A time limit ends a job with SIGTERM. The folder beside the target then kept a package that nobody checked."""
+    workspace = copy_fixture(tmp_path)
+    ended = tmp_path / 'ended'
+    ended.mkdir()
+    (ended / 'sitecustomize.py').write_text(
+        'import os, signal, sys\nsent = []\ndef end(event, arguments):\n'
+        '    if event == "open" and ".question-package-" in str(arguments[0]) and not sent:\n'
+        '        sent.append(True)\n        os.kill(os.getpid(), signal.SIGTERM)\nsys.addaudithook(end)\n',
+        encoding='utf-8')
+    paths = [str(ended), str(ROOT / 'python/src'), os.environ.get('PYTHONPATH', '')]
+    done = subprocess.run([sys.executable, '-m', 'question_package', 'build', str(workspace.folder), 'harvest',
+                           str(workspace.packages / 'harvest'), '--trusted-holds-sha256', workspace.digest,
+                           '--vocabulary', 'snapshot'], cwd=ROOT, capture_output=True, encoding='utf-8',
+                          env=os.environ | {'PYTHONPATH': os.pathsep.join(filter(None, paths))})
+    assert done.returncode == 1, done.stderr
+    assert not list(workspace.packages.iterdir())
 
 
 def test_no_file_has_a_time_a_user_or_a_path_of_this_machine(packages, fixture_workspace):

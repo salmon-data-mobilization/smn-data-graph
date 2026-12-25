@@ -95,6 +95,34 @@ def test_unit_that_the_source_does_not_state_is_refused(tmp_path):
     assert 'unit: not stated by the source' in package.decision('bare/count')['reason']
 
 
+def test_unit_without_a_listed_factor_is_refused_and_never_gets_the_factor_1(tmp_path):
+    """Catch in fish and catch in kg are a normal pair. One workspace could not hold both: each stopped the other."""
+    sources = {'number': source([['P', 1990, 501]], record(base=CATCH)),
+               'weight': source([['P', 1990, 601]], record(base=CATCH, unit='kg'))}
+    refuse = [{'record': 'weight/count', 'facets': ['unit']}]
+    workspace = make_workspace(tmp_path, sources, [
+        question('number', [need(base=CATCH)], ['number/count'], refuse),
+        question('weight', [need(base=CATCH, unit='kg')], ['weight/count'],
+                 [{'record': 'number/count', 'facets': ['unit']}])])
+    package = assert_passes(workspace.build('number')).package
+    assert package.decision('weight/count')['reason'] == 'unit: needs fish, source says kg'
+    assert '- weight/count: unit: needs fish, source says kg' in package.readme.splitlines()
+    assert [row['value'] for row in package.table('fish')] == ['501']
+    package = assert_passes(workspace.build('weight')).package
+    assert package.decision('number/count')['reason'] == 'unit: needs kg, source says fish'
+    assert [(row['value'], row['unit']) for row in package.table('fish')] == [('601', 'kg')]
+
+
+def test_need_that_accepts_only_what_is_not_stated_gives_a_reason_that_reads_well(tmp_path):
+    """The reason was `sex: needs , source says female`."""
+    sources = {'silent': source([['P', 1990, 501]], record(sex='?')),
+               'female': source([['P', 1990, 601]], record(sex='female'))}
+    ask = question('one', [need(sex='?')], ['silent/count'], [{'record': 'female/count', 'facets': ['sex']}])
+    package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('one')).package
+    assert package.decision('female/count')['reason'] == ('sex: needs a source that does not state it, '
+                                                          'source says female')
+
+
 # --- Step 1: expectations and refusals --------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('expect, words', [
@@ -332,10 +360,23 @@ def test_same_numbers_with_another_meaning_leave_both_sides_out(meanings, name):
     """The program cannot know which label is wrong, so it uses neither and names the facets."""
     for side, other, place in ((f'{name}-a', f'{name}-b', 'south'), (f'{name}-b', f'{name}-a', 'north')):
         assert meanings.counts(f'{side}/count') == {'contradicted': 12}
-        rows = meanings.left_out(f'{side}/count', f'{other}/count', f'{name} {place}', *MEANINGS[name][2])
+        facets = 'another ' + ', '.join(MEANINGS[name][2])  # the id of a record can have the name of a facet
+        rows = meanings.left_out(f'{side}/count', f'{other}/count', f'{name} {place}', facets)
         assert total(rows) == 12
     assert not any(row['source'].startswith(f'{name}-') for table in ('fish', 'catch', 'children')
                    for row in meanings.table(table))
+
+
+def test_same_numbers_in_another_unit_leave_both_sides_out(tmp_path):
+    """A catch in kilograms and a catch in grams cannot be the same numbers."""
+    sources = {'kilo': source(series('North', numbers(300)), record(base=CATCH, unit='kg')),
+               'gram': source(series('South', numbers(300)), record(base=CATCH, unit='g')),
+               'free': source([['Free', 1990, 77]], record(base=CATCH, unit='kg'))}
+    ask = question('all', [need(base=CATCH, unit='kg')], ['free/count'])
+    package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
+    for name in ('kilo', 'gram'):
+        assert package.counts(f'{name}/count') == {'contradicted': 12}
+        assert total(package.left_out(f'{name}/count', 'unit')) == 12
 
 
 @pytest.mark.parametrize('name', [name for name, case in MEANINGS.items() if not case[2]])
@@ -499,6 +540,104 @@ def test_only_a_strong_copy_is_a_contradiction(tmp_path, same, other, out):
     assert package.counts('a/count') == package.counts('b/count') == {group: same + other}
 
 
+def test_row_of_a_contradicted_series_that_is_out_for_another_cause_keeps_that_cause(tmp_path):
+    """A blank cell was listed in left_out.csv as `contradicted`, and `value missing` was not there."""
+    values = numbers(5001)
+    sources = {'a': source([*series('P', values), ['P', 2010, '']]),
+               'b': source(series('Q', values), record(sex='female')), 'free': source([['R', 1990, 77]])}
+    workspace = make_workspace(tmp_path, sources, [question('all', [need()], ['free/count'])])
+    package = assert_passes(workspace.build('all')).package
+    assert package.counts('a/count') == {'missing': 1, 'contradicted': 12}
+    assert total(package.left_out('a/count', 'contradicted')) == 12
+    missing, = package.left_out('a/count', 'missing')
+    assert (missing['rows'], missing['years']) == ('1', '2010')
+
+
+@pytest.mark.parametrize('values', [numbers(20001), list(range(20001, 20013))], ids=['rounded', 'flat'])
+@pytest.mark.parametrize('exact, rounded', [('aa', 'zz'), ('zz', 'aa')])
+def test_names_of_the_sources_do_not_change_the_number_test(tmp_path, exact, rounded, values):
+    """A copy that is rounded to 50 was found only if the exact source came first in the order of the names.
+
+    The same holds for a copy that the rounding makes flat: it has one value where the exact source has twelve.
+    """
+    sources = {exact: source(series('P', values)), 'free': source([['R', 1990, 77]]),
+               rounded: source(series('Q', [round(value / 50) * 50 for value in values]), record(sex='female'))}
+    workspace = make_workspace(tmp_path, sources, [question('all', [need()], ['free/count'])])
+    package = assert_passes(workspace.build('all')).package
+    assert package.counts('aa/count') == package.counts('zz/count') == {'contradicted': 12}
+
+
+@pytest.mark.parametrize('silent', [{'sex': '?'}, {'sex': '!seen from the air'},
+                                    {'sex': '=s', 'codes': {'sex': {'U': '?'}}}])
+def test_column_that_does_not_state_the_facet_explains_no_contradiction(tmp_path, silent):
+    """A second column with the same numbers and sex `?` switched the contradiction of female and both off."""
+    rows = [['P', 1990 + step, 'U', value, value] for step, value in enumerate(numbers(5001))]
+    two = [record('total', column='n'), record('silent', column='m', **silent)]
+    sources = {'aa': source(series('P', numbers(5001)), record(sex='female')),
+               'bb': source(rows, *two, columns=('pop', 'year', 's', 'n', 'm'))}
+    workspace = make_workspace(tmp_path, sources, [question('all', [need()], ['bb/silent'])])
+    package = assert_passes(workspace.build('all')).package
+    assert package.counts('aa/count') == package.counts('bb/total') == {'contradicted': 12}
+    assert package.counts('bb/silent') == {'used': 12}
+
+
+@pytest.mark.parametrize('case', ['third meaning', 'other population', 'other numbers'])
+def test_column_explains_a_contradiction_only_with_these_numbers_this_population_and_this_meaning(tmp_path, case):
+    """Source aa says females and the column n of bb says both sexes. The column m of bb explains nothing here."""
+    first, second = numbers(5001), numbers(9001)
+    rows = [['P', 1990 + step, n, second[step] if case == 'other numbers' else n] for step, n in enumerate(first)]
+    if case == 'other population':
+        rows = [[name, year, n if name == 'P' else '', m if name == 'Q' else '']
+                for name in 'PQ' for _, year, n, m in rows]
+    sex = 'male' if case == 'third meaning' else 'female'
+    two = [record('total', column='n'), record('other', column='m', sex=sex)]
+    sources = {'aa': source(series('P', first), record(sex='female')), 'free': source([['R', 1990, 77]]),
+               'bb': source(rows, *two, columns=('pop', 'year', 'n', 'm')),
+               'cc': source(series('P', second), record(sex='female'))}
+    workspace = make_workspace(tmp_path, sources, [question('all', [need()], ['free/count'])])
+    package = assert_passes(workspace.build('all')).package
+    assert package.counts('aa/count') == {'contradicted': 12}
+    assert package.counts('bb/total')['contradicted'] == 12
+
+
+def test_catch_year_and_calendar_year_of_a_catch_are_the_same_year(tmp_path):
+    """The shared term for the catch year says that it is the calendar year in which the fish were caught."""
+    values = numbers(5001)
+    sources = {'aa': source(series('P', values), record(base=CATCH)),
+               'bb': source(series('Q', values), record(base=CATCH, year_basis='calendar'))}
+    workspace = make_workspace(tmp_path, sources, [question('all', [need(base=CATCH)], ['aa/count', 'bb/count'])])
+    package = assert_passes(workspace.build('all')).package
+    assert package.counts('aa/count') == package.counts('bb/count') == {'used': 12}
+
+
+def test_contradiction_is_explained_by_other_rows_of_the_same_column(tmp_path):
+    """A long table, with total and commercial catch as rows of one column, was refused where two columns passed."""
+    values = numbers(5001)
+    long = [[stock, year, kind, value] for stock, year, value in series('P', values) for kind in ('all', 'sold')]
+    kinds = [record('total', base=CATCH, where='"kind" = \'all\''),
+             record('commercial', base=CATCH, where='"kind" = \'sold\'', fishery='commercial')]
+    sources = {'aa': source(series('P', values), record(base=CATCH)),
+               'bb': source(long, *kinds, columns=('pop', 'year', 'kind', 'n'))}
+    ask = question('all', [need(base=CATCH)], ['aa/count', 'bb/total', 'bb/commercial'])
+    package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
+    for name in ('aa/count', 'bb/total', 'bb/commercial'):
+        assert package.counts(name) == {'used': 12}
+
+
+def test_same_cells_under_another_year_explain_no_contradiction(tmp_path):
+    """Two records that differ only in the year read one column, so the second is no other place with the numbers."""
+    values = numbers(5001)
+    rows = [[stock, year, year, value] for stock, year, value in series('P', values)]
+    years = [record('by-brood', base=RECRUITS, keys={'year': 'brood'}),
+             record('by-return', base=RECRUITS, keys={'year': 'back'}, year_basis='return')]
+    sources = {'aa': source(series('P', values), record(base=RECRUITS)),
+               'bb': source(rows, *years, columns=('pop', 'brood', 'back', 'n'))}
+    ask = question('all', [need(base=RECRUITS)], ['bb/by-brood'])
+    package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
+    assert package.counts('aa/count') == package.counts('bb/by-return') == {'contradicted': 12}
+    assert package.counts('bb/by-brood') == {'used': 12}
+
+
 # --- Step 4: overlap --------------------------------------------------------------------------------------------------
 
 def rule(part, whole, *on, **more):
@@ -599,6 +738,33 @@ def test_rule_names_exact_records_and_a_rule_can_name_one_population(tmp_path):
                              ('total', 'P', '1990'), ('total', 'Q', '1990')]
 
 
+@pytest.mark.parametrize('mode', ['default', 'mark'])
+def test_rule_can_name_the_population_of_the_whole(tmp_path, mode):
+    """A part with another name than its whole: every population of the whole record matched its species and year."""
+    rows = [['Lake', 1991, 100, ''], ['Other', 1990, 200, ''], ['Other', 1991, 201, ''], ['North Arm', 1990, '', 30],
+            ['North Arm', 1991, '', 31]]
+    within = rule('part', 'total', 'species', 'year', population='North Arm', whole_population='Lake')
+    workspace = book(tmp_path, rows, [within], names=('total', 'part'), use=['book/total', 'book/part'],
+                     **({'overlap': 'mark'} if mode == 'mark' else {}))
+    package = assert_passes(workspace.build('catch')).package
+    assert '- book/part [North Arm] in book/total [Lake] (proposed): total has part.' in package.readme.splitlines()
+    if mode == 'mark':
+        marks = {(row['population'], row['year']): row['also_counted_in'] for row in package.table('fish')}
+        assert marks == {('Lake', '1991'): 'book/part', ('North Arm', '1991'): 'book/total',
+                         ('North Arm', '1990'): 'none', ('Other', '1990'): 'none', ('Other', '1991'): 'none'}
+    else:
+        assert kept(package) == [('part', 'North Arm', '1990'), ('total', 'Lake', '1991'), ('total', 'Other', '1990'),
+                                 ('total', 'Other', '1991')]
+    assert 'within: book/part [North Arm] in book/total [Lake]: digest' in assert_passes(workspace.check('catch')).out
+
+
+def test_population_of_the_whole_that_has_no_row_is_a_fault(tmp_path):
+    rows = [['Lake', 1991, 100, ''], ['North Arm', 1991, '', 31]]
+    within = rule('part', 'total', 'species', 'year', population='North Arm', whole_population='Lak')
+    workspace = book(tmp_path, rows, [within], names=('total', 'part'), use=['book/total', 'book/part'])
+    assert_fault(workspace.check(), 'relations.toml', 'rule 1', 'share no row')
+
+
 # --- Step 5: join -----------------------------------------------------------------------------------------------------
 
 JOIN = {'left': 'spawners', 'right': 'children', 'assumption': 'The spawners are the parents of the recruits.'}
@@ -660,6 +826,39 @@ def test_join_with_a_repeat_on_one_side_stops(tmp_path, side):
     assert not result.package.folder.exists()
 
 
+def test_blank_key_gives_no_partner_in_a_join(tmp_path):
+    """Two rows without a population name are not rows of the same population."""
+    left = {'left': source([['P', 1990, 51], ['', 1991, 52]], authority='One')}
+    right = {'right': source([['P', 1990, 151], ['', 1991, 152]], record(base=RECRUITS), authority='One')}
+    package = assert_passes(join_workspace(tmp_path, left, right, same_source=False).build('pair')).package
+    assert [unit['year'] for unit in package.table('units')] == ['1990']
+
+
+def test_join_takes_the_recruits_on_the_left_or_on_the_right(tmp_path):
+    """With the recruits on the left the build stopped: `brood and spawning are not the same year`."""
+    both = source([['P', 1990, 51, 151]], record(), record('young', base=RECRUITS, column='m'),
+                  columns=('pop', 'year', 'n', 'm'))
+    needs = [need('spawners', year_basis='spawning'), need('children', base=RECRUITS)]
+    ask = question('pair', needs, ['both/count', 'both/young'], join=JOIN | {'left': 'children', 'right': 'spawners'})
+    unit, = assert_passes(make_workspace(tmp_path, {'both': both}, [ask]).build('pair')).package.table('units')
+    assert (unit['children'], unit['spawners']) == ('151', '51')
+
+
+@pytest.mark.parametrize('key', ['part', 'region'])
+@pytest.mark.parametrize('places, pairs', [(('north', 'south'), 0), (('north', 'north'), 1), (('north', ''), 1)])
+def test_join_does_not_pair_two_different_parts_or_regions(tmp_path, key, places, pairs):
+    """One stock name in two places: the spawners of the north were paired with the recruits of the south."""
+    rows = [['Bear', 1990, places[0], 51, ''], ['Bear', 1990, places[1], '', 151]]
+    records = [record(keys={key: 'place'}), record('young', base=RECRUITS, column='m', keys={key: 'place'})]
+    one = {'left': source(rows, *records, columns=('pop', 'year', 'place', 'n', 'm'))}
+    result = join_workspace(tmp_path, one, {}, use=['left/count', 'left/young']).build('pair')
+    if pairs:
+        assert len(assert_passes(result).package.table('units')) == pairs
+    else:
+        assert_fault(result, 'join', key)
+        assert 'north' not in result.text and not result.package.folder.exists()
+
+
 def test_join_of_two_different_kinds_of_year_is_a_fault(tmp_path):
     """Spawning year of the parents = brood year of the recruits. A return year is another year."""
     left = {'left': source([['P', 1990, 51]], record(year_basis='return'), authority='One')}
@@ -689,6 +888,8 @@ NO_TERM = {
     'worded': ({'sex': '!males seen from the air'}, 'sex'), 'wild': ({'origin': 'natural'}, 'origin'),
     'eggs': ({'adjustment': 'effective'}, 'adjustment'), 'age': ({'maturity': '?'}, 'maturity'),
     'jacks': ({'maturity': 'all'}, 'maturity'), 'index': ({'scale': 'relative'}, 'scale'),
+    'peak': ({'statistic': 'peak'}, 'statistic'), 'unsaid': ({'statistic': '?'}, 'statistic'),
+    'walks': ({'statistic': '!the mean of three walks'}, 'statistic'),
 }
 
 
@@ -697,12 +898,13 @@ def terms(tmp_path_factory, network):  # noqa: F811
     """One need and one source for each case, all in one package.
 
     The needs of NO_TERM accept only their own facets, so each takes only its own source. The need for `!words` must
-    accept any sex; it takes only its own source because that source is the only one about coho.
+    accept any sex; it takes only its own source because that source is the only one about coho. The same holds for
+    the statistic in other words, with chum.
     """
     sources, needs = {}, []
     strict = {'sex': 'both', 'adjustment': 'none', 'origin': 'all', 'maturity': 'adults', 'made_by': 'expanded'}
     for step, (name, (facets, _)) in enumerate(NO_TERM.items()):
-        fish = 'coho' if name == 'worded' else 'sockeye'
+        fish = {'worded': 'coho', 'walks': 'chum'}.get(name, 'sockeye')
         made = record(made_by='expanded', keys={'species': f'={fish}'}, **facets)
         sources[f'{name}-source'] = source([['P', 1901 + step, 301 + step]], made)
         accepts = {facet: 'any' if value.startswith('!') else [value] for facet, value in facets.items()}
@@ -712,10 +914,12 @@ def terms(tmp_path_factory, network):  # noqa: F811
     sources['sport'] = source([['P', 1951, 403]], record(base=CATCH, fishery='sport'))
     sources['young'] = source([['P', 1950, 404]], record(base=RECRUITS))
     sources['basis'] = source([['P', 1952, 405]], record(made_by='modelled', year_basis='survey'))
-    sources['mean'] = source([['P', 1953, 406]], record(made_by='modelled', year_basis='return', statistic='mean'))
+    sources['later'] = source([['P', 1953, 406]], record(made_by='modelled', year_basis='return'))
+    sources['sum'] = source([['P', 1954, 407]], record(level='area'))
+    sources['mean'] = source([['P', 1955, 408]], record(level='area', statistic='mean'))
     needs += [need('plain', made_by='counted'), need('caught', base=CATCH, fishery='all'),
               need('sport', base=CATCH, fishery='sport'), need('all_catch', base=CATCH), need('young', base=RECRUITS),
-              need('mixed', made_by='modelled')]
+              need('mixed', made_by='modelled'), need('statistics', level='area')]
     ask = question('terms', needs, [f'{name}/count' for name in ('plain', 'caught', 'sport', 'young', 'basis')])
     return assert_passes(make_workspace(tmp_path_factory.mktemp('terms'), sources, [ask]).build('terms')).package
 
@@ -752,13 +956,65 @@ def test_value_has_no_shared_term_if_a_limit_is_missing(terms, name, missing):
     assert column['unit_label'] and column['unit_iri']
 
 
+def test_text_names_a_limit_in_the_words_of_the_list_or_of_the_source(terms):
+    """A reader of the dictionary must not need records.json to learn what the source says."""
+    assert 'sex: females only' in terms.column('females', 'value')['column_description']
+    assert 'sex: not stated' in terms.column('silent', 'value')['column_description']
+    assert 'sex: the source says "males seen from the air"' in terms.column('worded', 'value')['column_description']
+    assert 'statistic: the source says "the mean of three walks"' in terms.column('walks', 'value')[
+        'column_description']
+
+
+def test_meaning_without_a_compound_term_names_its_limits(tmp_path):
+    """Mean fork lengths of females. The closed list has no compound term for a length, so the text says it all."""
+    made = record(base=LENGTH, sex='female', origin='!fish of the spring run')
+    workspace = make_workspace(tmp_path, {'alpha': source(series('P', [601, 602]), made)},
+                               [question('all', [need(base=LENGTH)], ['alpha/count'])])
+    package = assert_passes(workspace.build('all')).package
+    column = package.column('fish', 'value')
+    text = column['column_description']
+    assert column['column_role'] == 'attribute' and [column[cell] for cell in TERM_CELLS] == [''] * 6
+    assert text.startswith('The closed list has no shared term for this property and stage. It is: length of a fish, '
+                           'in millimetre, with ')
+    assert 'No shared term states this meaning' not in text, 'the program knows only its own list'
+    for words in ('stage: adult fish that came back to the river', 'sex: females only', 'statistic: mean',
+                  'origin: the source says "fish of the spring run"', 'length_type: fork length',
+                  'year_basis: the year in which the fish came back'):
+        assert words in text, words
+    assert f'The value: {text}' in package.readme
+    links = package.provenance_path('links.nq').read_text(encoding='utf-8')
+    assert text.replace('"', '\\"') in links, 'a quote mark is written as \\" in N-Quads'
+    plain = make_workspace(tmp_path / 'plain', {'alpha': source(series('P', [601, 602]), record(base=LENGTH))},
+                           [question('all', [need(base=LENGTH)], ['alpha/count'])])
+    text = assert_passes(plain.build('all')).package.column('fish', 'value')['column_description']
+    assert 'sex:' not in text and 'origin:' not in text, 'both sexes and all origins together are no limit'
+
+
 def test_only_a_constant_meaning_goes_into_the_term_cells(terms):
-    """The need `mixed` has two year bases and two statistics. Both are columns, and no cell claims one of them."""
+    """The need `mixed` has two year bases. They are a column, and no cell claims one of them."""
     column = terms.column('mixed', 'value')
     assert SMN + 'SpawnerStageContext' in column['constraint_iri']
-    assert 'YearBasis' not in column['constraint_iri'] and column['statistical_modifier_iri'] == ''
-    rows = {(row['year_basis'], row['statistic']) for row in terms.table('mixed')}
-    assert rows == {('survey', 'total'), ('return', 'mean')}
+    assert 'YearBasis' not in column['constraint_iri']
+    assert column['statistical_modifier_iri'] == SMN + 'TotalStatisticalModifier'
+    assert {row['year_basis'] for row in terms.table('mixed')} == {'survey', 'return'}
+
+
+def test_two_statistics_in_one_column_give_no_term(terms):
+    """A mean of counts is not the number of spawners, so a column with totals and means gets no shared term.
+
+    The text says that only some rows are means: without these words it says that all are.
+    """
+    column = terms.column('statistics', 'value')
+    assert column['column_role'] == 'attribute' and [column[cell] for cell in TERM_CELLS] == [''] * 6
+    assert 'statistic: mean (some rows)' in column['column_description']
+    assert '(some rows)' not in terms.column('females', 'value')['column_description']
+    assert {row['statistic'] for row in terms.table('statistics')} == {'total', 'mean'}
+
+
+def test_recruits_with_jacks_are_not_called_adult(terms):
+    """The term for recruits is written for adults and jacks together, so its text must not say adult."""
+    assert terms.column('young', 'value')['column_description'] == (
+        'Number of recruits that one brood year produced, in fish.')
 
 
 def test_no_cell_has_a_wider_or_an_invented_term(terms):

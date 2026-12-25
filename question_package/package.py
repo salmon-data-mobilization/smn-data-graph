@@ -20,7 +20,7 @@ from metasalmonpy import (sdp_schema, validate_salmon_datapackage, validate_sdp_
                           write_salmon_datapackage, write_sdp_reproducibility_manifest)
 
 from question_package import sources
-from question_package.choose import GROUPS, NO_COPY
+from question_package.choose import GROUPS, NO_COPY, rules_of
 from question_package.sources import blank
 from question_package.terms import LIMITS, NOT_TESTED, ROOT, Fault, det, factor, require, sha256_bytes
 from question_package.workspace import public, review_state, rule_id, state_of, translate
@@ -29,8 +29,9 @@ PROVENANCE = 'reproducibility/provenance'
 LONGEST_CELL = 100_000
 SDK_LICENCES = ('CC-BY-4.0', 'Open Government Licence - Canada', 'MIT')
 OWN_TERMS = 'Each source has its own terms: see reproducibility/provenance/sources.csv.'
-NOT_READ = 'When this package was built, no person had read it.'
+NOT_READ = 'The first line of README.md says if a person has read this package.'
 NO_TERM = 'No shared term states this meaning.'
+NO_MEASURE = 'The closed list has no shared term for this property and stage.'  # the vocabularies can have one
 POPULATION = ['record', 'population', 'species']  # one population of one record: a row of populations.csv
 DICTIONARY = ('dataset_id', 'table_id', 'column_name', 'column_label', 'column_description', 'column_role',
               'value_type', 'required', 'unit_label', 'unit_iri', 'term_iri', 'term_type', 'property_iri', 'entity_iri',
@@ -50,8 +51,8 @@ TEXT = dict(
     record='The meaning record that selected this number.',
     source='The source, as sources.csv names it.',
     authority='Who defines the population names of this source.',
-    population='The population, as the source prints it.',
-    region='The region, as the source prints it.',
+    population='The population, as the record names it, with double spaces made single: see keys in records.json.',
+    region='The region, as the record names it, with double spaces made single: see keys in records.json.',
     part='The part of the population or year that the row is about.',
     species='The species.',
     year='The year of the row.',
@@ -62,7 +63,7 @@ TEXT = dict(
     not_stated='The facets that the source does not state for this row, or none.',
     also_counted_in='Other records that count the same fish as this row, or none. Do not add such rows.',
     same_numbers_as=f'Other series that print the same numbers. "{NO_COPY}" does not show that the evidence is '
-    f'independent.',
+    f'independent. The words also stand where the test could not run: see "not testable" in populations.csv.',
     source_flag='A flag or comment that the source prints for this row.',
     source_table='The table of the source.',
     source_column='The column of the source table.',
@@ -172,10 +173,19 @@ def units_table(result):
     return t[order + [c for c in t.columns if c not in order]]
 
 
+def in_words(m, facet, value):
+    """A facet value for a reader: the label of the closed list, or what the source says or does not say."""
+    if value == '?':
+        return 'not stated'
+    return f'the source says "{value[1:]}"' if value.startswith('!') else m[facet][value]['label']
+
+
 def value_terms(ws, found):
     """The term cells of the value column. A shared term is written only if it says all that the rows used say.
 
     If the term does not say a limit of the rows, the cells stay blank and the description names the nearest term.
+    Without a term the description is all that a reader has, so it names each limit that is the same in all rows.
+    A limit that differs between rows is a column of the table.
     """
     m, need, used = ws.meanings, found['need'], found['used']
     unit = m['unit'][used['unit'].iloc[0]]
@@ -183,24 +193,26 @@ def value_terms(ws, found):
     stages = set(used['m_stage'])
     measure = next((x for x in m['measure'] if x['property'] == need['property'] and stages == {x.get('stage')}), None)
     what = f'{m["property"][need["property"]]["label"]}, in {unit["label"]}'
-    if not measure:
-        return dict(cells, column_role='attribute',
-                    column_description=f'{NO_TERM} It is: {what}. No compound term exists for this property and stage.')
-    missing = [] if cells['unit_iri'] else ['unit: no shared term']
     values = {f: set(used[f'm_{f}']) for f in m['applies'][need['property']] if f != 'unit'}
+    constant = {f: next(iter(v)) for f, v in values.items() if len(v) == 1}
+    if not measure:
+        limits = [f'{f}: {in_words(m, f, v)}' for f, v in constant.items() if not m[f].get(v, {}).get('all')]
+        text = f'{NO_MEASURE} It is: {what}{", with " if limits else ""}{"; ".join(limits)}.'
+        return dict(cells, column_role='attribute', column_description=text)
+    missing = [] if cells['unit_iri'] else ['unit: no shared term']
     values['unit'] = set(used['unit'])
     for facet in [f for f in (*LIMITS, *measure['says']) if f in values]:
         # A limit that the term states must be the limit of the rows: "adults" is not "adults and jacks".
         # A limit that the term does not state must be no limit at all, for example both sexes.
         said = measure['says'].get(facet)
+        some = ' (some rows)' if len(values[facet]) > 1 else ''
         for value in sorted(values[facet]):
             if value != said and not (said is None and m[facet].get(value, {}).get('all')):
-                missing.append(f'{facet}: {shown(value)}')
+                missing.append(f'{facet}: {in_words(m, facet, value)}{some}')
     if missing:
         text = (f'{NO_TERM} It is: {what}, with {"; ".join(dict.fromkeys(missing))}. '
                 f'The nearest term, {measure["term"]}, does not mean the same: do not join on it.')
         return dict(cells, column_role='attribute', column_description=text)
-    constant = {f: next(iter(v)) for f, v in values.items() if len(v) == 1}
     terms = {f: m[f][v]['term'] for f, v in constant.items() if m[f].get(v, {}).get('fit') == 'same'}
     return dict(cells, column_role='measurement', column_description=f'{what[0].upper()}{what[1:]}.',
                 term_iri=measure['term'], term_type=ws.vocabulary.term_type(measure['term']),
@@ -344,7 +356,8 @@ def populations(ws, result):
             out.append(dict(
                 need=name, record=record, population='' if blank(population) else population, species=species,
                 first_year=int(part['year'].min()), last_year=int(part['year'].max()), years=part['year'].nunique(),
-                copies_found='; '.join(sorted(set(part['same_numbers_as']))) if testable else 'not testable',
+                copies_found=('; '.join(sorted(set(part['same_numbers_as']) - {NO_COPY})) or NO_COPY) if testable
+                else 'not testable',
                 changes_between_years=changes_between_years(part, facets_of(ws, found))))
     return sorted(out, key=lambda row: [str(row[key]) for key in ('need', 'record', 'population', 'species')])
 
@@ -354,20 +367,23 @@ def changes_between_years(part, facets):
 
     A facet changes if two years state different sets of values. Values that differ inside each year in the same
     way (both sexes in every year) are no change. A facet that some row does not state is not known, because
-    nobody can say that it stayed the same.
+    nobody can say that it stayed the same. The same holds for words outside the closed list ("!words"): the
+    program cannot compare them, and such words often say that the method changed.
     """
     if part['year'].nunique() == 1:
         return 'one year only'
     changes, unknown, steady = [], [], []
     for facet in facets:
         values = part[f'm_{facet}']
-        stated = part[values.ne('?').to_numpy()]
-        by_year = {frozenset(group) for _, group in stated.groupby('year')[f'm_{facet}']}
-        if len(by_year) > 1:
+        stated = values[values.ne('?')]
+        # Most facets have one value in all rows. Only the others need the costly comparison of the years.
+        changed = stated.nunique() > 1 and len({frozenset(group) for _, group in stated.groupby(part['year'])}) > 1
+        not_known = values.str.startswith(('?', '!')).any()
+        if changed:
             changes.append(facet)
-        if values.eq('?').any():
+        if not_known:
             unknown.append(facet)
-        if len(by_year) <= 1 and not values.eq('?').any():
+        if not changed and not not_known:
             steady.append(facet)
     texts = (('changes', changes), ('not known', unknown), ('no change found in', steady))
     return '; '.join(f'{words}: {", ".join(names)}' for words, names in texts if names)
@@ -467,14 +483,15 @@ def write_provenance(ws, result, tables, folder):
     write_rows(out / 'populations.csv', populations(ws, result))
     (out / 'links.nq').write_bytes(links(ws, result))
     data = {f'data/{name}.csv': det.sha256_file(folder / 'data' / f'{name}.csv') for name in tables}
-    (folder / 'README.md').write_text(reading_sheet(ws, result, tables, data, left), encoding='utf-8')
+    review_digest = data_digest(data, question, decisions)
+    (folder / 'README.md').write_text(reading_sheet(ws, result, tables, review_digest, left), encoding='utf-8')
     det.write_json(
         out / 'build.json',
         dict(
             program_commit=program_commit(),
             question=question['id'],
             data_sha256=data,
-            data_review_sha256=data_digest(data),
+            data_review_sha256=review_digest,
             readme_sha256=det.sha256_file(folder / 'README.md'),
             vocabularies=ws.vocabulary.sources,
             libraries={name: version(name) for name in ('duckdb', 'pandas', 'pyoxigraph', 'metasalmonpy')}
@@ -483,9 +500,11 @@ def write_provenance(ws, result, tables, folder):
                         relations=ws.digest('relations.toml'), reviews=ws.digest('reviews.csv')),
             not_tested=[
                 NOT_TESTED,
+                'The second reading compares the row id, the printed value, the value in its unit, the year, the '
+                'population and the species with the source file, and in the joined table the ids and the two values. '
+                'The other columns come from the record or from the first reading and are not compared.',
                 'A key that is an expression (sql:) is not computed again in the second reading.',
                 'test_output_sha256 in reviews.csv is checked for its form only.',
-                'No person had read the package when it was built.',
             ],
         ),
     )
@@ -511,15 +530,23 @@ def write_provenance(ws, result, tables, folder):
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def data_digest(data):
-    """The digest that a review of a package is bound to, so that the review counts for these numbers only.
+def data_digest(data, question, decisions):
+    """The digest that the reading of a package is bound to: the reading counts for these numbers with this meaning.
 
-    One data file: its SHA-256. Several: the SHA-256 of their `sha256sum` lines in the order of the file names.
-    A person can compute both with `sha256sum`, and build.json has the result as data_review_sha256.
+    A part of the meaning that is the same in all rows (the sex, the statistic) is in no data file. It is in the
+    digest of the record, so the records are a part of this digest. A person can compute it again. Write these
+    lines to a file, each as `sha256sum` prints it (the digest, two spaces, the name, a line feed):
+
+    1. one line for each file in `data/`, in the order of the names, for example `DIGEST  data/spawners.csv`;
+    2. the line of `reproducibility/provenance/question.toml`, which is a copy of the question file;
+    3. one line `DIGEST  record ID` for each record that gives a row to a data table, in the order of the ids,
+       with the digest that records.json has as `sha256` for this record.
+
+    The SHA-256 of this file is the digest. build.json has it as data_review_sha256.
     """
-    if len(data) == 1:
-        return next(iter(data.values()))
-    return sha256_bytes(''.join(f'{digest}  {name}\n' for name, digest in sorted(data.items())).encode('utf-8'))
+    lines = sorted(data.items()) + [(f'{PROVENANCE}/question.toml', question['_']['sha256'])]
+    lines += sorted({(f'record {d["record"]}', d['digest']) for d in decisions if d.get('used')})
+    return sha256_bytes(''.join(f'{digest}  {name}\n' for name, digest in lines).encode('utf-8'))
 
 
 def capped(lines, limit, file):
@@ -537,6 +564,12 @@ def top(counter, limit=8):
 def table_sheet(ws, found, table):
     """The part of the reading sheet for the table of one need."""
     used, cells = found['used'], found['terms']
+
+    def rows_of_each(facet):
+        """Rows for each value, in the word that the table has, or in the words of the source if no list has them."""
+        listed = ws.meanings[facet]
+        return top(Counter(v if v in listed else in_words(ws.meanings, facet, v) for v in used[f'm_{facet}']))
+
     out = [
         f'## Table {found["need"]["name"]}: {len(used)} rows',
         '',
@@ -549,8 +582,11 @@ def table_sheet(ws, found, table):
         f'Rows of each level and source: {top(Counter(used["m_level"].map(shown) + ", " + used["source"]))}.',
     ]
     if 'also_counted_in' in table:
-        also = int(table['also_counted_in'].ne('none').sum())
+        also = int(table['also_counted_in'].str.contains('/').sum())  # the id of a record has a slash
         out.append(f'{also} rows are also counted in another record: see the column also_counted_in.')
+        unknown = int(table['also_counted_in'].str.contains('not known').sum())
+        if unknown:
+            out.append(f'For {unknown} rows the program cannot tell, because a key of an overlap rule is blank.')
     twins = int(table['same_numbers_as'].ne(NO_COPY).sum())
     if twins:
         out.append(f'{twins} rows are in a series that another series repeats. These sources print the same numbers. '
@@ -568,34 +604,46 @@ def table_sheet(ws, found, table):
             out.append(f'  - {repeats} rows of this record repeat the key of population, species, year and part.')
     refused = [f'- {d["record"]}: {d["reason"]}' for d in found['decisions'] if d['verdict'] == 'refused']
     out += ['', 'Sources refused:', *(capped(refused, 12, 'decisions.csv') or ['- none'])]
+    rest = found['rows'][found['rows']['group'] != 'used']
+    unused = [f'- {d["record"]}: {d["verdict"]}: {top(Counter(rest["group"][rest["record"] == d["record"]]))}'
+              for d in found['decisions'] if d['verdict'] != 'refused' and not d.get('used')]
+    if unused:
+        out += ['', 'Sources with no row in the package:', *capped(unused, 12, 'decisions.csv')]
     gaps = Counter(f for cell in table['not_stated'] if cell != 'none' for f in cell.split('; '))
     out += ['', f'Not stated by the source: {top(gaps) or "nothing"}.']
     if 'm_scale' in used:
-        out.append(f'Scale of the rows: {top(Counter(used["m_scale"].map(shown)))}. '
+        out.append(f'Scale of the rows: {rows_of_each("scale")}. '
                    'A relative row shows change in one place only. It is not a number of fish.')
     if 'm_made_by' in used:
-        out.append(f'How the numbers were made: {top(Counter(used["m_made_by"].map(shown)))}.')
-    rest = found['rows'][found['rows']['group'] != 'used']
+        out.append(f'How the numbers were made: {rows_of_each("made_by")}.')
     out.append(f'Left out: {top(Counter(rest["group"])) or "no open row"}. See left_out.csv.')
-    decades = used.assign(decade=(used['year'].astype(int) // 10) * 10).groupby('decade')['population'].nunique()
-    out.append('Populations in each decade: ' + '; '.join(f'{decade}s: {n}' for decade, n in decades.items()) + '.')
-    if decades.nunique() > 1:
+    # The names are counted inside each source: two sources can name the same fish in different words. A set of
+    # the same size with other populations is also a change, so the names are compared and not their number.
+    decades = used.assign(decade=(used['year'].astype(int) // 10) * 10).groupby(['source', 'decade'])['population']
+    names = decades.agg(lambda part: frozenset(part.dropna())).groupby(level='source')
+    counts = [f'{source}: ' + '; '.join(f'{decade}s: {len(found)}' for (_, decade), found in part.items())
+              for source, part in names]
+    out.append('Populations in each decade, for each source (two sources can name the same fish): '
+               + '. '.join(counts) + '.')
+    if names.nunique().gt(1).any():
         out.append('The set of populations changes over time. '
                    'Do not add or average over populations by year without a fixed set.')
     if 'source_flag' in table:
-        out.append(f'Most frequent source flags: {top(Counter(table["source_flag"].dropna()), 5)}.')
+        flags = Counter(flag if len(flag) <= 80 else f'{flag[:80]}…' for flag in table['source_flag'].dropna())
+        out.append('Most frequent source flags (cut to 80 characters; the full text is in the column source_flag): '
+                   f'{top(flags, 5)}.')
     if cells['column_role'] != 'measurement':
         out.append('This table has a meaning without a shared term: see the value above.')
     return [*out, '']
 
 
-def reading_sheet(ws, result, tables, data, left):
+def reading_sheet(ws, result, tables, review_digest, left):
     """README.md: what a person who knows the fish must read before a study uses a number.
 
     Long lists stay in the CSV files.
     """
     question, qid = result['question'], result['question']['id']
-    review = review_state(ws, 'package', qid, data_digest(data))[1]
+    review = review_state(ws, 'package', qid, review_digest)[1]
     first = 'No person has read this package.'
     if review:
         first = f'{review["reviewer"]} read this package on {review["date"]}: {review["verdict"]}.'
@@ -616,14 +664,16 @@ def reading_sheet(ws, result, tables, data, left):
     holds = [f'- {row[5]} rows: {row[4]}' for row in left if row[4].startswith('closed by hold')]
     none = ['- No hold closes a row of the tables that were read.']
     out += ['## Closed rows', '', *(capped(holds, 12, 'left_out.csv') or none)]
-    judged = {d['record'] for found in result['needs'].values() for d in found['decisions']}
     rules = [f'- {rule_id(rule)} ({state_of(ws, "within", rule_id(rule), rule)}): {rule["why"]}'
-             for rule in ws.rules if judged & {*rule['part'], rule['whole']}]
-    out += ['', '## Overlap rules that were applied', '', *(capped(rules, 12, 'relations.toml') or ['- none'])]
+             for rule in rules_of(ws, result)]
+    out += ['', '## Overlap rules that name these records', '', *(capped(rules, 12, 'relations.toml') or ['- none'])]
+    contradicted = any(found['rows']['group'].eq('contradicted').any() for found in result['needs'].values())
     out += [
         '',
         '## What a person must check',
         '',
+        *(['- Two sources print the same numbers with different meanings. Decide which meaning is right, or leave '
+           'both out: see left_out.csv.'] if contradicted else []),
         '- Is the level right for the question?',
         '- Is the meaning of each source right? Read records.json.',
         '- Which one source will the study use for each population?',
@@ -632,7 +682,8 @@ def reading_sheet(ws, result, tables, data, left):
         '',
         f'Checked with metasalmonpy {version("metasalmonpy")}: validate_salmon_datapackage(require_iris=False), '
         'warnings as errors.',
-        f'Repeat the build: python -m question_package build WORKSPACE {qid} NEW_PACKAGE --trusted-holds-sha256 DIGEST',
+        f'Repeat the build: python -m question_package build WORKSPACE {qid} NEW_PACKAGE --trusted-holds-sha256 DIGEST'
+        + (' --vocabulary snapshot' if ws.vocabulary.mode == 'snapshot' else ''),
         '',
         'Local use only.',
     ]

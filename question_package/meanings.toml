@@ -9,6 +9,7 @@
 # Which facets apply to which property. Property and species always apply.
 # A count of fish (abundance, catch, recruits) can be of one sex or one maturity, and can be an index, so a record
 # must say so or write "?". A facet that is left out here could never be stated.
+# Released fish can be of natural origin. A share has no scale: it is not a number of fish and not an index.
 [applies]
 abundance = [
     "stage", "level", "sex", "adjustment", "origin",
@@ -18,17 +19,17 @@ catch = [
     "stage", "level", "sex", "origin", "scale", "made_by", "maturity", "statistic", "fishery", "year_basis", "unit",
 ]
 recruits = ["stage", "level", "sex", "origin", "scale", "made_by", "maturity", "statistic", "year_basis", "unit"]
-releases = ["stage", "level", "statistic", "year_basis", "unit"]
+releases = ["stage", "level", "origin", "statistic", "year_basis", "unit"]
 survival = ["stage", "level", "origin", "made_by", "statistic", "year_basis", "unit"]
-hatchery_proportion = ["stage", "level", "scale", "made_by", "statistic", "year_basis", "unit"]
+hatchery_proportion = ["stage", "level", "made_by", "statistic", "year_basis", "unit"]
 length = ["stage", "level", "sex", "origin", "statistic", "length_type", "year_basis", "unit"]
 weight = ["stage", "level", "sex", "origin", "statistic", "year_basis", "unit"]
 
 [property]
 abundance = { label = "number of fish that are present" }
 catch = { label = "number or weight of fish that a fishery caught" }
-recruits = { label = "number of adult fish that one brood year produced" }
-releases = { label = "number of fish that a hatchery released" }
+recruits = { label = "number of recruits that one brood year produced" }
+releases = { label = "number of fish that were released" }
 survival = { label = "share of fish that lived from one stage to the next" }
 hatchery_proportion = { label = "share of fish that are of hatchery origin" }
 length = { label = "length of a fish" }
@@ -83,18 +84,19 @@ expanded = { label = "a count, made larger for fish or places that were not seen
 modelled = { label = "the result of a model" }
 
 [maturity]
-all = { label = "adults and jacks together", all = true }
-adults = { label = "adults without jacks" }
-jacks = { label = "jacks only" }
+all = { label = "adults, jacks and jills together", all = true }
+adults = { label = "adults without jacks and jills" }
+jacks = { label = "jacks and jills only" }
 
 [statistic]
-total = { label = "total", term = "https://w3id.org/smn/TotalStatisticalModifier", fit = "same" }
+total = { label = "total", term = "https://w3id.org/smn/TotalStatisticalModifier", fit = "same", all = true }
 mean = { label = "mean", term = "https://w3id.org/smn/MeanStatisticalModifier", fit = "same" }
 median = { label = "median", term = "https://w3id.org/smn/MedianStatisticalModifier", fit = "same" }
 maximum = { label = "maximum", term = "https://w3id.org/smn/MaximumStatisticalModifier", fit = "same" }
 minimum = { label = "minimum", term = "https://w3id.org/smn/MinimumStatisticalModifier", fit = "same" }
 peak = { label = "the highest single count", term = "https://w3id.org/smn/PeakStatisticalModifier", fit = "same" }
 proportion = { label = "a share of a whole" }
+individual = { label = "one fish, not a statistic over several fish" }
 
 [length_type]
 fork = { label = "fork length", term = "https://w3id.org/smn/forkLength", fit = "same" }
@@ -146,7 +148,8 @@ steelhead = { label = "steelhead", term = "http://purl.obolibrary.org/obo/NCBITa
 
 # The compound term of a property at a stage. `says` lists the limits that the term itself states.
 # The definition of SpawnerAbundance says "adult salmon", so a count that includes jacks does not get this term.
-# The term is written only if every row used has these values.
+# The term is written only if every row used has these values, and is a total: a peak count or a mean is not the
+# number of fish.
 [[measure]]
 property = "abundance"
 stage = "spawner"

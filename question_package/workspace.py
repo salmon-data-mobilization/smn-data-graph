@@ -242,9 +242,6 @@ def check_means(ws, record, table, where):
             require(value[1:].strip() and facet != 'property', f'{place}: write the words of the source after "!"')
         else:
             require(value == '?' or value in m[facet], f"{place}: '{value}' is not in the closed list")
-    require(not (means['stage'] == 'spawner' and means['year_basis'] == 'brood'),
-            f'{where}: means: a spawner count has the year basis "spawning", not "brood": the brood year is the '
-            f'spawning year of the parents')
     return by_row
 
 
@@ -260,6 +257,10 @@ def check_codes(ws, record, by_row, where):
                     f"{where}: codes: {facet}: the value of the code '{code}' is not in the closed list")
     for facet in by_row:
         require(facet in codes, f'{where}: codes: the facet {facet} varies by row, so its codes must be translated')
+    bases = [record['means']['year_basis'], *codes.get('year_basis', {}).values()]
+    require(record['means']['stage'] != 'spawner' or 'brood' not in bases,
+            f'{where}: means: a spawner count has the year basis "spawning", not "brood": the brood year is the '
+            f'spawning year of the parents')
 
 
 def read_rows(ws, record, db):
@@ -275,8 +276,10 @@ def read_rows(ws, record, db):
         hidden = int((table.closed[column] & open_value).sum())
         require(not hidden, f"{where}: a filter reads the column '{column}', which a hold closes in {hidden} rows "
                 f'where the value is open')
-    items = {'w': sources.wrapped(record['where']) if 'where' in record else 'true',
-             'lo': sources.wrapped(record['leave_out']['where']) if 'leave_out' in record else 'false'}
+    # Each filter is cast to a truth value, as a hold is. Text that is no test then stops with the name of the record.
+    items = {'w': f'cast({sources.wrapped(record["where"])} as boolean)' if 'where' in record else 'true',
+             'lo': (f'cast({sources.wrapped(record["leave_out"]["where"])} as boolean)' if 'leave_out' in record
+                    else 'false')}
     for key, value in record['keys'].items():
         if value.startswith('sql:'):
             items[f'k_{key}'] = f'cast({sources.wrapped(value[4:])} as varchar)'
@@ -286,6 +289,10 @@ def read_rows(ws, record, db):
         found = sources.run(db, f'select "{ROW}", {listed} from t order by "{ROW}"', where)
     finally:
         db.unregister('t')
+    # A package lists what it leaves out. A row with a number that `where` cannot decide would go without a word.
+    has_value = table.frame[record['column']].iloc[found[ROW].to_numpy() - 2].notna().to_numpy()
+    stop_at(where, 'where cannot be decided (use coalesce or "is null")', found[ROW],
+            found['w'].isna().to_numpy() & has_value)
     passing = found[found['w'].astype('boolean').fillna(False).to_numpy(dtype=bool)]
     places = passing[ROW].to_numpy() - 2
     for column in sorted(info['key_columns']):
@@ -372,8 +379,11 @@ def parse_rows(ws, record, rows, left):
 
 
 def plain(words):
-    """Text without markup, entities, doubled quotes and extra white space, so that a quote is compared by its words."""
-    words = html.unescape(re.sub(r'<[^<>]+>', ' ', words)).replace('""', '"')
+    """Text without markup, entities, doubled quotes and extra white space, so that a quote is compared by its words.
+
+    Only a real tag is markup. In `<500 fish and >500 fish` nothing is.
+    """
+    words = html.unescape(re.sub(r'<[/!?]?[A-Za-z\[-][^<>]*>', ' ', words)).replace('""', '"')
     return ' '.join(words.split())
 
 
@@ -416,14 +426,16 @@ def check_evidence(ws, record):
     require(not missing, f'{where}: no quote for the stated facets: {", ".join(missing)}')
 
 
+def apart_from_year(record):
+    """All that says which cells a record reads and what they mean, without the year key and the year basis."""
+    means = {k: v for k, v in record['means'].items() if k != 'year_basis'}
+    keys = {k: v for k, v in record['keys'].items() if k != 'year'}
+    return (record['_']['table'].id, record['column'], means, keys, record['codes'], record.get('where'),
+            record.get('leave_out'))
+
+
 def one_meaning_for_a_cell(ws):
     """Two records on one column must not share a row, unless they differ only in the year key and the year basis."""
-
-    def rest(record):
-        means = {k: v for k, v in record['means'].items() if k != 'year_basis'}
-        keys = {k: v for k, v in record['keys'].items() if k != 'year'}
-        return means, keys, record['codes'], record.get('where'), record.get('leave_out')
-
     faults, ready = [], [r for r in ws.records.values() if 'rows' in r['_']]
     for n, a in enumerate(ready):
         for b in ready[n + 1 :]:
@@ -432,7 +444,7 @@ def one_meaning_for_a_cell(ws):
             used = [set(r['_']['rows'].loc[r['_']['rows']['group'] != 'left out by the record', 'source_record'])
                     for r in (a, b)]
             years = [(r['keys']['year'], r['means']['year_basis']) for r in (a, b)]
-            only_year = rest(a) == rest(b) and years[0] != years[1]
+            only_year = apart_from_year(a) == apart_from_year(b) and years[0] != years[1]
             if used[0] & used[1] and not only_year:
                 faults.append(f"records '{a['id']}' and '{b['id']}' give {len(used[0] & used[1])} cells two meanings")
     require(not faults, '\n'.join(faults))
@@ -476,13 +488,28 @@ def record_digest(ws, record):
 
 
 def rule_id(rule):
-    """The id of an overlap rule in reviews.csv: its parts and its whole."""
-    return f'{"+".join(sorted(rule["part"]))} in {rule["whole"]}'
+    """The id of an overlap rule in reviews.csv: its parts and its whole, each with the population that the rule names.
+
+    For example `source/part [Seymour] in source/whole [Shuswap]`.
+    """
+    sides = ('+'.join(sorted(rule['part'])), rule.get('population')), (rule['whole'], rule.get('whole_population'))
+    return ' in '.join(f'{names} [{population}]' if population else names for names, population in sides)
+
+
+def digest_of(ws, kind, name, thing):
+    """The digest that the review of a rule or a join is bound to.
+
+    That of a join covers the join table and its two needs: a need with another meaning gives other pairs.
+    """
+    if kind == 'join':
+        sides = (thing['left'], thing['right'])
+        thing = dict(join=thing, needs=[need for need in ws.questions[name]['need'] if need['name'] in sides])
+    return sha256_bytes(det.json_bytes(thing))
 
 
 def state_of(ws, kind, name, thing):
-    """The review state of a rule or a join, bound to the digest of its text."""
-    return review_state(ws, kind, name, sha256_bytes(det.json_bytes(thing)))[0]
+    """The review state of a rule or a join."""
+    return review_state(ws, kind, name, digest_of(ws, kind, name, thing))[0]
 
 
 def load_rules(ws):
@@ -500,7 +527,7 @@ def load_rules(ws):
         where = f'relations.toml: rule {n + 1}'
         try:
             needed = {'part', 'whole', 'on', 'why'}
-            check_keys(rule, {*needed, 'population', 'partly'}, where, needed)
+            check_keys(rule, {*needed, 'population', 'whole_population', 'partly'}, where, needed)
             text(rule['why'], f'{where}: why')
             require(isinstance(rule['part'], list) and rule['part'] and isinstance(rule['on'], list) and rule['on']
                     and set(rule['on']) <= set(ON),
@@ -508,8 +535,11 @@ def load_rules(ws):
             for name in (*rule['part'], rule['whole']):
                 require(name in ws.records, f"{where}: there is no record '{name}'")
             require(rule['whole'] not in rule['part'], f'{where}: a record is on both sides')
-            require(rule.get('partly', True) is True and isinstance(rule.get('population', ''), str),
-                    f'{where}: partly is true or absent')
+            require(rule.get('partly', True) is True, f'{where}: partly is true or absent')
+            require(all(isinstance(rule.get(key, ''), str) for key in ('population', 'whole_population')),
+                    f'{where}: population and whole_population are names')
+            require(rule_id(rule) not in map(rule_id, ws.rules),
+                    f'{where}: a rule with the id "{rule_id(rule)}" is there already')
             ws.rules.append(rule)
         except Fault as error:
             faults.append(str(error))
@@ -529,7 +559,8 @@ def load_rules(ws):
 def load_question(ws, file):
     """Check one question. A need states every facet that applies, so that nothing is accepted in silence."""
     where, m = f'questions/{file.name}', ws.meanings
-    q = read_toml(file, where)
+    data = file.read_bytes()  # one reading: what is judged, its digest and its copy in the package are the same bytes
+    q = sources.parse_toml(data, where)
     check_keys(q, {'id', 'ask', 'overlap', 'need', 'expect', 'join'}, where, {'id', 'ask', 'need', 'expect'})
     require(q['id'] == file.stem, f'{where}: id must be the file name')
     text(q['ask'], f'{where}: ask')
@@ -555,6 +586,7 @@ def load_question(ws, file):
             require(isinstance(wanted, list) and wanted and len(set(wanted)) == len(wanted)
                     and all(v in m[facet] or (v == '?' and facet not in ('unit', 'species')) for v in wanted),
                     f'{place}: {facet} has a value that is not in the closed list')
+        require(len(need['unit']) == 1, f'{place}: a need has exactly one unit; the program converts into it')
         require(need['level'] != 'any' and len(need['level']) == 1 or q.get('overlap') == 'mark',
                 f'{place}: a need that accepts two or more levels needs overlap = "mark" in the question')
     check_expect(ws, q, where)
@@ -566,7 +598,7 @@ def load_question(ws, file):
                 f'{where}: join: left and right name two needs')
         require(isinstance(join.setdefault('same_source', True), bool), f'{where}: join: same_source is true or false')
         text(join['assumption'], f'{where}: join: assumption')
-    q['_'] = dict(where=where, sha256=det.sha256_file(file), text=file.read_text(encoding='utf-8'))
+    q['_'] = dict(where=where, sha256=sha256_bytes(data), text=data.decode('utf-8'))
     ws.questions[q['id']] = q
 
 
@@ -603,6 +635,8 @@ def load_reviews(ws):
         where = f'reviews.csv: record {n + 2}'
         require(len(cells) == len(REVIEW) and all(c.strip() for c in cells), f'{where}: every cell is filled')
         row = dict(zip(REVIEW, cells, strict=True))
+        for key in ('author_family', 'reviewer_family'):
+            row[key] = row[key].strip().casefold()  # a difference in typing is not another family
         require(row['kind'] in known and row['id'] in known[row['kind']], f'{where}: the kind or the id is not known')
         require(row['test'] in ws.questions, f'{where}: test names a question')
         require(all(re.fullmatch('[0-9a-f]{64}', row[k]) for k in ('sha256', 'test_output_sha256')),
@@ -626,17 +660,17 @@ def is_date(words):
 
 
 def review_state(ws, kind, name, digest):
-    """The state that reviews.csv gives to one thing, and the review that gives it."""
-    rows = [r for r in ws.reviews if (r['kind'], r['id']) == (kind, name)]
-    if not rows:
-        return 'proposed', None
+    """The state that reviews.csv gives to one thing, and the review that gives it.
+
+    An accept by the family of the author is no review. It must not hide a rejection or an approval by another.
+    A package is different: a person reads it, and that counts also if the author of the records is a person.
+    """
+    rows = [r for r in ws.reviews if (r['kind'], r['id']) == (kind, name)
+            and (kind == 'package' or r['verdict'] == 'reject' or r['reviewer_family'] != r['author_family'])]
     same = sorted((r for r in rows if r['sha256'] == digest), key=lambda r: (r['date'], r['verdict'] == 'reject'))
     if not same:
-        return 'changed after review', None
-    last = same[-1]
-    if last['verdict'] == 'reject':
-        return 'rejected', last
-    return ('approved for internal use' if last['reviewer_family'] != last['author_family'] else 'proposed'), last
+        return ('changed after review' if rows else 'proposed'), None
+    return ('rejected' if same[-1]['verdict'] == 'reject' else 'approved for internal use'), same[-1]
 
 
 def counts(ws):

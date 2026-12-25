@@ -6,6 +6,7 @@ reason for a stop.
 """
 
 import contextlib
+import hashlib
 import importlib
 import json
 import os
@@ -14,8 +15,9 @@ import shutil
 import sys
 
 import pytest
-from question_package_helpers import (CATCH, LENGTH, RECRUITS, ROOT, SHARE, SPAWNERS, assert_fault, assert_passes,
-                                      copy_fixture, event_path, make_workspace, need, network,  # noqa: F401
+from question_package_helpers import (CATCH, LENGTH, RECRUITS, RELEASES, ROOT, SHARE, SPAWNERS, assert_fault,
+                                      assert_passes, copy_fixture, event_path, make_workspace, need,
+                                      network,  # noqa: F401
                                       numbers, question, record, run_main, series, source, watching, whole, write_csv)
 
 OFFICE = 'records/river-office.toml'
@@ -167,6 +169,15 @@ def test_path_that_leaves_the_folder_of_the_source_is_a_fault(workspace, name):
 
 
 @pytest.mark.parametrize('name', ['annual.csv', 'dictionary.txt'])
+def test_path_of_this_machine_is_a_fault(workspace, name):
+    """The file is inside the folder, but `file` goes into sources.csv as it is written."""
+    full = workspace.path(f'sources/river-office/{name}')
+    result = plant(workspace, 'sources.toml', f'file = "{name}"', f'file = "{full}"')
+    assert_fault(result, 'river-office', name.split('.')[0], 'file')
+    assert str(workspace.folder) not in result.text
+
+
+@pytest.mark.parametrize('name', ['annual.csv', 'dictionary.txt'])
 def test_link_that_leaves_the_folder_of_the_source_is_a_fault(workspace, tmp_path, name):
     file = workspace.path(f'sources/river-office/{name}')
     outside = tmp_path / name
@@ -229,6 +240,24 @@ def test_holds_file_is_read_one_time(workspace):
     with watching(note):
         assert_passes(workspace.build('harvest', digest=digest))
     assert len(opened) == 1
+
+
+def test_question_file_is_read_one_time(workspace):
+    """The question that was judged, its digest and its copy in the package are then the same bytes."""
+    opened = []
+
+    def note(event, arguments):
+        if event == 'open' and event_path(arguments) == workspace.path(HARVEST):
+            opened.append(arguments)
+
+    text = workspace.read(HARVEST).replace('\n', '\r\n')
+    workspace.path(HARVEST).write_bytes(text.encode('utf-8'))
+    with watching(note):
+        package = assert_passes(workspace.build('harvest')).package
+    assert len(opened) == 1
+    copy = package.provenance_path('question.toml').read_bytes()
+    assert copy == text.encode('utf-8')
+    assert hashlib.sha256(copy).hexdigest() == package.provenance_json('build.json')['sha256']['question']
 
 
 # --- holds.toml: tables and rules -------------------------------------------------------------------------------------
@@ -550,6 +579,24 @@ def test_quote_is_found_through_markup_and_a_short_whole_line_is_enough(workspac
     assert_passes(workspace.check())
 
 
+SIGNS = ('Counts are reliable for runs of <500 fish. They are an index only, not a count of all fish, for runs of '
+         '>500 fish.\n')
+
+
+@pytest.mark.parametrize('says, found', [('an index only, not a count of all fish', True),
+                                         ('Counts are reliable for runs of 500 fish.', False)])
+def test_less_than_and_greater_than_signs_are_no_markup(tmp_path, says, found):
+    """All text from `<` to the next `>` was removed, so a quote passed that jumped over it."""
+    quoted = record()
+    quoted['evidence'][0]['says'] = says
+    made = source([['P', 1990, 41]], quoted, words=SIGNS)
+    result = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])]).check()
+    if found:
+        assert_passes(result)
+    else:
+        assert_fault(result, 'alpha', 'count', 'quote')
+
+
 # --- Records against their table --------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('old, new, words', [
@@ -592,6 +639,46 @@ def test_where_that_matches_no_open_row_is_a_fault(tmp_path):
     made = source([['P', 1990, 41]], record(where='"pop" = \'p\''))
     workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
     assert_fault(workspace.check(), 'alpha', 'count', 'where')
+
+
+def test_where_that_cannot_be_decided_for_a_number_is_a_fault(tmp_path):
+    """A blank filter cell dropped its row without a count or a word. A row without a number may stay undecided."""
+    rows = [['P', 1990, 'river', 41], ['P', 1991, '', 42], ['P', 1992, 'index', 43], ['P', 1993, '', ''],
+            ['P', 1994, '', 44]]
+    columns = ('pop', 'year', 'kind', 'n')
+
+    def check(where):
+        made = source(rows, record(where=where), columns=columns)
+        folder = tmp_path / str(len(list(tmp_path.iterdir())))
+        return make_workspace(folder, {'alpha': made}, [question('all', [need()], ['alpha/count'])]).check()
+
+    result = check('"kind" <> \'index\'')
+    assert_fault(result, 'alpha', 'count', 'where', 'coalesce', 'is null', '2 cells', 'record 3, 6')
+    assert not whole(42).search(result.text) and not whole(44).search(result.text)
+    assert_passes(check('coalesce("kind", \'\') <> \'index\''))
+    assert_passes(check('"kind" is null or "kind" <> \'index\''))
+
+
+@pytest.mark.parametrize('change', [{'where': '"pop"'}, {'leave_out': {'where': '"pop"', 'why': 'A test.'}}])
+def test_filter_that_is_no_test_is_a_fault_that_names_the_record(tmp_path, change):
+    """A column of text in place of a test ended as `unexpected TypeError`, with no file and no record."""
+    made = source([['Pond', 1990, 41]], record(**change))
+    workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
+    result = workspace.check()
+    assert_fault(result, 'alpha', 'count', 'expression')
+    assert 'Pond' not in result.text
+
+
+def test_code_cannot_give_the_brood_year_to_a_spawner_count(tmp_path):
+    """The constant `brood` was a fault, but the same value passed if the year basis varied by row."""
+    def check(value):
+        made = source([['P', 1990, 'B', 41]], record(year_basis='=basis', codes={'year_basis': {'B': value}}),
+                      columns=('pop', 'year', 'basis', 'n'))
+        folder = tmp_path / value
+        return make_workspace(folder, {'alpha': made}, [question('all', [need()], ['alpha/count'])]).check()
+
+    assert_passes(check('spawning'))
+    assert_fault(check('brood'), 'alpha', 'count', re.compile('year.basis'), 'brood')
 
 
 def test_one_cell_may_have_two_records_that_differ_only_in_the_year(tmp_path):
@@ -646,8 +733,9 @@ def test_column_without_a_name_is_allowed_but_cannot_be_read(tmp_path):
 
 
 def test_header_without_any_name_or_with_a_name_two_times_is_a_fault(tmp_path):
-    for number, header in enumerate((b',,', b'pop,year,n,n')):
-        made = source([], data=header + b'\nP,1990,41\n')
+    """Two names that differ only in case are one name for the database: a hold on one would test the other."""
+    for number, header in enumerate((b',,,', b'pop,year,n,n', b'pop,year,n,Pop')):
+        made = source([], data=header + b'\nP,1990,41,P\n')
         workspace = make_workspace(tmp_path / str(number), {'alpha': made},
                                    [question('all', [need()], ['alpha/count'])])
         assert_fault(workspace.check(), 'alpha', 'header')
@@ -665,13 +753,12 @@ def test_fault_of_one_source_is_listed_one_time(workspace):
 BAD_NUMBERS = ['1,23', '1_000', '1.234,5', 'nan', 'inf', 'about 987654', '1 000', '0x1F', '--5', '12*', '1,2345']
 
 
-def one_table(tmp_path, cells, base=SPAWNERS, unit=None, **options):
+def one_table(tmp_path, cells, base=SPAWNERS, **options):
     """One stock with one cell for each year from 1990, and one good row before them."""
     good = {'hatchery_proportion': '0.5'}.get(base['property'], '77')
     rows = [['P', 1980, good]] + [['P', 1990 + step, cell] for step, cell in enumerate(cells)]
     made = source(rows, record(base=base), **options)
-    accepts = need(base=base, **({'unit': unit} if unit else {}))
-    return make_workspace(tmp_path, {'alpha': made}, [question('all', [accepts], ['alpha/count'])])
+    return make_workspace(tmp_path, {'alpha': made}, [question('all', [need(base=base)], ['alpha/count'])])
 
 
 @pytest.mark.parametrize('cell', BAD_NUMBERS)
@@ -709,12 +796,6 @@ def test_value_outside_its_range_is_a_fault(tmp_path, base, cell, code):
         assert_fault(result, 'alpha', 'count', whole(3))
 
 
-def test_pair_of_units_without_a_factor_is_a_fault(tmp_path):
-    """It is never the factor 1. The base unit is mm; nobody can make kg from it."""
-    result = one_table(tmp_path, ['80'], base=LENGTH, unit='kg').check()
-    assert_fault(result, 'mm', 'kg')
-
-
 def test_cell_of_more_than_100000_characters_is_a_fault(tmp_path):
     rows = [['P', 1990, 41, 'x' * 100_001]]
     made = source(rows, record(keys={'flag': 'note'}), columns=('pop', 'year', 'n', 'note'))
@@ -746,6 +827,24 @@ def test_circle_of_rules_is_a_fault(workspace):
     assert_fault(workspace.check(), 'circle')
 
 
+def test_two_rules_with_one_id_are_a_fault(workspace):
+    """A review names a rule by its id, so two rules with one id would share one review."""
+    text = workspace.read('relations.toml')
+    workspace.write('relations.toml', text + '\n' + text.replace('The total adds', 'Again: the total adds'))
+    assert_fault(workspace.check(), 'relations.toml', 'rule 2', 'catch-book/total', 'id')
+
+
+def test_two_rules_that_differ_in_a_population_have_two_ids(workspace):
+    text = workspace.read('relations.toml')
+    workspace.write('relations.toml', text.replace('on = [', 'population = "North Reach"\non = [') + '\n'
+                    + text.replace('on = [', 'population = "South Reach"\nwhole_population = "South Reach"\non = ['))
+    lines = assert_passes(workspace.check('harvest')).out.splitlines()
+    parts = 'catch-book/commercial+catch-book/sport'
+    assert [line.split(': digest')[0] for line in lines if line.startswith('within: ')] == [
+        f'within: {parts} [North Reach] in catch-book/total',
+        f'within: {parts} [South Reach] in catch-book/total [South Reach]']
+
+
 # --- questions --------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('file, old, new, words', [
@@ -753,6 +852,7 @@ def test_circle_of_rules_is_a_fault(workspace):
     (FEMALES, 'ask =', 'overlap = "marks"\nask =', ['overlap']),
     (FEMALES, 'sex = "female"', 'sex = "femal"', ['effective_females', 'sex']),
     (FEMALES, 'unit = "fish"', 'unit = "any"', ['unit']),
+    (FEMALES, 'unit = "fish"', 'unit = ["fish", "kg"]', ['effective_females', 'one unit']),
     (FEMALES, 'unit = "fish"', 'unit = "fish"\nlength_type = "fork"', ['length_type']),
     (FEMALES, 'unit = "fish"', 'unit = "fish"\nfishery = "any"', ['fishery']),
     (FEMALES, 'species = ["sockeye"]', 'species = ["sokeye"]', ['effective_females', 'species']),
@@ -774,6 +874,11 @@ def test_circle_of_rules_is_a_fault(workspace):
     (HARVEST, 'no_near_miss = "No other source in this folder prints a catch."', 'no_near_miss = ""',
      ['no_near_miss']),
     ('questions/hatchery-spawners.toml', 'use = []', 'use = ["coast-digest/spawners"]', ['none', 'use']),
+    (FEMALES, 'facets = ["level"]', 'facets = []', ['refuse', 'facets']),
+    (FEMALES, 'facets = ["level"]', 'facets = ["levle"]', ['refuse', 'facets']),
+    (FEMALES, 'facets = ["level"]', 'facets = ["level"], need = "spawners"', ['refuse', 'name a need']),
+    (FEMALES, 'record = "field-survey/counts"', 'record = "catch-book/total"',
+     ['refuse', 'catch-book/total', 'property']),
 ])
 def test_fault_in_a_question(workspace, file, old, new, words):
     assert_fault(plant(workspace, file, old, new), file, *words)
@@ -818,6 +923,9 @@ def shown(workspace, name=RECORD):
     ({'date': '2 January 2030'}, ['date']),
     ({'date': '2030-13-02'}, ['date']),
     ({'kind': 'package', 'id': 'effective-females', 'reviewer_family': 'family-two'}, ['package', 'person']),
+    ({'reviewer': ' '}, ['filled']),
+    ({'test': 'no-such-question'}, ['test', 'question']),
+    ({'test_output_sha256': 'b' * 63}, ['digest']),
 ])
 def test_fault_in_reviews(workspace, change, words):
     write_csv(workspace.path('reviews.csv'), [review(**change)])
@@ -851,6 +959,72 @@ def test_state_of_a_record_comes_from_its_reviews(workspace):
     assert 'changed after review' in state(review('c' * 64))
 
 
+def test_accept_by_the_family_of_the_author_changes_no_state(workspace):
+    """It changed `rejected` to `proposed`. And `Family-One` was another family than `family-one`."""
+    digest, _ = shown(workspace)
+
+    def state(*rows):
+        write_csv(workspace.path('reviews.csv'), list(rows))
+        return shown(workspace)[1]
+
+    own = review(digest, reviewer_family='family-one', date='2030-03-01')
+    assert 'rejected' in state(review(digest, verdict='reject', date='2030-02-01'), own)
+    assert 'approved for internal use' in state(review(digest), own)
+    assert 'proposed' in state(own)
+    assert 'proposed' in state(own | {'sha256': 'c' * 64}), 'nobody reviewed it, so nothing changed after a review'
+    assert 'rejected' in state(review(digest, verdict='reject', reviewer_family='family-one'))
+    for family in ('Family-One', 'family-one ', ' FAMILY-ONE'):
+        assert 'proposed' in state(review(digest, reviewer_family=family))
+
+
+def line_of(workspace, question, start):
+    """The digest and the line that `check` prints for a join or an overlap rule."""
+    lines = [line for line in assert_passes(workspace.check(question)).out.splitlines() if line.startswith(start)]
+    assert len(lines) == 1, f'check prints {len(lines)} lines that start with {start}'
+    digest, = re.findall(r'\b[0-9a-f]{64}\b', lines[0])
+    return digest, lines[0]
+
+
+def test_check_prints_the_digest_and_the_state_of_a_join_and_of_a_rule_of_the_question(workspace):
+    """No command printed these digests, so a reviewer could not get the value that reviews.csv needs.
+
+    The reading sheet gives the same state as `check`.
+    """
+    join, rule = 'join: recruits-per-spawner:', 'within: catch-book/commercial+catch-book/sport in catch-book/total:'
+    rows = []
+    for asked, start in (('recruits-per-spawner', join), ('harvest', rule)):
+        digest, line = line_of(workspace, asked, start)
+        assert line.endswith('; proposed')
+        kind, name = start.rstrip(':').split(': ')
+        rows.append(review(digest, kind=kind, id=name, test=asked))
+    write_csv(workspace.path('reviews.csv'), rows)
+    assert line_of(workspace, 'recruits-per-spawner', join)[1].endswith('; approved for internal use')
+    assert line_of(workspace, 'harvest', rule)[1].endswith('; approved for internal use')
+    sheets = [assert_passes(workspace.build(asked)).package.readme for asked in ('recruits-per-spawner', 'harvest')]
+    assert 'Review state of the join: approved for internal use.' in sheets[0]
+    assert f'- {rule.removeprefix("within: ")[:-1]} (approved for internal use): ' in sheets[1]
+    text = assert_passes(workspace.check('effective-females')).out
+    assert 'join:' not in text and 'within:' not in text
+
+
+@pytest.mark.parametrize('old, new, changed', [
+    ('year_basis = "brood"\nunit = "fish"\nspecies = ["sockeye"]',
+     'year_basis = "brood"\nunit = "fish"\nspecies = ["sockeye", "pink"]', True),
+    ('parents of the recruits of that', 'parents of all recruits of that', True),
+    ('ask = "How many', 'ask = "How very many', False),
+], ids=['need', 'join', 'other words'])
+def test_digest_of_a_join_follows_its_two_needs(workspace, old, new, changed):
+    """An approved join stayed approved when its need got another meaning, and the joined numbers changed."""
+    start = 'join: recruits-per-spawner:'
+    digest, _ = line_of(workspace, 'recruits-per-spawner', start)
+    write_csv(workspace.path('reviews.csv'), [review(digest, kind='join', id='recruits-per-spawner',
+                                                     test='recruits-per-spawner')])
+    workspace.edit(RATIO, old, new)
+    now, line = line_of(workspace, 'recruits-per-spawner', start)
+    assert (now != digest) is changed
+    assert line.endswith('changed after review' if changed else 'approved for internal use')
+
+
 @pytest.mark.parametrize('file, old, new, changed', [
     (OFFICE, 'id = "effective-females"\ntable = "annual"\ncolumn = "EFS"\nrow = "one value for this stock',
      'id = "effective-females"\ntable = "annual"\ncolumn = "EFS"\nrow = "one value for this sockeye stock', True),
@@ -868,6 +1042,27 @@ def test_digest_of_a_record_follows_everything_that_gives_its_meaning(workspace,
     now, text = shown(workspace)
     assert (now != digest) is changed
     assert ('changed after review' if changed else 'approved for internal use') in text
+
+
+@pytest.mark.parametrize('part', ['value', 'measure', 'term'])
+def test_digest_of_a_record_follows_the_closed_list_and_the_vocabulary(workspace, other_program, part):
+    """A review is of a meaning. A new label, a new limit of the compound term or a new definition is a new meaning."""
+    digest, _ = shown(workspace)
+    if part == 'term':
+        pins = other_program / 'competency/snapshots/class-hierarchy.json'
+        pin = next(pin for pin in json.loads(pins.read_text(encoding='utf-8')) if pin['source'] == 'gcdfo')
+        file = pins.parent / pin['commit'] / 'gcdfo.ttl'
+        more = f'\n<{GCDFO}SpawnerAbundance> <http://www.w3.org/2004/02/skos/core#definition> "a second definition" .\n'
+        file.write_bytes(file.read_bytes() + more.encode('utf-8'))
+        now = hashlib.sha256(file.read_bytes()).hexdigest()
+        pins.write_text(pins.read_text(encoding='utf-8').replace(pin['sha256'], now), encoding='utf-8')
+    else:
+        file = other_program / 'question_package/meanings.toml'
+        text = file.read_text(encoding='utf-8')
+        old, new = ('"females only"', '"female fish"') if part == 'value' else ('maturity = "adults", scale', 'scale')
+        assert old in text
+        file.write_text(text.replace(old, new), encoding='utf-8')
+    assert shown(workspace)[0] != digest
 
 
 def test_new_words_in_the_gate_do_not_end_an_approval(workspace):
@@ -965,6 +1160,34 @@ def test_cell_of_a_measure_has_the_right_kind(workspace, other_program, cell, te
     used = term if SMN in text else term.replace(SMN, 'smn:')
     file.write_text(text[:measure] + place.sub(f'{cell} = "{used}"', text[measure:], count=1), encoding='utf-8')
     assert_fault(workspace.check(), 'meanings.toml', 'measure', re.compile(rf'\b{cell}\b|{term}'))
+
+
+def test_each_term_of_a_measure_has_a_definition():
+    """The digest of a record holds these definitions. A blank one lets a review stay when the definition changes."""
+    from question_package.terms import Vocabulary, load_meanings
+    vocabulary = Vocabulary('snapshot')
+    for measure in load_meanings()['measure']:
+        for cell in ('characteristic', 'term'):
+            assert vocabulary.facts(measure[cell])['definition'].strip(), measure[cell]
+
+
+ONE_FISH = LENGTH | {'level': 'fish', 'statistic': 'individual'}
+
+
+@pytest.mark.parametrize('base, facet', [(RELEASES, 'origin'), (ONE_FISH, 'statistic')])
+def test_closed_list_can_state_these_meanings(tmp_path, base, facet):
+    """Released fish can be of natural origin, and the length of one fish is no statistic over several fish."""
+    workspace = make_workspace(tmp_path, {'alpha': source(series('P', [41, 42]), record(base=base))},
+                               [question('all', [need(base=base)], ['alpha/count'])])
+    assert_passes(workspace.check('all'))
+
+
+def test_share_has_no_scale(tmp_path):
+    """A share is not an absolute number and not an index, so a record cannot state a scale for it."""
+    made = record(base=SHARE | {'scale': 'absolute'})
+    workspace = make_workspace(tmp_path, {'alpha': source(series('P', ['0.2', '0.3']), made)},
+                               [question('all', [need(base=SHARE)], ['alpha/count'])])
+    assert_fault(workspace.check(), 'alpha.toml', "unknown key 'scale'")
 
 
 def test_changed_vocabulary_file_is_found(workspace, other_program):
