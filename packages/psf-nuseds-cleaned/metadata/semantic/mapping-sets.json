@@ -4,10 +4,10 @@
   "mapping_sets": [
     {
       "path": "metadata/semantic/psf-nuseds-cleaned-enumeration-method.sssom.tsv",
-      "sha256": "d20896cb1eba8bb694a9a06b0d992ffa1fa06ac0710666c36d2458e37b443f10",
+      "sha256": "3ea04d3bba56d127d87dcf532f4e755c2d3aff6dbb2abae37ea1b746943a828e",
       "row_count": 23,
       "mapping_set_id": "https://w3id.org/salmon-demo-corpus/mapping/psf-nuseds-cleaned/enumeration-method",
-      "mapping_set_version": "2026-10-22",
+      "mapping_set_version": "2026-12-25",
       "license": "https://creativecommons.org/licenses/by/4.0/",
       "subject_source": "https://w3id.org/salmon-demo-corpus/code/nuseds/enumeration-method/",
       "subject_source_version": "psf-nuseds-cleaned 2026-02-20",
@@ -16,10 +16,10 @@
     },
     {
       "path": "metadata/semantic/psf-nuseds-cleaned-estimate-classification.sssom.tsv",
-      "sha256": "e8d281b751cb68e720cb8a3ed437975aed8b6b8a6e2a38dffe3568ba17d1389f",
+      "sha256": "6a08a37986b615b2aab1de0a8111f595e7fd9c359662a0a76f3403e05977fe53",
       "row_count": 11,
       "mapping_set_id": "https://w3id.org/salmon-demo-corpus/mapping/psf-nuseds-cleaned/estimate-classification",
-      "mapping_set_version": "2026-10-22",
+      "mapping_set_version": "2026-12-25",
       "license": "https://creativecommons.org/licenses/by/4.0/",
       "subject_source": "https://w3id.org/salmon-demo-corpus/code/nuseds/estimate-classification/",
       "subject_source_version": "psf-nuseds-cleaned 2026-02-20",
@@ -28,10 +28,10 @@
     },
     {
       "path": "metadata/semantic/psf-nuseds-cleaned-estimate-method.sssom.tsv",
-      "sha256": "748c9196ca3e703f5e19a126bb1f002f521bd7d052a6644f0e343931aef632cb",
+      "sha256": "ecc116fbb2c118e5f1dabe9e974229c4da3d1da961d930d70920ae09d30eda20",
       "row_count": 25,
       "mapping_set_id": "https://w3id.org/salmon-demo-corpus/mapping/psf-nuseds-cleaned/estimate-method",
-      "mapping_set_version": "2026-10-22",
+      "mapping_set_version": "2026-12-25",
       "license": "https://creativecommons.org/licenses/by/4.0/",
       "subject_source": "https://w3id.org/salmon-demo-corpus/code/nuseds/estimate-method/",
       "subject_source_version": "psf-nuseds-cleaned 2026-02-20",
