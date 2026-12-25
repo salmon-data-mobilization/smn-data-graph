@@ -20,12 +20,29 @@ class UsedIdentifiers(unittest.TestCase):
         self.assertEqual(index['files'][path], hashlib.sha256((PUBLIC_PACKAGE / path).read_bytes()).hexdigest())
         measure = index['identifiers']['https://w3id.org/gcdfo/salmon#SpawnerAbundance']
         self.assertTrue(any(u['role'] == 'measurement' and u['path'] == path
-                            and u['column_name'] == 'spawner_abundance' and u['record'] >= 2
+                            and u['column_name'] == 'NATURAL_SPAWNERS_TOTAL' and u['record'] >= 2
                             for u in measure['uses']))
         term = index['identifiers']['http://purl.obolibrary.org/obo/NCBITaxon_74940']
         self.assertTrue(any(u['role'] == 'code_term' and u['code_value'] == 'Chinook' for u in term['uses']))
         self.assertIsNone(term['authority_version'])
         self.assertIsNone(term['pin'])
+
+    def test_mixed_counts_are_not_called_spawners(self):
+        # A MAX_ESTIMATE value can count removed fish or the total return. The table cu_year_spawners sums it.
+        identifiers = index_package(PUBLIC_PACKAGE)['identifiers']
+        spawners = {'NATURAL_ADULT_SPAWNERS', 'NATURAL_JACK_SPAWNERS', 'NATURAL_SPAWNERS_TOTAL', 'Spawners'}
+        mixed = {'MAX_ESTIMATE', 'spawner_abundance'}
+        # component_iri is a decomposition row: a column must not lose its rows when its term changes.
+        for iri, fields, columns in (
+            ('https://w3id.org/gcdfo/salmon#SpawnerAbundance', ['term_iri'], spawners),
+            ('https://w3id.org/smn/SpawnerStageContext', ['constraint_iri', 'component_iri'], spawners),
+            ('https://w3id.org/smn/Abundance', ['property_iri', 'component_iri'], spawners | mixed),
+            ('https://w3id.org/smn/SalmonGroup', ['entity_iri', 'component_iri'], spawners | mixed),
+        ):
+            uses = {(u['field'], u.get('column_name', u['table_id'])) for u in identifiers[iri]['uses']}
+            self.assertEqual(uses, {(f, c) for f in fields for c in columns}, iri)
+        uses = identifiers['https://w3id.org/smn/ObservedRateOrAbundance']['uses']
+        self.assertEqual({u.get('column_name', u['table_id']) for u in uses}, mixed | {'cu_year_spawners'})
 
     def test_decomposition_keeps_stated_source_separate_from_authority_pin(self):
         entry = index_package(PUBLIC_PACKAGE)['identifiers']['https://w3id.org/smn/Abundance']

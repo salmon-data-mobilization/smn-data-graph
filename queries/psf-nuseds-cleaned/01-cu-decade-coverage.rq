@@ -1,4 +1,4 @@
-# CQ1: Which Fraser sockeye CUs have spawner counts in each decade?
+# CQ1: Which Fraser sockeye CUs have NuSEDS estimates in each decade?
 # Years with >=1 stream estimate per CU and decade (any estimate classification).
 PREFIX qb: <http://purl.org/linked-data/cube#>
 PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
