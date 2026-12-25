@@ -702,6 +702,32 @@ def test_rule_names_exact_records_and_a_rule_can_name_one_population(tmp_path):
                              ('total', 'P', '1990'), ('total', 'Q', '1990')]
 
 
+@pytest.mark.parametrize('mode', ['default', 'mark'])
+def test_rule_can_name_the_population_of_the_whole(tmp_path, mode):
+    """A part with another name than its whole: every population of the whole record matched its species and year."""
+    rows = [['Lake', 1991, 100, ''], ['Other', 1990, 200, ''], ['Other', 1991, 201, ''], ['North Arm', 1990, '', 30],
+            ['North Arm', 1991, '', 31]]
+    within = rule('part', 'total', 'species', 'year', population='North Arm', whole_population='Lake')
+    workspace = book(tmp_path, rows, [within], names=('total', 'part'), use=['book/total', 'book/part'],
+                     **({'overlap': 'mark'} if mode == 'mark' else {}))
+    package = assert_passes(workspace.build('catch')).package
+    if mode == 'mark':
+        marks = {(row['population'], row['year']): row['also_counted_in'] for row in package.table('fish')}
+        assert marks == {('Lake', '1991'): 'book/part', ('North Arm', '1991'): 'book/total',
+                         ('North Arm', '1990'): 'none', ('Other', '1990'): 'none', ('Other', '1991'): 'none'}
+    else:
+        assert kept(package) == [('part', 'North Arm', '1990'), ('total', 'Lake', '1991'), ('total', 'Other', '1990'),
+                                 ('total', 'Other', '1991')]
+    assert 'within: book/part [North Arm] in book/total [Lake]: digest' in assert_passes(workspace.check('catch')).out
+
+
+def test_population_of_the_whole_that_has_no_row_is_a_fault(tmp_path):
+    rows = [['Lake', 1991, 100, ''], ['North Arm', 1991, '', 31]]
+    within = rule('part', 'total', 'species', 'year', population='North Arm', whole_population='Lak')
+    workspace = book(tmp_path, rows, [within], names=('total', 'part'), use=['book/total', 'book/part'])
+    assert_fault(workspace.check(), 'relations.toml', 'rule 1', 'share no row')
+
+
 # --- Step 5: join -----------------------------------------------------------------------------------------------------
 
 JOIN = {'left': 'spawners', 'right': 'children', 'assumption': 'The spawners are the parents of the recruits.'}

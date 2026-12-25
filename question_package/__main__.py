@@ -66,7 +66,8 @@ def run(argv):
     if args.command == 'check':
         print(f'checked: {workspace.counts(ws)}')
         if args.question:
-            for line in choose.verdict_lines(choose.select(ws, ws.questions[args.question])):
+            result = choose.select(ws, ws.questions[args.question])
+            for line in (*choose.verdict_lines(result), *choose.review_lines(ws, result)):
                 print(line)
         return 0
     result = choose.select(ws, ws.questions[args.question])

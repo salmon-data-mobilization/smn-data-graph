@@ -488,13 +488,28 @@ def record_digest(ws, record):
 
 
 def rule_id(rule):
-    """The id of an overlap rule in reviews.csv: its parts and its whole."""
-    return f'{"+".join(sorted(rule["part"]))} in {rule["whole"]}'
+    """The id of an overlap rule in reviews.csv: its parts and its whole, each with the population that the rule names.
+
+    For example `source/part [Seymour] in source/whole [Shuswap]`.
+    """
+    sides = ('+'.join(sorted(rule['part'])), rule.get('population')), (rule['whole'], rule.get('whole_population'))
+    return ' in '.join(f'{names} [{population}]' if population else names for names, population in sides)
+
+
+def digest_of(ws, kind, name, thing):
+    """The digest that the review of a rule or a join is bound to.
+
+    That of a join covers the join table and its two needs: a need with another meaning gives other pairs.
+    """
+    if kind == 'join':
+        sides = (thing['left'], thing['right'])
+        thing = dict(join=thing, needs=[need for need in ws.questions[name]['need'] if need['name'] in sides])
+    return sha256_bytes(det.json_bytes(thing))
 
 
 def state_of(ws, kind, name, thing):
-    """The review state of a rule or a join, bound to the digest of its text."""
-    return review_state(ws, kind, name, sha256_bytes(det.json_bytes(thing)))[0]
+    """The review state of a rule or a join."""
+    return review_state(ws, kind, name, digest_of(ws, kind, name, thing))[0]
 
 
 def load_rules(ws):
@@ -512,7 +527,7 @@ def load_rules(ws):
         where = f'relations.toml: rule {n + 1}'
         try:
             needed = {'part', 'whole', 'on', 'why'}
-            check_keys(rule, {*needed, 'population', 'partly'}, where, needed)
+            check_keys(rule, {*needed, 'population', 'whole_population', 'partly'}, where, needed)
             text(rule['why'], f'{where}: why')
             require(isinstance(rule['part'], list) and rule['part'] and isinstance(rule['on'], list) and rule['on']
                     and set(rule['on']) <= set(ON),
@@ -520,8 +535,11 @@ def load_rules(ws):
             for name in (*rule['part'], rule['whole']):
                 require(name in ws.records, f"{where}: there is no record '{name}'")
             require(rule['whole'] not in rule['part'], f'{where}: a record is on both sides')
-            require(rule.get('partly', True) is True and isinstance(rule.get('population', ''), str),
-                    f'{where}: partly is true or absent')
+            require(rule.get('partly', True) is True, f'{where}: partly is true or absent')
+            require(all(isinstance(rule.get(key, ''), str) for key in ('population', 'whole_population')),
+                    f'{where}: population and whole_population are names')
+            require(rule_id(rule) not in map(rule_id, ws.rules),
+                    f'{where}: a rule with the id "{rule_id(rule)}" is there already')
             ws.rules.append(rule)
         except Fault as error:
             faults.append(str(error))
@@ -616,6 +634,8 @@ def load_reviews(ws):
         where = f'reviews.csv: record {n + 2}'
         require(len(cells) == len(REVIEW) and all(c.strip() for c in cells), f'{where}: every cell is filled')
         row = dict(zip(REVIEW, cells, strict=True))
+        for key in ('author_family', 'reviewer_family'):
+            row[key] = row[key].strip().casefold()  # a difference in typing is not another family
         require(row['kind'] in known and row['id'] in known[row['kind']], f'{where}: the kind or the id is not known')
         require(row['test'] in ws.questions, f'{where}: test names a question')
         require(all(re.fullmatch('[0-9a-f]{64}', row[k]) for k in ('sha256', 'test_output_sha256')),
@@ -641,15 +661,15 @@ def is_date(words):
 def review_state(ws, kind, name, digest):
     """The state that reviews.csv gives to one thing, and the review that gives it."""
     rows = [r for r in ws.reviews if (r['kind'], r['id']) == (kind, name)]
-    if not rows:
-        return 'proposed', None
-    same = sorted((r for r in rows if r['sha256'] == digest), key=lambda r: (r['date'], r['verdict'] == 'reject'))
-    if not same:
+    same = [r for r in rows if r['sha256'] == digest]
+    if rows and not same:
         return 'changed after review', None
-    last = same[-1]
-    if last['verdict'] == 'reject':
-        return 'rejected', last
-    return ('approved for internal use' if last['reviewer_family'] != last['author_family'] else 'proposed'), last
+    # An accept by the family of the author is no review. It must not hide a rejection or an approval by another.
+    counted = sorted((r for r in same if r['verdict'] == 'reject' or r['reviewer_family'] != r['author_family']),
+                     key=lambda r: (r['date'], r['verdict'] == 'reject'))
+    if not counted:
+        return 'proposed', None
+    return ('rejected' if counted[-1]['verdict'] == 'reject' else 'approved for internal use'), counted[-1]
 
 
 def counts(ws):
