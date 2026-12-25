@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import tomllib
 
 from oxrdflib import OxigraphStore
-from pyoxigraph import DefaultGraph, NamedNode, Quad, RdfFormat, Store, parse
+from pyoxigraph import BlankNode, DefaultGraph, NamedNode, Quad, RdfFormat, Store, parse
 from pyshacl import ShapesGraph, validate
 from rdflib import Dataset, Graph, RDF, RDFS, SH, URIRef
 from rdflib.graph import DATASET_DEFAULT_GRAPH_ID
@@ -33,7 +33,7 @@ def load_view(store, file):
 
 
 def class_hierarchy():
-    """Read the asserted subclass edges from the pinned smn and gcdfo files.
+    """Read the asserted subclass edges between named classes from the pinned smn and gcdfo files.
 
     The rest of each file stays out of the store, so no ontology term becomes a record or an answer.
     """
@@ -43,7 +43,8 @@ def class_hierarchy():
         if sha256(data).hexdigest() != pin['sha256']:
             raise ValueError(f"{pin['source']}: class hierarchy pin mismatch")
         edges.update(Quad(q.subject, q.predicate, q.object, HIERARCHY) for q in parse(data, RdfFormat.TURTLE)
-                     if q.predicate.value == str(RDFS.subClassOf))
+                     if q.predicate.value == str(RDFS.subClassOf)
+                     and BlankNode not in (type(q.subject), type(q.object)))
     return edges
 
 

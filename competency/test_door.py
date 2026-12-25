@@ -8,6 +8,7 @@ import sys
 import tomllib
 
 import pytest
+from pyoxigraph import BlankNode
 
 import door
 
@@ -34,7 +35,10 @@ SUBCLASS_VIEW = '''<urn:toy:unit> <http://www.w3.org/1999/02/22-rdf-syntax-ns#ty
 <urn:toy:{item}> <http://www.w3.org/ns/sosa/usedProcedure> <urn:toy:model> <urn:toy:g> .
 <urn:toy:{item}> <http://www.w3.org/ns/sosa/hasSimpleResult> "0.4"^^<http://www.w3.org/2001/XMLSchema#decimal> <urn:toy:g> .
 ''' for item, v, group, feature in [('assignment', 'v', 'unit', 'fish'), ('near', 'w', 'habitat', 'fish'),
-                                   ('pooled', 'v', 'unit', 'population')])
+                                   ('pooled', 'v', 'unit', 'population')]) + ''.join(f'''<urn:toy:{v}> <https://w3id.org/iadopt/ont/hasProperty> <https://w3id.org/smn/Abundance> <urn:toy:g> .
+<urn:toy:{v}> <https://w3id.org/iadopt/ont/hasObjectOfInterest> <https://w3id.org/{entity}> <urn:toy:g> .
+''' for v, entity in [('groupCount', 'smn/SalmonPopulationGroup'), ('fishCount', 'smn/SalmonIndividual'),
+                    ('populationCount', 'smn/Population'), ('unitCount', 'gcdfo/salmon#ConservationUnit')])
 
 
 def cli(view, output, cwd=ROOT.parent):
@@ -102,6 +106,8 @@ def test_both_ontologies_give_edges():
     assert ('https://w3id.org/smn/Abundance', 'https://w3id.org/smn/Characteristic') in edges  # only in smn.ttl
     assert ('https://w3id.org/gcdfo/salmon#ConservationUnit',
             'https://w3id.org/smn/ReportingOrManagementStratum') in edges  # only in gcdfo.ttl
+    # A restriction is a blank node: it says what an instance must have and names no wider class.
+    assert not any(BlankNode in (type(e.subject), type(e.object)) for e in door.class_hierarchy())
 
 
 def test_class_hierarchy(tmp_path):
@@ -127,6 +133,11 @@ def test_class_hierarchy(tmp_path):
          'resultPath': ['http://www.w3.org/ns/sosa/hasFeatureOfInterest']},
         {'sourceShape': 'urn:smn:shape:stock-assignment:Group', 'count': 1,
          'resultPath': ['http://www.w3.org/ns/sosa/observedProperty', 'https://w3id.org/iadopt/ont/hasContextObject']}]
+    groups = questions.pop('group-abundance')
+    assert groups['rows'] == [['<urn:toy:groupCount>', '<https://w3id.org/smn/SalmonPopulationGroup>']]
+    # Neither ontology puts smn:Population or gcdfo:ConservationUnit under smn:SalmonGroup, so
+    # populationCount and unitCount are neither found nor checked.
+    assert groups['conforming'] == ['<urn:toy:groupCount>'] and groups['failing'] == ['<urn:toy:fishCount>']
     assert {key: (q['rows'], q['targeted']) for key, q in questions.items() if q['rows'] or q['targeted']} == {}
 
     ontology.write_bytes(ontology.read_bytes() + b'\n')
