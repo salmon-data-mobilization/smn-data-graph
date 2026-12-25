@@ -6,6 +6,7 @@ import io
 import json
 import re
 from decimal import Decimal
+from pathlib import Path
 
 import duckdb
 import numpy as np
@@ -182,6 +183,8 @@ def locate_source(workspace, name, source):
             check_keys(entry, keys, f'{where}: {kind}.{item}', keys)
             for key in keys:
                 text(entry[key], f'{where}: {kind}.{item}: {key}')
+            require(not Path(entry['file']).is_absolute(),
+                    f'{where}: {kind}.{item}: file is a path inside the folder of the source, not one of this machine')
             entry['path'] = source['folder'] / entry['file']
             require(entry['path'].is_file() and inside(entry['path'], source['folder']),
                     f'{where}: {kind}.{item}: the file is missing or is not inside the folder of the source')
@@ -197,6 +200,17 @@ def describe_source(name, source):
             f'{where}: redistribution is "confirmed" or "unconfirmed"')
 
 
+def parse_toml(data, name):
+    """Parse the bytes of a TOML file that was read one time, so that its digest is the digest of what is used.
+
+    A parser message can show a line of the file, so only the place is given.
+    """
+    try:
+        return tomllib.loads(data.decode('utf-8'))
+    except ValueError:
+        raise Fault(f'{name}: the file is not valid TOML in UTF-8') from None
+
+
 def load_holds(workspace, trusted):
     """Read holds.toml one time, and use the same bytes for the digest and for the rules.
 
@@ -205,10 +219,7 @@ def load_holds(workspace, trusted):
     """
     data = (workspace / 'holds.toml').read_bytes()
     require(sha256_bytes(data) == trusted, 'holds.toml is not the approved file')
-    try:
-        holds = tomllib.loads(data.decode('utf-8'))
-    except ValueError:
-        raise Fault('holds.toml: the file is not valid TOML in UTF-8') from None
+    holds = parse_toml(data, 'holds.toml')
     check_keys(holds, {'table'}, 'holds.toml', {'table'})
     require(isinstance(holds['table'], list), 'holds.toml: expected one [[table]] or more')
     tables, pinned = {}, {}
@@ -255,7 +266,9 @@ def records_of(content):
     reader = csv.reader(io.StringIO(content, newline=''))
     header = next(reader, None)
     names = [name for name in header or [] if name]
-    require(names and len(set(names)) == len(names), 'the header is blank or names a column two times')
+    # The database reads names without regard to case, so `Stock` and `stock` are one name two times.
+    require(names and len({name.lower() for name in names}) == len(names),
+            'the header is blank or names a column two times')
     return header, (row if row else [''] for row in reader if row or len(header) == 1)
 
 
@@ -273,7 +286,8 @@ class Table:
         try:
             self.cells, _ = records_of(self.content)
         except (ValueError, csv.Error):
-            raise Fault(f'{self.where}: the header is blank or names a column two times') from None
+            raise Fault(f'{self.where}: the header is blank or names a column two times; case makes no '
+                        'difference') from None
         # A publisher's file can have columns without a name. The file must not change, so they stay: nothing can
         # name them, and so no hold, record or key can read them.
         self.header = [name for name in self.cells if name]

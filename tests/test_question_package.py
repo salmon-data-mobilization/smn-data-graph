@@ -743,6 +743,25 @@ def test_command_line_in_a_new_process(tmp_path, packages):
     assert fault.stderr == 'question package: holds.toml is not the approved file\n'
 
 
+def test_build_that_is_ended_removes_its_temporary_folder(tmp_path):
+    """A time limit ends a job with SIGTERM. The folder beside the target then kept a package that nobody checked."""
+    workspace = copy_fixture(tmp_path)
+    ended = tmp_path / 'ended'
+    ended.mkdir()
+    (ended / 'sitecustomize.py').write_text(
+        'import os, signal, sys\nsent = []\ndef end(event, arguments):\n'
+        '    if event == "open" and ".question-package-" in str(arguments[0]) and not sent:\n'
+        '        sent.append(True)\n        os.kill(os.getpid(), signal.SIGTERM)\nsys.addaudithook(end)\n',
+        encoding='utf-8')
+    paths = [str(ended), str(ROOT / 'python/src'), os.environ.get('PYTHONPATH', '')]
+    done = subprocess.run([sys.executable, '-m', 'question_package', 'build', str(workspace.folder), 'harvest',
+                           str(workspace.packages / 'harvest'), '--trusted-holds-sha256', workspace.digest,
+                           '--vocabulary', 'snapshot'], cwd=ROOT, capture_output=True, encoding='utf-8',
+                          env=os.environ | {'PYTHONPATH': os.pathsep.join(filter(None, paths))})
+    assert done.returncode == 1, done.stderr
+    assert not list(workspace.packages.iterdir())
+
+
 def test_no_file_has_a_time_a_user_or_a_path_of_this_machine(packages, fixture_workspace):
     places = [str(fixture_workspace.folder), str(fixture_workspace.packages), str(ROOT), str(Path.home())]
     for name, package in packages.items():

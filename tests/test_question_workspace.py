@@ -6,6 +6,7 @@ reason for a stop.
 """
 
 import contextlib
+import hashlib
 import importlib
 import json
 import os
@@ -167,6 +168,15 @@ def test_path_that_leaves_the_folder_of_the_source_is_a_fault(workspace, name):
 
 
 @pytest.mark.parametrize('name', ['annual.csv', 'dictionary.txt'])
+def test_path_of_this_machine_is_a_fault(workspace, name):
+    """The file is inside the folder, but `file` goes into sources.csv as it is written."""
+    full = workspace.path(f'sources/river-office/{name}')
+    result = plant(workspace, 'sources.toml', f'file = "{name}"', f'file = "{full}"')
+    assert_fault(result, 'river-office', name.split('.')[0], 'file')
+    assert str(workspace.folder) not in result.text
+
+
+@pytest.mark.parametrize('name', ['annual.csv', 'dictionary.txt'])
 def test_link_that_leaves_the_folder_of_the_source_is_a_fault(workspace, tmp_path, name):
     file = workspace.path(f'sources/river-office/{name}')
     outside = tmp_path / name
@@ -229,6 +239,24 @@ def test_holds_file_is_read_one_time(workspace):
     with watching(note):
         assert_passes(workspace.build('harvest', digest=digest))
     assert len(opened) == 1
+
+
+def test_question_file_is_read_one_time(workspace):
+    """The question that was judged, its digest and its copy in the package are then the same bytes."""
+    opened = []
+
+    def note(event, arguments):
+        if event == 'open' and event_path(arguments) == workspace.path(HARVEST):
+            opened.append(arguments)
+
+    text = workspace.read(HARVEST).replace('\n', '\r\n')
+    workspace.path(HARVEST).write_bytes(text.encode('utf-8'))
+    with watching(note):
+        package = assert_passes(workspace.build('harvest')).package
+    assert len(opened) == 1
+    copy = package.provenance_path('question.toml').read_bytes()
+    assert copy == text.encode('utf-8')
+    assert hashlib.sha256(copy).hexdigest() == package.provenance_json('build.json')['sha256']['question']
 
 
 # --- holds.toml: tables and rules -------------------------------------------------------------------------------------
@@ -704,8 +732,9 @@ def test_column_without_a_name_is_allowed_but_cannot_be_read(tmp_path):
 
 
 def test_header_without_any_name_or_with_a_name_two_times_is_a_fault(tmp_path):
-    for number, header in enumerate((b',,', b'pop,year,n,n')):
-        made = source([], data=header + b'\nP,1990,41\n')
+    """Two names that differ only in case are one name for the database: a hold on one would test the other."""
+    for number, header in enumerate((b',,,', b'pop,year,n,n', b'pop,year,n,Pop')):
+        made = source([], data=header + b'\nP,1990,41,P\n')
         workspace = make_workspace(tmp_path / str(number), {'alpha': made},
                                    [question('all', [need()], ['alpha/count'])])
         assert_fault(workspace.check(), 'alpha', 'header')
@@ -949,11 +978,11 @@ def test_check_prints_the_digest_and_the_state_of_a_join_and_of_a_rule_of_the_qu
     """No command printed these digests, so a reviewer could not get the value that reviews.csv needs."""
     join, rule = 'join: recruits-per-spawner:', 'within: catch-book/commercial+catch-book/sport in catch-book/total:'
     rows = []
-    for question, start in (('recruits-per-spawner', join), ('harvest', rule)):
-        digest, line = line_of(workspace, question, start)
+    for asked, start in (('recruits-per-spawner', join), ('harvest', rule)):
+        digest, line = line_of(workspace, asked, start)
         assert line.endswith('; proposed')
         kind, name = start.rstrip(':').split(': ')
-        rows.append(review(digest, kind=kind, id=name, test=question))
+        rows.append(review(digest, kind=kind, id=name, test=asked))
     write_csv(workspace.path('reviews.csv'), rows)
     assert line_of(workspace, 'recruits-per-spawner', join)[1].endswith('; approved for internal use')
     assert line_of(workspace, 'harvest', rule)[1].endswith('; approved for internal use')

@@ -9,6 +9,7 @@ Exit 0: done. Exit 1: a fault, printed on standard error. Exit 2: the question i
 """
 
 import argparse
+import signal
 import sys
 import traceback
 from pathlib import Path
@@ -105,4 +106,6 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
+    # A time limit ends a job with SIGTERM. As an exit, it lets a build remove its temporary folder beside the target.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     sys.exit(main())

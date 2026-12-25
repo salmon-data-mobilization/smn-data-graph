@@ -276,7 +276,7 @@ def read_rows(ws, record, db):
         hidden = int((table.closed[column] & open_value).sum())
         require(not hidden, f"{where}: a filter reads the column '{column}', which a hold closes in {hidden} rows "
                 f'where the value is open')
-    # Each filter is cast to a truth value, as a hold is, so that text that is no test stops with the name of the record.
+    # Each filter is cast to a truth value, as a hold is. Text that is no test then stops with the name of the record.
     items = {'w': f'cast({sources.wrapped(record["where"])} as boolean)' if 'where' in record else 'true',
              'lo': (f'cast({sources.wrapped(record["leave_out"]["where"])} as boolean)' if 'leave_out' in record
                     else 'false')}
@@ -559,7 +559,8 @@ def load_rules(ws):
 def load_question(ws, file):
     """Check one question. A need states every facet that applies, so that nothing is accepted in silence."""
     where, m = f'questions/{file.name}', ws.meanings
-    q = read_toml(file, where)
+    data = file.read_bytes()  # one reading: what is judged, its digest and its copy in the package are the same bytes
+    q = sources.parse_toml(data, where)
     check_keys(q, {'id', 'ask', 'overlap', 'need', 'expect', 'join'}, where, {'id', 'ask', 'need', 'expect'})
     require(q['id'] == file.stem, f'{where}: id must be the file name')
     text(q['ask'], f'{where}: ask')
@@ -597,7 +598,7 @@ def load_question(ws, file):
                 f'{where}: join: left and right name two needs')
         require(isinstance(join.setdefault('same_source', True), bool), f'{where}: join: same_source is true or false')
         text(join['assumption'], f'{where}: join: assumption')
-    q['_'] = dict(where=where, sha256=det.sha256_file(file), text=file.read_text(encoding='utf-8'))
+    q['_'] = dict(where=where, sha256=sha256_bytes(data), text=data.decode('utf-8'))
     ws.questions[q['id']] = q
 
 
