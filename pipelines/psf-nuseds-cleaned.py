@@ -448,7 +448,7 @@ def observation_structures(dict_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Data
     return pd.DataFrame(S), pd.DataFrame(K)
 
 
-def write_sssom(codes: pd.DataFrame, outdir: Path, vocab: C.VocabIndex) -> list[Path]:
+def write_sssom(codes: pd.DataFrame, outdir: Path, vocab: C.VocabIndex, built: str) -> list[Path]:
     xw = crosswalks()
     paths = []
     candidates = []  # A code with the same name as its broader term is a candidate for skos:exactMatch. A name alone does not decide it.
@@ -466,7 +466,7 @@ def write_sssom(codes: pd.DataFrame, outdir: Path, vocab: C.VocabIndex) -> list[
             "#   smn: https://w3id.org/smn/",
             f"# license: {LICENCE}",
             f"# mapping_set_id: {C.BASE}mapping/{SLUG}/{path.split('/')[1]}",
-            f"# mapping_set_version: '{C.now_utc()[:10]}'",  # the day of the build
+            f"# mapping_set_version: '{built}'",  # the day of the build, as dataset.csv has it
             f"# mapping_set_description: NuSEDS {col} values in {SLUG} mapped to gcdfo concepts; from metasalmonpy {ms.__version__} crosswalks plus corpus corrections.",
             "# sssom_version: '1.1'",
             f"# subject_source: {C.BASE}code/{path}/",
@@ -566,7 +566,7 @@ def stage_package() -> dict:
     S, K = observation_structures(dict_df)
     ms.write_sdp_observation_structures(PKG, S, K, overwrite=True)
     with tempfile.TemporaryDirectory() as td:
-        ms.write_sdp_sssom(PKG, write_sssom(codes, Path(td), vocab), overwrite=True)
+        ms.write_sdp_sssom(PKG, write_sssom(codes, Path(td), vocab, ds.loc[0, "created"]), overwrite=True)
     # term gaps (structured): measurement/categorical columns with no term, plus decomposition gaps
     gaps = []
     for _, r in dict_df.iterrows():
