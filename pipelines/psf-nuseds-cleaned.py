@@ -397,6 +397,11 @@ def decompositions(dict_df: pd.DataFrame) -> pd.DataFrame:
                 src, sv, su = "salmon-domain-ontology (smn)", "local flattened build checked 2026-10-22", "https://w3id.org/smn"
             else:
                 src, sv, su = "salmon-demo-corpus gap review", "2026-10-22", C.BASE
+            # Two choices were made after that review: the entity, and the wording of the jack gap.
+            if iri == NS["smn"] + "SalmonGroup":
+                sv = "main 3efeb85 checked 2026-12-24"
+            elif label.startswith("jack "):
+                sv = "2026-10-22, reworded 2026-12-24"
             rows.append({"dataset_id": DATASET_ID, "table_id": r.table_id, "column_name": r.column_name,
                          "measurement_concept_iri": r.term_iri, "component_order": i, "component_role": role,
                          "component_status": status, "component_relation": "", "related_component_order": "",
