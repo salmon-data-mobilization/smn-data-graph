@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parent
 REPORT = 'test_release_report'
 HIERARCHY = 'test_class_hierarchy'
+SOURCES = 'test_both_ontologies_give_edges'
 SCOPE = 'test_register_and_release_boundaries'
 CONTROL = 'test_bad_control_writes_nothing'
 INPUT = 'test_inconsistent_inputs_fail_closed'
@@ -47,6 +48,8 @@ MUTANTS = [
     ('register overwrites release graph', 'if any(store.contains_named_graph(g) for g in RESERVED):', 'if False:', INPUT),
     ('hierarchy overwrites release graph', 'contains_named_graph(g) for g in RESERVED)', 'contains_named_graph(g) for g in [PROFILE])', INPUT),
     ('class hierarchy not loaded', 'store.extend(class_hierarchy())', 'pass', HIERARCHY),
+    ('smn hierarchy not loaded', "'snapshots/class-hierarchy.json').read_bytes()):", "'snapshots/class-hierarchy.json').read_bytes())[1:]:", SOURCES),
+    ('gcdfo hierarchy not loaded', "'snapshots/class-hierarchy.json').read_bytes()):", "'snapshots/class-hierarchy.json').read_bytes())[:1]:", SOURCES),
     ('hierarchy digest ignored', "sha256(data).hexdigest() != pin['sha256']", 'False', HIERARCHY),
     ('whole ontology loaded', ' if q.predicate.value == str(RDFS.subClassOf)', '', HIERARCHY),
     ('unbound answer accepted', 'if subject is None:', 'if False:', INPUT),
