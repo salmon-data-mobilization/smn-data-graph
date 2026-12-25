@@ -3,7 +3,7 @@
 #  gcdfo: https://w3id.org/gcdfo/salmon#
 #  nusedsEM: https://w3id.org/salmon-demo-corpus/code/nuseds/estimate-method/
 #mapping_set_id: https://w3id.org/salmon-demo-corpus/mapping/psf-nuseds-cleaned/estimate-method
-#mapping_set_version: 2026-10-22
+#mapping_set_version: 2026-12-25
 #mapping_set_description: NuSEDS ESTIMATE_METHOD values in psf-nuseds-cleaned mapped to gcdfo concepts; from metasalmonpy 0.6.0 crosswalks plus corpus corrections.
 #license: https://creativecommons.org/licenses/by/4.0/
 #subject_source: https://w3id.org/salmon-demo-corpus/code/nuseds/estimate-method/
