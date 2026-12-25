@@ -500,6 +500,76 @@ def test_reading_sheet_says_the_assumption_of_the_join(packages):
         'recruits-per-spawner'].readme
 
 
+def test_reading_sheet_asks_a_person_to_decide_a_contradiction(tmp_path, packages):
+    """North and south print the same numbers, one for both sexes and one for females. West is not involved."""
+    same = numbers(1000)
+    sources = {'north': source(series('Bear', same)), 'south': source(series('Bear Lake', same), record(sex='female')),
+               'west': source(series('Elk', numbers(3000)))}
+    ask = question('all', [need(sex=['both', 'female'])], ['west/count'])
+    lines = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package.readme.splitlines()
+    for name in ('north', 'south'):
+        assert f'- {name}/count: accepted, but no row is used: contradicted: 12 rows' in lines
+    assert lines.index('- north/count: accepted, but no row is used: contradicted: 12 rows') > lines.index(
+        'Sources refused:')
+    first = lines[lines.index('## What a person must check') + 2]
+    assert first == ('- Two sources print the same numbers with different meanings. Decide which meaning is right, or '
+                     'leave both out: see left_out.csv.')
+    harvest = packages['harvest'].readme
+    assert 'no row is used' not in harvest and 'different meanings' not in harvest
+
+
+def test_reading_sheet_counts_only_rows_that_another_record_also_counts(tmp_path):
+    """The second stock has no region, so nobody can tell if the region counts it. The rule names a refused record
+    in the second question: it was not applied there, and the sheet must not say so."""
+    columns, keys = ('pop', 'year', 'n', 'reg'), {'region': 'reg'}
+    parts = [['Bear', 1990, 500, 'N'], ['Bear', 1991, 510, 'N'], ['Elk', 1990, 300, '']]
+    wholes = [['All', 1990, 900, 'N'], ['All', 1991, 910, 'N']]
+    sources = {'alpha': source(parts, record(keys=keys), columns=columns),
+               'beta': source(wholes, record(level='region', keys=keys), columns=columns)}
+    rule = {'part': ['alpha/count'], 'whole': 'beta/count', 'on': ['region', 'year'], 'why': 'Stocks lie in regions.'}
+    marked = question('marked', [need(level=['stock', 'region'])], ['alpha/count'], overlap='mark')
+    stocks = question('stocks', [need()], ['alpha/count'])
+    workspace = make_workspace(tmp_path, sources, [marked, stocks], within=[rule])
+    package = assert_passes(workspace.build('marked')).package
+    marks = Counter(row['also_counted_in'] for row in package.rows_of('fish', 'alpha/count'))
+    assert marks == {'beta/count': 2, 'not known: blank region': 1}
+    lines = package.readme.splitlines()
+    assert any(line.startswith('4 rows are also counted in another record') for line in lines), 'parts and wholes'
+    assert any(line.startswith('For 1 rows the program cannot tell') for line in lines), package.readme
+    text = assert_passes(workspace.build('stocks')).package.readme
+    assert '## Overlap rules that name these records' in text and 'were applied' not in text
+    assert 'beta/count: level' in text, 'the whole is refused, so the rule did nothing'
+
+
+def test_reading_sheet_counts_the_populations_of_each_source_and_compares_their_names(tmp_path):
+    """Alpha and beta name the same fish, so their names are not added. Beta has one population in each decade, but
+    not the same one."""
+    sources = {'alpha': source(series('Bear', [41, 42, 43], first=1998) + series('Elk', [51, 52], first=1998)),
+               'beta': source(series('Bear Lake', [61, 62], first=1998) + series('Elk Lake', [71, 72], first=2000))}
+    ask = question('all', [need()], ['alpha/count', 'beta/count'])
+    text = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package.readme
+    assert 'alpha: 1990s: 2; 2000s: 1' in text and 'beta: 1990s: 1; 2000s: 1' in text
+    assert '1990s: 3' not in text and 'two sources can name the same fish' in text
+    assert 'The set of populations changes over time.' in text
+    steady = {'alpha': source(series('Bear', [41, 42, 43], first=1998) + series('Elk', [51, 52, 53], first=1998))}
+    ask = question('steady', [need()], ['alpha/count'])
+    text = assert_passes(make_workspace(tmp_path / 'steady', steady, [ask]).build('steady')).package.readme
+    assert 'alpha: 1990s: 2; 2000s: 2' in text and 'The set of populations changes over time.' not in text
+
+
+def test_reading_sheet_cuts_a_long_source_flag(tmp_path):
+    """A source can print a paragraph as a flag. The sheet stays short, and the data table keeps the full text."""
+    flag = 'The fence was open for nine days in the high water of the first week. ' * 3
+    made = source([['P', 1990, 41, flag], ['P', 1991, 42, 'short']], record(keys={'flag': 'note'}),
+                  columns=('pop', 'year', 'n', 'note'))
+    workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
+    package = assert_passes(workspace.build('all')).package
+    line, = [line for line in package.readme.splitlines() if line.startswith('Most frequent source flags')]
+    assert f'{flag[:80]}…: 1 rows' in line and flag[:81] not in line and 'short: 1 rows' in line
+    assert 'the full text is in the column source_flag' in line
+    assert package.table('fish')[0]['source_flag'] == flag.strip()
+
+
 def test_reading_sheet_says_what_a_row_is_if_the_key_repeats(tmp_path):
     made = source([['P', 1990, 41], ['P', 1990, 43]], record(row='one visit to the stock'))
     workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])

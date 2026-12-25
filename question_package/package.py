@@ -177,7 +177,8 @@ def in_words(m, facet, value):
     """One part of a meaning for a reader: the label of the closed list, or what the source says or does not say."""
     if value == '?':
         return f'{facet}: not stated'
-    return f'{facet}: the source says "{value[1:]}"' if value.startswith('!') else f'{facet}: {m[facet][value]["label"]}'
+    said = f'the source says "{value[1:]}"' if value.startswith('!') else m[facet][value]['label']
+    return f'{facet}: {said}'
 
 
 def value_terms(ws, found):
@@ -575,8 +576,11 @@ def table_sheet(ws, found, table):
         f'Rows of each level and source: {top(Counter(used["m_level"].map(shown) + ", " + used["source"]))}.',
     ]
     if 'also_counted_in' in table:
-        also = int(table['also_counted_in'].ne('none').sum())
+        also = int(table['also_counted_in'].str.contains('/').sum())  # the id of a record has a slash
         out.append(f'{also} rows are also counted in another record: see the column also_counted_in.')
+        unknown = int(table['also_counted_in'].str.contains('not known').sum())
+        if unknown:
+            out.append(f'For {unknown} rows the program cannot tell, because a key of an overlap rule is blank.')
     twins = int(table['same_numbers_as'].ne(NO_COPY).sum())
     if twins:
         out.append(f'{twins} rows are in a series that another series repeats. These sources print the same numbers. '
@@ -594,6 +598,11 @@ def table_sheet(ws, found, table):
             out.append(f'  - {repeats} rows of this record repeat the key of population, species, year and part.')
     refused = [f'- {d["record"]}: {d["reason"]}' for d in found['decisions'] if d['verdict'] == 'refused']
     out += ['', 'Sources refused:', *(capped(refused, 12, 'decisions.csv') or ['- none'])]
+    rest = found['rows'][found['rows']['group'] != 'used']
+    unused = [f'- {d["record"]}: {d["verdict"]}: {top(Counter(rest["group"][rest["record"] == d["record"]]))}'
+              for d in found['decisions'] if d['verdict'] == 'accepted, but no row is used']
+    if unused:
+        out += ['', 'Sources with no row in the package:', *capped(unused, 12, 'decisions.csv')]
     gaps = Counter(f for cell in table['not_stated'] if cell != 'none' for f in cell.split('; '))
     out += ['', f'Not stated by the source: {top(gaps) or "nothing"}.']
     if 'm_scale' in used:
@@ -601,15 +610,22 @@ def table_sheet(ws, found, table):
                    'A relative row shows change in one place only. It is not a number of fish.')
     if 'm_made_by' in used:
         out.append(f'How the numbers were made: {top(Counter(used["m_made_by"].map(shown)))}.')
-    rest = found['rows'][found['rows']['group'] != 'used']
     out.append(f'Left out: {top(Counter(rest["group"])) or "no open row"}. See left_out.csv.')
-    decades = used.assign(decade=(used['year'].astype(int) // 10) * 10).groupby('decade')['population'].nunique()
-    out.append('Populations in each decade: ' + '; '.join(f'{decade}s: {n}' for decade, n in decades.items()) + '.')
-    if decades.nunique() > 1:
+    # The names are counted inside each source: two sources can name the same fish in different words. A set of
+    # the same size with other populations is also a change, so the names are compared and not their number.
+    decades = used.assign(decade=(used['year'].astype(int) // 10) * 10).groupby(['source', 'decade'])['population']
+    names = decades.agg(lambda part: frozenset(part.dropna())).groupby(level='source')
+    counts = [f'{source}: ' + '; '.join(f'{decade}s: {len(found)}' for (_, decade), found in part.items())
+              for source, part in names]
+    out.append('Populations in each decade, for each source (two sources can name the same fish): '
+               + '. '.join(counts) + '.')
+    if names.nunique().gt(1).any():
         out.append('The set of populations changes over time. '
                    'Do not add or average over populations by year without a fixed set.')
     if 'source_flag' in table:
-        out.append(f'Most frequent source flags: {top(Counter(table["source_flag"].dropna()), 5)}.')
+        flags = Counter(flag if len(flag) <= 80 else f'{flag[:80]}…' for flag in table['source_flag'].dropna())
+        out.append('Most frequent source flags (cut to 80 characters; the full text is in the column source_flag): '
+                   f'{top(flags, 5)}.')
     if cells['column_role'] != 'measurement':
         out.append('This table has a meaning without a shared term: see the value above.')
     return [*out, '']
@@ -645,11 +661,14 @@ def reading_sheet(ws, result, tables, review_digest, left):
     judged = {d['record'] for found in result['needs'].values() for d in found['decisions']}
     rules = [f'- {rule_id(rule)} ({state_of(ws, "within", rule_id(rule), rule)}): {rule["why"]}'
              for rule in ws.rules if judged & {*rule['part'], rule['whole']}]
-    out += ['', '## Overlap rules that were applied', '', *(capped(rules, 12, 'relations.toml') or ['- none'])]
+    out += ['', '## Overlap rules that name these records', '', *(capped(rules, 12, 'relations.toml') or ['- none'])]
+    contradicted = any(found['rows']['group'].eq('contradicted').any() for found in result['needs'].values())
     out += [
         '',
         '## What a person must check',
         '',
+        *(['- Two sources print the same numbers with different meanings. Decide which meaning is right, or leave '
+           'both out: see left_out.csv.'] if contradicted else []),
         '- Is the level right for the question?',
         '- Is the meaning of each source right? Read records.json.',
         '- Which one source will the study use for each population?',
