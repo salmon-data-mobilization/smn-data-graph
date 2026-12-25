@@ -47,7 +47,10 @@ def variables(store, pattern):
 def ontology_files(store):
     """The address and the SHA-256 of each ontology file, as the build recorded them in the graph."""
     [note] = [row['note'].value for row in select(store, 'SELECT ?note WHERE { ?build a prov:Activity ; rdfs:comment ?note }')]
-    return json.loads(note.partition(': ')[2])
+    files = json.loads(note.partition(': ')[2])
+    # The queries give the same rows without some of the files, so a file that the build does not record must fail here.
+    assert set(files) == set(corpuslib.VOCAB_FILES), f'The graph records these ontology files: {sorted(files)}'
+    return files
 
 
 def test_group_question_answers_from_the_published_graph(store):
@@ -248,9 +251,11 @@ def download(name, file, folder):
 def result_rows(path):
     if not path.exists():
         return Counter()  # A result has at least its header, so a missing file never equals one.
-    # SPARQL leaves the order of tied rows and of joined parts open, so neither counts.
+    # SPARQL leaves the order of tied rows and of joined parts open, so neither counts. The header must stay first.
     with path.open(encoding='utf-8', newline='') as file:
-        return Counter(tuple(' | '.join(sorted(cell.split(' | '))) for cell in row) for row in csv.reader(file))
+        rows = csv.reader(file)
+        header = ('header', *next(rows, ()))
+        return Counter([header, *(tuple(' | '.join(sorted(cell.split(' | '))) for cell in row) for row in rows)])
 
 
 def disagreements(store, saved, work):
@@ -317,6 +322,24 @@ def test_comparison_finds_a_changed_saved_row(queried, tmp_path):
     _, found = disagreements(queried, saved, tmp_path / 'work')
     old, new = tuple(f'{before[-1]}0'.split(',')), tuple(before[-1].split(','))
     assert found[path.name] == {'only in the saved file': [old], 'only from the graph': [new]}
+
+
+def test_comparison_finds_a_moved_header(queried, tmp_path):
+    saved = shutil.copytree(QUERIES, tmp_path / 'saved')
+    path = saved / '05-monitoring-by-year.csv'
+    header, first, *others = path.read_text(encoding='utf-8').splitlines()
+    path.write_text('\n'.join([first, header, *others]) + '\n', encoding='utf-8')
+    _, found = disagreements(queried, saved, tmp_path / 'work')
+    assert list(found) == [path.name]
+
+
+def test_graph_must_record_every_ontology_file():
+    [name, *_] = corpuslib.VOCAB_FILES
+    note = json.dumps(json.dumps({name: {'url': 'urn:toy:file', 'sha256': '0' * 64}}))[1:-1]
+    store = Store()
+    store.load(PREFIXES + f'ex:build a prov:Activity ; rdfs:comment "Ontology files used: {note}" .', format=RdfFormat.TURTLE)
+    with pytest.raises(AssertionError, match='records these ontology files'):
+        ontology_files(store)
 
 
 def test_ontology_file_must_open_and_have_the_recorded_hash(tmp_path):
