@@ -369,7 +369,8 @@ def parse_rows(ws, record, rows, left):
         column = 'species' if facet == 'species' else f'code_{facet}'
         translated = [translate(ws, record, facet, code) for code in rows[column]]
         stop_at(where, f'a printed code of {facet} is not in the code list', at, has_number & is_none(translated))
-        rows[facet if facet == 'species' else f'facet_{facet}'] = [value or '?' for value in translated]
+        # A printed code that is not in the list stays only in rows that are left out.
+        rows[facet if facet == 'species' else f'facet_{facet}'] = [value or '!' for value in translated]
     rows['number'], rows['year'] = pd.Series(numbers, dtype=object), pd.array(years, dtype='Int64')
     rows['group'] = ''
     rows.loc[no_year, 'group'] = 'no year'
@@ -599,6 +600,10 @@ def load_question(ws, file):
         check_keys(join, {*needed, 'same_source'}, f'{where}: join', needed)
         require(join['left'] in names and join['right'] in names and join['left'] != join['right'],
                 f'{where}: join: left and right name two needs')
+        beside = {f'{join[side]}_{part}' for side in ('left', 'right')
+                  for part in ('row_id', 'source', 'not_stated', 'flag', 'part')} & {*names}
+        require(not beside, f'{where}: join: the joined table has a column {", ".join(sorted(beside))} of its own: '
+                'give this need another name')
         require(isinstance(join.setdefault('same_source', True), bool), f'{where}: join: same_source is true or false')
         text(join['assumption'], f'{where}: join: assumption')
     q['_'] = dict(where=where, sha256=sha256_bytes(data), text=data.decode('utf-8'))

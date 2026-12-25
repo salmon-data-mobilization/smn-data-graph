@@ -65,7 +65,7 @@ TEXT = dict(
     source_words='The codes that the source prints for the facets that vary by row.',
     not_stated='The facets that the source does not state for this row, or none.',
     also_counted_in='Other records that count the same fish as this row, or none. Do not add such rows. "not known": a '
-    'key of an overlap rule is blank.',
+    'key of an overlap rule is blank. A row of the other record that it could meet can then say none.',
     same_numbers_as=f'Other series that print the same numbers. "{NO_COPY}" does not show that the evidence is '
     f'independent. The words also stand where the test could not run: see "not testable" in populations.csv. '
     'Only years in which both numbers are above 20 are counted.',
@@ -216,7 +216,8 @@ def value_terms(ws, found):
                                          for f in {*LIMITS, *says} & values.keys() for v in values[f])
     if not fits:
         nearest = f' The nearest term, {measure["term"]}, does not mean the same: do not join on it.' if measure else ''
-        text = f'{NO_TERM if measure or len(values["stage"]) > 1 else NO_MEASURE} It is: {text}{nearest}'
+        listed = any(x['property'] == need['property'] and x['stage'] in values['stage'] for x in m['measure'])
+        text = f'{NO_TERM if listed else NO_MEASURE} It is: {text}{nearest}'
         return dict(cells, column_role='attribute', column_description=text)
     single = {f: m[f].get(v[0], {}) for f, v in values.items() if len(v) == 1}
     terms = {f: entry['term'] for f, entry in single.items() if entry.get('fit') == 'same'}
@@ -600,7 +601,8 @@ def table_sheet(ws, found, table):
             out.append(f'{also} rows are also counted in another record: see the column also_counted_in.')
         unknown = int(table['also_counted_in'].str.contains('not known').sum())
         if unknown:
-            out.append(f'For {unknown} rows the program cannot tell, because a key of an overlap rule is blank.')
+            out.append(f'For {unknown} rows the program cannot tell, because a key of an overlap rule is blank. '
+                       'Rows of the other record that they could meet can say none.')
     twins = int(table['same_numbers_as'].ne(NO_COPY).sum())
     if twins:
         out.append(f'{twins} rows are in a series that another series repeats, in full or in part. Do not count them '

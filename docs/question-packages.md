@@ -83,7 +83,7 @@ Before you open a column, think about what it gives together with others. For fi
 A rule in `relations.toml` says that the fish of one record (`part`) are also counted in another (`whole`), and on which keys the rows meet. Without a mark, the program keeps the whole and leaves the part out. If a part has another name than its whole, `population` names the part and `whole_population` the whole, and `on` does not have `population`.
 
 - Rules are not chained. If A is in B and B is in C, also write that A is in C. If not, a year without B shows A and C with no mark.
-- If the parts of one record, under all rules for this whole, add up to more than the whole (by more than 0.5%), one of the numbers is wrong. The whole and these parts are left out as "parts larger than their whole", also with `overlap = "mark"`. A rule with `partly = true` does not test this.
+- If the parts of one record, under all rules that meet the same rows of this whole, add up to more than the whole (by more than 0.5%), one of the numbers is wrong, or two of these parts count the same fish (an area and a piece of it, or a split by gear and a split by area). In the second case, give one of them a record of its own with `where`, and a rule for each of its wholes. The whole and these parts are left out as "parts larger than their whole", also with `overlap = "mark"`. A rule with `partly = true` does not test this.
 - The program does not compare the year bases of a rule. If one record has the brood year and the other the return year, leave `year` out of `on` and write `partly = true`: without it, the program compares the sums of all years, and leaves out all years of the part.
 - A whole is one record. If a source divides the total over several records, use `partly = true`, which keeps both sides and marks them. If not, the part is compared with only a piece of its whole, and good rows are left out.
 
@@ -128,9 +128,9 @@ The test does not compare the scale, the level or how the numbers were made. The
 - a meaning that is not stated or not in the closed list;
 - a source that prints the numbers under both meanings.
 
-In these cases the rows stay, and the package names the other source if five or more years, and at least half of the shared years, are equal. A smaller part gives "no copy found". Rows of two species are never compared.
+In these cases the rows stay, and the package names the other source if five or more years, and at least half of the shared years, are equal. A smaller part gives "no copy found", and so do equal years with fewer than five different numbers, or with fewer than three that are not multiples of 50. Rows of two species are never compared.
 
-All fish and natural-origin fish, or all catch and the catch of one fishery, stay a contradiction, although both can be right for a stock without hatchery fish or a place with one fishery. If a person finds that both are right, take the record of one source out of the workspace: the numbers are the same.
+All fish and natural-origin fish, or all catch and the catch of one fishery, stay a contradiction, although both can be right for a stock without hatchery fish or a place with one fishery. If a person finds that both are right, take the shared years of this population out of the record of one source with `leave_out`.
 
 ## What the program cannot find
 

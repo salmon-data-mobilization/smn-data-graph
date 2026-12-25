@@ -91,7 +91,7 @@ def examine(ws):
     accepted, expected = set(), set()
     for q in ws.questions.values():
         for need, records in needs_of(ws, q):
-            fits = {record['id'] for record in records if not judge(ws, need, record)}
+            fits = {r['id'] for r in records if 'none' not in q['expect'] and not judge(ws, need, r)}
             accepted |= fits or {record['id'] for record in records}  # a refusal needs the reason of each record
         for item in q['expect'].get('refuse', []):
             expected.add(item['record'])
@@ -265,7 +265,7 @@ def contradictions(ws, data, series, years, contradicted):
             facets = ', '.join(differ[sa, sb])
             text = f'contradicted: {record} | {population} prints the same numbers with another {facets}'
             contradicted.setdefault(tuple(series.loc[sa]), []).append(text)
-            ws.twins['against'].setdefault(a['id'], set()).add(f'{record} ({facets})')
+            ws.twins['against'].setdefault(tuple(series.loc[sa]), set()).add(f'{record} ({facets})')
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -314,27 +314,25 @@ def apply_overlap(ws, question, d):
     # Rows of a key whose parts are larger than the whole; rows inside a whole; for each whole the rows of each record
     # that are its parts under any rule, because two parts with two names need two rules.
     too_small, inside, added = set(), [], {}
-    for rule in ws.rules:
-        whole = named_rows(rule, rule['whole'], selected[selected['record'] == rule['whole']])
-        wholes, sides, met = by_key(whole, rule['on']), [whole], set()
-        mark = rule.get('partly') or question.get('overlap') == 'mark'
-        for name in rule['part']:
-            part = named_rows(rule, name, selected[selected['record'] == name])
-            sides.append(part)
-            for key, rows in by_key(part, rule['on']).items():
-                if key not in wholes:
-                    continue
-                met |= {*rows, *wholes[key]}
-                if not rule.get('partly'):
-                    added.setdefault((name, *wholes[key]), set()).update(rows)
-                if mark:
-                    for i in rows:
-                        d.at[i, 'also_counted_in'].append(rule['whole'])
-                    for i in wholes[key]:
-                        d.at[i, 'also_counted_in'].append(name)
-                else:
-                    inside.append((rows, wholes[key]))
-        both = pd.concat(sides)
+    for rule, name in [(rule, name) for rule in ws.rules for name in rule['part']]:
+        whole, part = (named_rows(rule, one, selected[selected['record'] == one]) for one in (rule['whole'], name))
+        if not len(whole) or not len(part):
+            continue
+        wholes, met = by_key(whole, rule['on']), set()
+        for key, rows in by_key(part, rule['on']).items():
+            if key not in wholes:
+                continue
+            met |= {*rows, *wholes[key]}
+            if not rule.get('partly'):
+                added.setdefault((name, *wholes[key]), set()).update(rows)
+            if rule.get('partly') or question.get('overlap') == 'mark':
+                for i in rows:
+                    d.at[i, 'also_counted_in'].append(rule['whole'])
+                for i in wholes[key]:
+                    d.at[i, 'also_counted_in'].append(name)
+            else:
+                inside.append((rows, wholes[key]))
+        both = pd.concat([whole, part])
         for column in rule['on']:
             # A species that no row states is no gap: the rows then meet by the other keys.
             silent = both[column].eq('?')
@@ -372,6 +370,7 @@ def select_need(ws, question, need, records):
         keys = list(zip(d['record'], d['population'], d['part'].fillna(''), d['species'], strict=True))
         d['same_numbers_as'] = ['; '.join(sorted(twins['names'].get(k, []))) or NO_COPY for k in keys]
         d['why'] = ['; '.join(sorted(set(twins['contradicted'].get(k, [])))) for k in keys]
+        d['against'] = [twins['against'].get(k, set()) for k in keys]
         d.loc[d['group'] != '', 'why'] = ''  # a row that is out for another cause keeps that cause
         d.loc[d['why'] != '', 'group'] = 'contradicted'
         d = apply_overlap(ws, question, d)
@@ -381,7 +380,8 @@ def select_need(ws, question, need, records):
             mine = d[d['record'] == entry['record']]
             groups = Counter(g.split(':')[0] for g in mine['group'])
             entry.update({g.replace(' ', '_'): groups.get(g, 0) for g in GROUPS}, refused=0)
-            entry['against'] = sorted(twins['against'].get(entry['record'], ())) if groups.get('contradicted') else []
+            out = mine[mine['group'] == 'contradicted']
+            entry['against'] = sorted(set().union(*out['against'])) if len(out) else []
             entry['verdict'] = 'accepted' if groups.get('used') else 'accepted, but no row is used'
             require(sum(groups.values()) == entry['open_rows'], f'{entry["record"]}: the groups of rows do not add up')
         entry['digest'] = record_digest(ws, ws.records[entry['record']])

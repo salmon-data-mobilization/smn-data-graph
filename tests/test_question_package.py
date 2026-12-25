@@ -424,6 +424,18 @@ def test_species_that_the_source_does_not_state_has_the_same_words_in_every_file
     assert {row['species'] for row in package.provenance('left_out.csv') if row['population']} == {'not_stated'}
 
 
+def test_printed_species_that_has_no_code_is_not_called_not_stated(tmp_path):
+    """The source prints cutthroat and kokanee. The rows are out for other reasons, so they need no code."""
+    rows = [['P', 1990, 'sockeye', 41], ['P', 1991, 'cutthroat', 42], ['Q', 1990, 'kokanee', ''], ['Q', 1991, '', '']]
+    made = source(rows, record(keys={'species': 'kind'}, leave_out={'where': "kind = 'cutthroat'", 'why': 'Trout.'}),
+                  columns=('pop', 'year', 'kind', 'n'))
+    small = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
+    package = assert_passes(small.build('all')).package
+    assert {(row['population'], row['species'], row['rows']) for row in package.provenance('left_out.csv')
+            if row['population']} == {('P', 'stated_outside_the_list', '1'), ('Q', 'stated_outside_the_list', '1'),
+                                      ('Q', 'not_stated', '1')}
+
+
 def test_joined_table_says_that_a_number_is_only_a_part(tmp_path):
     """All spawners of one river stood beside the recruits of one age class, and no cell of the row said it."""
     rows = [['A', 1990, 41, 81, ''], ['B', 1990, 42, '', 82]]

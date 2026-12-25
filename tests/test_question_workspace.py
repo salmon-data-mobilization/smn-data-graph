@@ -940,6 +940,17 @@ def test_fault_in_a_question(workspace, file, old, new, words):
     assert_fault(plant(workspace, file, old, new), file, *words)
 
 
+@pytest.mark.parametrize('end', ['row_id', 'source', 'not_stated', 'flag', 'part'])
+def test_need_with_the_name_of_a_column_of_the_joined_table_is_a_fault(tmp_path, end):
+    """The number of one need took the place of the statement about the other need, and no message came."""
+    made = source([['P', 1990, 41, 81]], record(), record('young', base=RECRUITS, column='m'),
+                  columns=('pop', 'year', 'n', 'm'))
+    needs = [need('fish'), need(f'fish_{end}', base=RECRUITS)]
+    ask = question('pair', needs, ['alpha/count'], join={'left': 'fish', 'right': f'fish_{end}', 'assumption': 'x'})
+    assert_fault(make_workspace(tmp_path, {'alpha': made}, [ask]).check(), 'questions/pair.toml', 'join',
+                 f'fish_{end}', 'another name')
+
+
 def test_two_levels_pass_with_overlap_mark(workspace):
     workspace.edit(FEMALES, 'level = "stock"', 'level = ["stock", "conservation_unit"]')
     workspace.edit(FEMALES, 'ask =', 'overlap = "mark"\nask =')
