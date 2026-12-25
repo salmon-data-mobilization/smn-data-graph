@@ -12,7 +12,7 @@ It has five named graphs under `https://w3id.org/salmon-demo-corpus/graph/psf-nu
 | `metadata` | Tables, columns, I-ADOPT variables and the terms that are still missing |
 | `provenance` | The build: its source, software and ontology files |
 
-**A cube value is not always a spawner count,** although its property is named `def:spawnerAbundance`. `MAX_ESTIMATE` is the largest of eight NuSEDS fields: three for spawners, three for broodstock removals, one for other removals and one for the total return to the river. In 111,286 of the 156,392 source records behind the cube, the spawner fields are empty and the value is the total return.
+**A cube value is not always a spawner count,** although its property is named `def:spawnerAbundance`. PSF defines `MAX_ESTIMATE` as the largest of eight NuSEDS fields: three for spawners, three for broodstock removals, one for other removals and one for the total return to the river. A few values equal none of the eight fields, so the source does not say what they count. In 111,286 of the 156,392 source records behind the cube, the spawner fields are empty and the value is the total return.
 
 **Load smn and gcdfo beside it.** The file has no `rdfs:subClassOf` statement, so a query that follows the class hierarchy finds nothing in the file alone. The pipeline's own store loads both ontologies, and its `provenance` graph names the files. This query returns no unit without them, and every Conservation Unit in the cube with them:
 

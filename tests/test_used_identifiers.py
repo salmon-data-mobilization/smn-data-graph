@@ -1,5 +1,6 @@
 import csv
 import hashlib
+import json
 import shutil
 import tempfile
 import unittest
@@ -43,6 +44,27 @@ class UsedIdentifiers(unittest.TestCase):
             self.assertEqual(uses, {(f, c) for f in fields for c in columns}, iri)
         uses = identifiers['https://w3id.org/smn/ObservedRateOrAbundance']['uses']
         self.assertEqual({u.get('column_name', u['table_id']) for u in uses}, mixed | {'cu_year_spawners'})
+
+    def test_package_copies_agree(self):
+        # datapackage.json repeats the dictionary, and term-gaps.csv repeats the gap rows of the decompositions.
+        def rows(path):
+            with (PUBLIC_PACKAGE / path).open(encoding='utf-8', newline='') as fp:
+                return list(csv.DictReader(fp))
+
+        dictionary = rows('metadata/column_dictionary.csv')
+        names = {'name': 'column_name', 'title': 'column_label', 'description': 'column_description',
+                 **{n: n for n in dictionary[0] if n.endswith('_iri') or n == 'term_type'}}
+        resources = json.loads((PUBLIC_PACKAGE / 'datapackage.json').read_text(encoding='utf-8'))['resources']
+        self.assertEqual(
+            [[t['name'], *(f.get(n, '') for n in names)] for t in resources if isinstance(t['schema'], dict)
+             for f in t['schema']['fields']],
+            [[r['table_id'], *(r[n] for n in names.values())] for r in dictionary])
+        gaps = {(r['table_id'], r['column_name'], 'I-ADOPT ' + r['component_role'], r['component_label'], r['rationale'])
+                for r in rows('metadata/semantic/measurement-decompositions.csv') if r['component_status'] == 'gap'}
+        listed = [tuple(r.values()) for r in rows('review/term-gaps.csv') if r['gap_kind'].startswith('I-ADOPT ')]
+        self.assertEqual(sorted(listed), sorted(gaps))
+        self.assertEqual({column for _, column, _, label, _ in gaps if label.startswith('mixed count scope')},
+                         {'MAX_ESTIMATE', 'spawner_abundance'})
 
     def test_decomposition_keeps_stated_source_separate_from_authority_pin(self):
         entry = index_package(PUBLIC_PACKAGE)['identifiers']['https://w3id.org/smn/Abundance']

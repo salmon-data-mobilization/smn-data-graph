@@ -42,3 +42,19 @@ def test_whole_variable_is_not_its_property(store):
     spawners = variables(store, 'skos:broadMatch|skos:closeMatch gcdfo:SpawnerAbundance')
     assert spawners and spawners <= variables(store, 'iadopt:hasProperty smn:Abundance')
     assert not variables(store, 'iadopt:hasProperty gcdfo:SpawnerAbundance')
+
+
+def test_mixed_counts_are_not_linked_to_the_spawner_terms(store):
+    # A MAX_ESTIMATE value can count removed fish or the total return, and spawner_abundance sums such values.
+    corpus = 'https://w3id.org/salmon-demo-corpus/'
+    column = corpus + 'id/variable/psf-nuseds-cleaned/nuseds_cuid_streamid/'
+    spawners = {column + c for c in ('NATURAL_ADULT_SPAWNERS', 'NATURAL_JACK_SPAWNERS', 'NATURAL_SPAWNERS_TOTAL', 'Spawners')}
+    for term in ('gcdfo:SpawnerAbundance', 'smn:SpawnerStageContext'):
+        # Read the links by every property, so that a table or a cube measure cannot name the term either.
+        assert {row['s'].value for row in select(store, f'SELECT ?s WHERE {{ ?s ?p {term} }}')} == spawners, term
+    concepts = select(store, 'SELECT ?c WHERE { ?m a qb:MeasureProperty ; qb:concept ?c }')
+    assert [row['c'].value for row in concepts] == ['https://w3id.org/smn/Abundance']
+    gap = f'<{corpus}id/gap/psf-nuseds-cleaned/constraint-mixed-count-scope-spawners-removals-or-total-return-to-river>'
+    assert variables(store, f'''iadopt:hasProperty smn:Abundance ; skos:broadMatch smn:ObservedRateOrAbundance ;
+        <{corpus}def/hasGap> {gap} . {gap} skos:scopeNote ?note''') == {
+        column + 'MAX_ESTIMATE', corpus + 'id/variable/psf-nuseds-cleaned/cu_year_spawners/spawner_abundance'}
