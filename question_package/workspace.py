@@ -242,9 +242,6 @@ def check_means(ws, record, table, where):
             require(value[1:].strip() and facet != 'property', f'{place}: write the words of the source after "!"')
         else:
             require(value == '?' or value in m[facet], f"{place}: '{value}' is not in the closed list")
-    require(not (means['stage'] == 'spawner' and means['year_basis'] == 'brood'),
-            f'{where}: means: a spawner count has the year basis "spawning", not "brood": the brood year is the '
-            f'spawning year of the parents')
     return by_row
 
 
@@ -260,6 +257,10 @@ def check_codes(ws, record, by_row, where):
                     f"{where}: codes: {facet}: the value of the code '{code}' is not in the closed list")
     for facet in by_row:
         require(facet in codes, f'{where}: codes: the facet {facet} varies by row, so its codes must be translated')
+    bases = [record['means']['year_basis'], *codes.get('year_basis', {}).values()]
+    require(record['means']['stage'] != 'spawner' or 'brood' not in bases,
+            f'{where}: means: a spawner count has the year basis "spawning", not "brood": the brood year is the '
+            f'spawning year of the parents')
 
 
 def read_rows(ws, record, db):
@@ -275,8 +276,10 @@ def read_rows(ws, record, db):
         hidden = int((table.closed[column] & open_value).sum())
         require(not hidden, f"{where}: a filter reads the column '{column}', which a hold closes in {hidden} rows "
                 f'where the value is open')
-    items = {'w': sources.wrapped(record['where']) if 'where' in record else 'true',
-             'lo': sources.wrapped(record['leave_out']['where']) if 'leave_out' in record else 'false'}
+    # Each filter is cast to a truth value, as a hold is, so that text that is no test stops with the name of the record.
+    items = {'w': f'cast({sources.wrapped(record["where"])} as boolean)' if 'where' in record else 'true',
+             'lo': (f'cast({sources.wrapped(record["leave_out"]["where"])} as boolean)' if 'leave_out' in record
+                    else 'false')}
     for key, value in record['keys'].items():
         if value.startswith('sql:'):
             items[f'k_{key}'] = f'cast({sources.wrapped(value[4:])} as varchar)'
@@ -286,6 +289,10 @@ def read_rows(ws, record, db):
         found = sources.run(db, f'select "{ROW}", {listed} from t order by "{ROW}"', where)
     finally:
         db.unregister('t')
+    # A package lists what it leaves out. A row with a number that `where` cannot decide would go without a word.
+    has_value = table.frame[record['column']].iloc[found[ROW].to_numpy() - 2].notna().to_numpy()
+    stop_at(where, 'where cannot be decided (use coalesce or "is null")', found[ROW],
+            found['w'].isna().to_numpy() & has_value)
     passing = found[found['w'].astype('boolean').fillna(False).to_numpy(dtype=bool)]
     places = passing[ROW].to_numpy() - 2
     for column in sorted(info['key_columns']):
@@ -372,8 +379,11 @@ def parse_rows(ws, record, rows, left):
 
 
 def plain(words):
-    """Text without markup, entities, doubled quotes and extra white space, so that a quote is compared by its words."""
-    words = html.unescape(re.sub(r'<[^<>]+>', ' ', words)).replace('""', '"')
+    """Text without markup, entities, doubled quotes and extra white space, so that a quote is compared by its words.
+
+    Only a real tag is markup. In `<500 fish and >500 fish` nothing is.
+    """
+    words = html.unescape(re.sub(r'<[/!?]?[A-Za-z\[-][^<>]*>', ' ', words)).replace('""', '"')
     return ' '.join(words.split())
 
 

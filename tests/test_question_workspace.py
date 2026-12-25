@@ -550,6 +550,24 @@ def test_quote_is_found_through_markup_and_a_short_whole_line_is_enough(workspac
     assert_passes(workspace.check())
 
 
+SIGNS = ('Counts are reliable for runs of <500 fish. They are an index only, not a count of all fish, for runs of '
+         '>500 fish.\n')
+
+
+@pytest.mark.parametrize('says, found', [('an index only, not a count of all fish', True),
+                                         ('Counts are reliable for runs of 500 fish.', False)])
+def test_less_than_and_greater_than_signs_are_no_markup(tmp_path, says, found):
+    """All text from `<` to the next `>` was removed, so a quote passed that jumped over it."""
+    quoted = record()
+    quoted['evidence'][0]['says'] = says
+    made = source([['P', 1990, 41]], quoted, words=SIGNS)
+    result = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])]).check()
+    if found:
+        assert_passes(result)
+    else:
+        assert_fault(result, 'alpha', 'count', 'quote')
+
+
 # --- Records against their table --------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('old, new, words', [
@@ -592,6 +610,46 @@ def test_where_that_matches_no_open_row_is_a_fault(tmp_path):
     made = source([['P', 1990, 41]], record(where='"pop" = \'p\''))
     workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
     assert_fault(workspace.check(), 'alpha', 'count', 'where')
+
+
+def test_where_that_cannot_be_decided_for_a_number_is_a_fault(tmp_path):
+    """A blank filter cell dropped its row without a count or a word. A row without a number may stay undecided."""
+    rows = [['P', 1990, 'river', 41], ['P', 1991, '', 42], ['P', 1992, 'index', 43], ['P', 1993, '', ''],
+            ['P', 1994, '', 44]]
+    columns = ('pop', 'year', 'kind', 'n')
+
+    def check(where):
+        made = source(rows, record(where=where), columns=columns)
+        folder = tmp_path / str(len(list(tmp_path.iterdir())))
+        return make_workspace(folder, {'alpha': made}, [question('all', [need()], ['alpha/count'])]).check()
+
+    result = check('"kind" <> \'index\'')
+    assert_fault(result, 'alpha', 'count', 'where', 'coalesce', 'is null', '2 cells', 'record 3, 6')
+    assert not whole(42).search(result.text) and not whole(44).search(result.text)
+    assert_passes(check('coalesce("kind", \'\') <> \'index\''))
+    assert_passes(check('"kind" is null or "kind" <> \'index\''))
+
+
+@pytest.mark.parametrize('change', [{'where': '"pop"'}, {'leave_out': {'where': '"pop"', 'why': 'A test.'}}])
+def test_filter_that_is_no_test_is_a_fault_that_names_the_record(tmp_path, change):
+    """A column of text in place of a test ended as `unexpected TypeError`, with no file and no record."""
+    made = source([['Pond', 1990, 41]], record(**change))
+    workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
+    result = workspace.check()
+    assert_fault(result, 'alpha', 'count', 'expression')
+    assert 'Pond' not in result.text
+
+
+def test_code_cannot_give_the_brood_year_to_a_spawner_count(tmp_path):
+    """The constant `brood` was a fault, but the same value passed if the year basis varied by row."""
+    def check(value):
+        made = source([['P', 1990, 'B', 41]], record(year_basis='=basis', codes={'year_basis': {'B': value}}),
+                      columns=('pop', 'year', 'basis', 'n'))
+        folder = tmp_path / value
+        return make_workspace(folder, {'alpha': made}, [question('all', [need()], ['alpha/count'])]).check()
+
+    assert_passes(check('spawning'))
+    assert_fault(check('brood'), 'alpha', 'count', re.compile('year.basis'), 'brood')
 
 
 def test_one_cell_may_have_two_records_that_differ_only_in_the_year(tmp_path):
