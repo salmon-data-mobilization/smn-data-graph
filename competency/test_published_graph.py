@@ -117,6 +117,31 @@ def test_yearly_number_has_its_approved_name(store):
     assert [row['title'].value for row in select(store, column)] == [rows[0][1]]
 
 
+def test_columns_have_the_definitions_of_dfo(store):
+    # An agent once wrote these texts from the column names, and two were wrong. DFO pads some cells with 0xFF.
+    dfo = {}
+    for source, name, column in (('data dictionary', 'nuseds-data-dictionary-en.csv', 'Field Definition'),
+                                 ('census-site definitions', 'nuseds-census-site-definitions-en.csv', 'Field Description')):
+        with (ROOT.parent / 'pipelines' / name).open(encoding='latin-1', newline='') as file:
+            for row in csv.DictReader(file):
+                definition = ' '.join(row[column].replace('\xff', ' ').split())
+                dfo.setdefault(row['Field Name'].upper(), f'DFO NuSEDS {source}: "{definition}"')
+    # The two tables share nine column names, so a text belongs to a table and a column.
+    texts = Counter((Path(row['file'].value).stem, row['name'].value, row['text'].value) for row in select(store, '''
+        PREFIX csvw: <http://www.w3.org/ns/csvw#>
+        SELECT ?file ?name ?text WHERE { ?table csvw:url ?file ; csvw:column ?column . ?column csvw:name ?name ; dct:description ?text }'''))
+    quoted = {(name, text) for _, name, text in texts if text.startswith('DFO NuSEDS ')}
+    assert len(quoted) == 41
+    assert not [name for name, text in quoted if not re.fullmatch(re.escape(dfo[name.upper()]) + '( In this file: .+)?', text)]
+    assert not [name for _, name, text in texts if name.upper() in dfo and text.startswith('[agent]')]
+    # The package has the same texts in two files, and a quotation can be right in the graph and wrong there.
+    with (METADATA / 'column_dictionary.csv').open(encoding='utf-8', newline='') as file:
+        assert texts == Counter((row['table_id'], row['column_name'], row['column_description'].strip()) for row in csv.DictReader(file))
+    package = json.loads((METADATA.parent / 'datapackage.json').read_text(encoding='utf-8'))
+    tables = [resource for resource in package['resources'] if isinstance(resource['schema'], dict)]
+    assert texts == Counter((t['name'], field['name'], field['description'].strip()) for t in tables for field in t['schema']['fields'])
+
+
 def test_angling_method_has_its_ruled_term(store):
     # Ruled 2026-10-23, metasalmon question Q73. The code must have this match and no other one.
     rows = select(store, '''SELECT ?p ?term { ?code skos:notation "Based on Angling Catch" ; ?p ?term
