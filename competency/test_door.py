@@ -9,6 +9,8 @@ import tomllib
 
 import pytest
 
+import door
+
 
 ROOT = Path(__file__).resolve().parent
 VIEW = '''<urn:toy:held> <http://purl.org/dc/terms/accessRights> "care" <urn:toy:g> .
@@ -92,6 +94,14 @@ def test_bad_control_writes_nothing(tmp_path, needle, replacement):
     result = cli(view, tmp_path / 'out', tmp_path)
     assert result.returncode != 0 and 'string control failed' in result.stderr
     assert not (tmp_path / 'out').exists()
+
+
+def test_both_ontologies_give_edges():
+    # gcdfo.ttl repeats some smn edges, so an answer alone cannot show that the smn file was read.
+    edges = {(e.subject.value, e.object.value) for e in door.class_hierarchy()}
+    assert ('https://w3id.org/smn/Abundance', 'https://w3id.org/smn/Characteristic') in edges  # only in smn.ttl
+    assert ('https://w3id.org/gcdfo/salmon#ConservationUnit',
+            'https://w3id.org/smn/ReportingOrManagementStratum') in edges  # only in gcdfo.ttl
 
 
 def test_class_hierarchy(tmp_path):
