@@ -38,6 +38,10 @@ SELECT DISTINCT ?unit WHERE {
 }
 ```
 
+**A test compares the graph with the saved results.** `python -m pytest -q competency/test_published_graph.py` runs each saved query again and compares the rows with the saved CSV file. It loads the committed graph and the two ontology files above, which it downloads from the addresses in the graph and checks against the recorded SHA-256. It prints the number of queries and rows that it compared. The [Competency register workflow](../.github/workflows/competency.yml) runs it on every pull request; [competency.md](competency.md) gives the environment.
+
+The test ignores the order of rows and of the parts that ` | ` joins in one cell, because SPARQL leaves the order of tied rows and of joined parts open. It finds a deleted observation, but not a changed yearly value: no saved query reads `def:largestEstimate`.
+
 **Its addresses are provisional.** IRIs under `https://w3id.org/salmon-demo-corpus/` identify things in the graph. They do not open in a browser.
 
 **It is not a cohort release view.** Its counts have no `sosa:observedProperty`, so the [competency questions](competency.md) about observations return no row from it. The question `group-abundance` is about variables and does find the abundance variables in the file alone, because they name `smn:Abundance` and `smn:SalmonGroup` themselves. Use the [saved queries](../queries/psf-nuseds-cleaned/).

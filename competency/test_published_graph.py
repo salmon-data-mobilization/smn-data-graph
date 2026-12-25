@@ -1,14 +1,20 @@
-"""Check that the committed graph and the abundance questions name a measured property in the same way."""
+"""Check the committed graph against the abundance questions, its guide and its saved query results."""
+import csv
 import json
 import re
+import shutil
+import subprocess
+from collections import Counter
 
 import pytest
 from pyoxigraph import NamedNode, RdfFormat, Store
 
 import door
+from pipelines import corpuslib
 from test_register import NS, PREFIXES, ROOT, read
 
 GRAPH = ROOT.parent / 'graph/psf-nuseds-cleaned.trig'
+QUERIES = ROOT.parent / 'queries/psf-nuseds-cleaned'
 
 
 @pytest.fixture(scope='module')
@@ -24,6 +30,12 @@ def select(store, query):
 
 def variables(store, pattern):
     return {row['v'].value for row in select(store, f'SELECT DISTINCT ?v WHERE {{ ?v a iadopt:Variable ; {pattern} }}')}
+
+
+def ontology_files(store):
+    """The address and the SHA-256 of each ontology file, as the build recorded them in the graph."""
+    [note] = [row['note'].value for row in select(store, 'SELECT ?note WHERE { ?build a prov:Activity ; rdfs:comment ?note }')]
+    return json.loads(note.partition(': ')[2])
 
 
 def test_group_question_answers_from_the_published_graph(store):
@@ -101,6 +113,91 @@ def test_points_outside_the_region_are_the_flagged_ones(store):
 
 def test_guide_names_the_ontology_files_of_the_build(store):
     # Each build reads the newest ontology files, so the addresses in the guide must move with the graph.
-    [note] = [row['note'].value for row in select(store, 'SELECT ?note WHERE { ?build a prov:Activity ; rdfs:comment ?note }')]
     guide = (ROOT.parent / 'docs/nuseds-graph.md').read_text(encoding='utf-8')
-    assert all(file['url'] in guide for file in json.loads(note.partition(': ')[2]).values())
+    assert all(file['url'] in guide for file in ontology_files(store).values())
+
+
+def download(name, file, folder):
+    path = folder / f'{name}.ttl'
+    curl = subprocess.run(['curl', '-L', '--fail', '-sS', '--retry', '3', '--max-time', '30', '--retry-max-time', '60',
+                           '-o', str(path), file['url']], capture_output=True, encoding='utf-8')
+    assert curl.returncode == 0, (
+        f'DOWNLOAD FAILED, so no saved query was checked. The graph names this {name} file: {file["url"]} '
+        f'If the address opens in a browser, run the test again. {curl.stderr.strip()}')
+    found = corpuslib.sha256(path)
+    assert found == file['sha256'], (
+        f'WRONG FILE, so no saved query was checked. {file["url"]} has SHA-256 {found}; the graph records {file["sha256"]}.')
+    return path
+
+
+def result_rows(path):
+    if not path.exists():
+        return Counter()  # A result has at least its header, so a missing file never equals one.
+    # SPARQL leaves the order of tied rows and of joined parts open, so neither counts.
+    with path.open(encoding='utf-8', newline='') as file:
+        return Counter(tuple(' | '.join(sorted(cell.split(' | '))) for cell in row) for row in csv.reader(file))
+
+
+def disagreements(store, saved, work):
+    """Run the queries of the folder `saved` as the pipeline does. Return the row counts and the rows that only one side has."""
+    work.mkdir()
+    for query in saved.glob('*.rq'):
+        shutil.copy(query, work)
+    counts = corpuslib.run_queries(store, work)
+    found = {}
+    for name in sorted({path.name for folder in (saved, work) for path in folder.glob('*.csv')}):
+        old, new = result_rows(saved / name), result_rows(work / name)
+        if old != new:
+            found[name] = {'only in the saved file': sorted(old - new), 'only from the graph': sorted(new - old)}
+    return counts, found
+
+
+@pytest.fixture(scope='module')
+def queried(store, tmp_path_factory):
+    """The committed graph with the exact ontology files that it names, as in the store of the pipeline."""
+    folder = tmp_path_factory.mktemp('ontologies')
+    paths = {name: download(name, file, folder) for name, file in ontology_files(store).items()}
+    queried = Store()  # The other tests read the published graph alone.
+    queried.bulk_load(path=GRAPH, format=RdfFormat.TRIG)
+    for name, path in paths.items():
+        queried.bulk_load(path=path, format=RdfFormat.TURTLE, to_graph=NamedNode(f'urn:ontology:{name}'))
+    return queried
+
+
+def test_saved_query_results_agree_with_the_graph(queried, tmp_path, capsys):
+    counts, found = disagreements(queried, QUERIES, tmp_path / 'work')
+    with capsys.disabled():
+        print(f'\nCompared {len(counts)} saved queries and {sum(counts.values())} rows with the committed graph.')
+    assert counts and all(counts.values()), f'A query without rows checks nothing: {counts}'
+    assert not found, f'The saved results are not those of the committed graph: {json.dumps(found, indent=1, ensure_ascii=False)}'
+
+
+def test_comparison_finds_a_deleted_observation(queried, tmp_path):
+    observation = next(select(queried, 'SELECT ?o WHERE { ?o a qb:Observation }'))['o']
+    deleted = list(queried.quads_for_pattern(observation, None, None, None))
+    for quad in deleted:
+        queried.remove(quad)
+    _, found = disagreements(queried, QUERIES, tmp_path / 'work')
+    queried.extend(deleted)
+    assert '02-classification-by-decade.csv' in found
+
+
+def test_comparison_finds_a_changed_saved_row(queried, tmp_path):
+    saved = shutil.copytree(QUERIES, tmp_path / 'saved')
+    path = saved / '05-monitoring-by-year.csv'
+    before = path.read_text(encoding='utf-8').splitlines()
+    path.write_text('\n'.join([*before[:-1], before[-1] + '0']) + '\n', encoding='utf-8')
+    _, found = disagreements(queried, saved, tmp_path / 'work')
+    old, new = tuple(f'{before[-1]}0'.split(',')), tuple(before[-1].split(','))
+    assert found == {path.name: {'only in the saved file': [old], 'only from the graph': [new]}}
+
+
+def test_ontology_file_must_open_and_have_the_recorded_hash(tmp_path):
+    source = tmp_path / 'source.ttl'
+    file = {'url': source.as_uri(), 'sha256': '0' * 64}
+    with pytest.raises(AssertionError, match='DOWNLOAD FAILED'):
+        download('smn', file, tmp_path)
+    source.write_text('# Another file.\n', encoding='utf-8')
+    with pytest.raises(AssertionError, match='WRONG FILE'):
+        download('smn', file, tmp_path)
+    assert download('smn', {**file, 'sha256': corpuslib.sha256(source)}, tmp_path).read_bytes() == source.read_bytes()
