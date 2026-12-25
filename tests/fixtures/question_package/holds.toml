@@ -1,0 +1,46 @@
+[[table]]
+source = "river-office"
+table = "annual"
+sha256 = "13dbd6e7db48c5a158e04989c0842bab3cd81d258d759b515c7113b051fc9f7e"
+
+[[table.hold]]
+where = "\"Stock\" = 'Dellimar'"
+rows = 12
+open_columns = []
+why = "The owners of this stock keep its numbers closed."
+
+[[table.hold]]
+where = "\"Year\" >= '2002'"
+rows = 3
+open_columns = ["Stock", "Region", "Year", "Total", "Comment"]
+why = "A study tests its forecast on these years."
+
+[[table]]
+source = "lake-archive"
+table = "broods"
+sha256 = "4321653b3b441aa6376251c3cd6add080e17e0781d8478a99c525f6664785e3e"
+open = "No study keeps these rows closed."
+
+[[table]]
+source = "coast-digest"
+table = "spawners"
+sha256 = "08933b89894b9beac3b6a9d2607b7a77db4e6652ec53a73aab5fe67962179102"
+open = "No study keeps these rows closed."
+
+[[table]]
+source = "field-survey"
+table = "counts"
+sha256 = "c724ed948d1e7eb6a685cc7165442b8f87dd2015f075e32d58d1a9fa9bd72596"
+open = "No study keeps these rows closed."
+
+[[table]]
+source = "stream-walks"
+table = "streams"
+sha256 = "f19a7de2e0f1230060ffbda71268e00f1607577f03e5b74d954ca266381d7860"
+open = "No study keeps these rows closed."
+
+[[table]]
+source = "catch-book"
+table = "catch"
+sha256 = "b56b5454f72b5bd657ddd26750159c4019ce16c52567b426297b202bc75134df"
+open = "No study keeps these rows closed."

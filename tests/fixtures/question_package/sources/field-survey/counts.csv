@@ -1,0 +1,12 @@
+Stock,Year,SpeciesCode,Count,Notes
+Ambrel,1990,SK,812,
+Ambrel,1991,SK,"1,045",
+Ambrel,1992,SK,,
+Ambrel,1993,CO,377,
+Brantow,1990,SK,645,training day
+Brantow,1991,SK,701,weir open
+Brantow,,SK,688,
+Brantow,1993,MX,29,
+Etterly,1990,SK,0,
+Etterly,1991,SK,ND,
+Etterly,1992,SK,58,weir open

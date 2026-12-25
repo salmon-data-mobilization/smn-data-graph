@@ -1,0 +1,11 @@
+River Office: fields of the annual table. All text and numbers here are invented for tests.
+
+Stock: name of the sockeye stock in the River Office list.
+Year: the year in which the counted fish <b>spawned</b>.
+Total: adult spawners, males &amp; females together, before any correction for eggs.
+EFS: adult females that spawned, reduced for the eggs that stayed in the fish ("effective" fe-
+males).
+Recruits: fish of all ages, both sexes and all origins that came back from the brood year.
+Jacks are part of the recruits and are not part of Total or EFS.
+Each number is an absolute number of fish, the total for one stock and one year.
+Comment: remark of the field crew.

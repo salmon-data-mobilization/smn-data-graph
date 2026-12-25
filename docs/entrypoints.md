@@ -4,6 +4,7 @@ One line per feature: the command to run and the document to read. Add a feature
 
 | Feature | Run | Read |
 |---|---|---|
+| Question package: one question in, one traced Salmon Data Package or a refusal out (local) | `python -m question_package check WORKSPACE [QUESTION] --trusted-holds-sha256 DIGEST`; `python -m question_package build WORKSPACE QUESTION NEW_PACKAGE --trusted-holds-sha256 DIGEST` | [question-packages.md](question-packages.md) |
 | Competency question register (invented fixtures) | `python -m pytest -q competency` | [competency.md](competency.md) |
 | Check a local release view against the competency register | `python -m competency.door VIEW.nq NEW_OUTPUT_DIR` | [Competency door](competency.md#competency-door) |
 | Score an active split or selected case IDs; seal confirmation keys | `python -m heldout.score --help`; `python -m heldout.seal --help` | [Public slot kinds, private keys and reports](heldout.md) |
@@ -21,12 +22,12 @@ One line per feature: the command to run and the document to read. Add a feature
 | Sockeye age calendar | `from cohort.calendar import Age` | [calendar.py](../cohort/calendar.py) |
 | D2 stage-window exposures (including the Kvichak tributary proxy) | `python -m cohort.exposure build RAW_DIR NEW_OUTPUT --usgs-raw USGS_RAW_DIR` | [exposure.md](exposure.md) (fetch, offline build, independent re-fetch) |
 | Local cohort release and evidence-guarded D1 join | `python -m cohort.release build INTAKE NEW_OUTPUT`; `python -m cohort.d1_join TABLE RECIPE_EXPORT` | [release.md](release.md) |
-| Query a pinned local cohort release as RDF | `python -m cohort.rdf_view RELEASE NEW_VIEW.nq` | [release-rdf-view.md](release-rdf-view.md) |
+| Query a pinned local cohort release as RDF. **Frozen:** repeats an existing release only ([ADR-0004](adr/0004-question-packages-first.md)) | `python -m cohort.rdf_view RELEASE NEW_VIEW.nq` | [release-rdf-view.md](release-rdf-view.md) |
 | See and search a graph view in a browser (local, read-only, values hidden by default) | `python -m cohort.visualizer VIEW.nq [MORE.nq ...]` | [visualizer.md](visualizer.md) |
-| Local scored-recipe release (RC3) | `python -m cohort.release rc3 VIEW PLAN NEW_OUTPUT`; `python -m cohort.release check OUTPUT [REPEAT]` | [release.md](release.md#scored-recipe-release-rc3) |
-| Extend basin-index windows over admitted full ages (RC4, offline) | `python -m cohort.release rc4 --help` | [exposure.md](exposure.md#extending-monthly-index-windows) |
-| Add Chilko first-summer ERSST v5 to pinned RC5 (RC6, offline) | `python -m cohort.release rc6 --help` | [exposure.md](exposure.md#chilko-coastal-sst-rc6) |
-| Derive a release from a named recipe measure and scoped inferences (offline) | `python -m cohort.release derive-mappings --help` | [release.md](release.md#mapping-only-derivation) |
+| Local scored-recipe release (RC3). **Frozen:** repeats an existing release only ([ADR-0004](adr/0004-question-packages-first.md)) | `python -m cohort.release rc3 VIEW PLAN NEW_OUTPUT`; `python -m cohort.release check OUTPUT [REPEAT]` | [release.md](release.md#scored-recipe-release-rc3) |
+| Extend basin-index windows over admitted full ages (RC4, offline). **Frozen:** repeats an existing release only ([ADR-0004](adr/0004-question-packages-first.md)) | `python -m cohort.release rc4 --help` | [exposure.md](exposure.md#extending-monthly-index-windows) |
+| Add Chilko first-summer ERSST v5 to pinned RC5 (RC6, offline). **Frozen:** repeats an existing release only ([ADR-0004](adr/0004-question-packages-first.md)) | `python -m cohort.release rc6 --help` | [exposure.md](exposure.md#chilko-coastal-sst-rc6) |
+| Derive a release from a named recipe measure and scoped inferences (offline). **Frozen:** repeats an existing release only ([ADR-0004](adr/0004-question-packages-first.md)) | `python -m cohort.release derive-mappings --help` | [release.md](release.md#mapping-only-derivation) |
 | Model-input bundle for a model runner (SDP plus model contract, local only) | `python -m cohort.bundle export RELEASE SPEC.toml NEW_BUNDLE`; `python -m cohort.bundle check BUNDLE [--release RELEASE]` | [release.md](release.md#model-input-bundle) |
 | Computed result as a graph statement with its pins (local only) | `python -m cohort.computed_result RECORD.json RESULT_FILE NEW_STATEMENT.nq` | [computed-result.md](computed-result.md) |
 | Source intake replay (36 datasets) | `python specs/source-intake/replay.py --batch N --intake-dir DIR --store DB --build-date YYYY-MM-DD` (executor commit `b11d3bc`) | [source-intake/README.md](../specs/source-intake/README.md) |

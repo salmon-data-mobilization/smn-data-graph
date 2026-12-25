@@ -1,0 +1,43 @@
+id = "recruits-per-spawner"
+ask = "How many recruits came back for each spawner of each sockeye stock, by brood year?"
+
+[[need]]
+name = "spawners"
+property = "abundance"
+stage = "spawner"
+level = "stock"
+sex = ["both", "?"]
+adjustment = ["none", "?"]
+origin = "any"
+scale = "any"
+made_by = "any"
+maturity = "any"
+statistic = "total"
+year_basis = "spawning"
+unit = "fish"
+species = ["sockeye"]
+
+[[need]]
+name = "recruits"
+property = "recruits"
+stage = "recruit"
+level = "stock"
+sex = "any"
+origin = "any"
+scale = "any"
+made_by = "any"
+maturity = "any"
+statistic = "total"
+year_basis = "brood"
+unit = "fish"
+species = ["sockeye"]
+
+[expect]
+use = ["river-office/total-spawners", "coast-digest/spawners", "field-survey/counts", "river-office/recruits"]
+refuse = [{ record = "river-office/effective-females", facets = ["sex", "adjustment"] }]
+
+[join]
+left = "spawners"
+right = "recruits"
+same_source = true
+assumption = "The spawners of a year are the parents of the recruits of that brood year."

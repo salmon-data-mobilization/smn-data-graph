@@ -1,0 +1,26 @@
+id = "effective-females"
+ask = "How many effective female spawners did each sockeye stock have in each year?"
+
+[[need]]
+name = "effective_females"
+property = "abundance"
+stage = "spawner"
+level = "stock"
+sex = "female"
+adjustment = "effective"
+origin = "any"
+scale = "any"
+made_by = "any"
+maturity = "any"
+statistic = "total"
+year_basis = ["spawning", "survey"]
+unit = "fish"
+species = ["sockeye"]
+
+[expect]
+use = ["river-office/effective-females", "lake-archive/escapement"]
+refuse = [
+  { record = "stream-walks/effective-females", facets = ["level"] },
+  { record = "river-office/total-spawners", facets = ["sex", "adjustment"] },
+  { record = "field-survey/counts", facets = ["sex", "adjustment"] },
+]

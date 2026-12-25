@@ -1,6 +1,6 @@
 # Agent instructions
 
-This repository joins published Pacific salmon datasets into traced local releases, exports model-input bundles from them, and records computed results. [README.md](README.md) gives the overview.
+This repository answers one salmon question at a time with a traced local data package, built from published datasets ([ADR-0004](docs/adr/0004-question-packages-first.md)). It also keeps frozen local releases, exports model-input bundles from them, and records computed results. [README.md](README.md) gives the overview.
 
 ## Standing source-work authorization — 2026-10-26
 

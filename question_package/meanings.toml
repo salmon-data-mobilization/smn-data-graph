@@ -1,0 +1,184 @@
+# The closed list. A meaning record and a question may use only these values.
+# A workspace cannot add to this file. A later question adds the value that it needs here.
+#
+# label  what the value means, in plain words
+# term   the address of a shared term; leave it out if no shared term states the value
+# fit    "same": the term says the same as the value. "wider": the term says less, and is never written in a package
+# all    true if the value leaves nothing out (for example both sexes)
+
+# Which facets apply to which property. Property and species always apply.
+# A count of fish (abundance, catch, recruits) can be of one sex or one maturity, and can be an index, so a record
+# must say so or write "?". A facet that is left out here could never be stated.
+# Released fish can be of natural origin. A share has no scale: it is not a number of fish and not an index.
+[applies]
+abundance = [
+    "stage", "level", "sex", "adjustment", "origin",
+    "scale", "made_by", "maturity", "statistic", "year_basis", "unit",
+]
+catch = [
+    "stage", "level", "sex", "origin", "scale", "made_by", "maturity", "statistic", "fishery", "year_basis", "unit",
+]
+recruits = ["stage", "level", "sex", "origin", "scale", "made_by", "maturity", "statistic", "year_basis", "unit"]
+releases = ["stage", "level", "origin", "statistic", "year_basis", "unit"]
+survival = ["stage", "level", "origin", "made_by", "statistic", "year_basis", "unit"]
+hatchery_proportion = ["stage", "level", "made_by", "statistic", "year_basis", "unit"]
+length = ["stage", "level", "sex", "origin", "statistic", "length_type", "year_basis", "unit"]
+weight = ["stage", "level", "sex", "origin", "statistic", "year_basis", "unit"]
+
+[property]
+abundance = { label = "number of fish that are present" }
+catch = { label = "number or weight of fish that a fishery caught" }
+recruits = { label = "number of recruits" }
+releases = { label = "number of fish that were released" }
+survival = { label = "share of fish that lived from an earlier stage to this stage" }
+hatchery_proportion = { label = "share of fish that are of hatchery origin" }
+length = { label = "length of a fish" }
+weight = { label = "weight of a fish" }
+
+[stage]
+spawner = { label = "fish on the spawning grounds", term = "https://w3id.org/smn/SpawnerStageContext", fit = "same" }
+recruit.label = "recruits"
+recruit.term = "https://w3id.org/gcdfo/salmon#RecruitStageContext"
+recruit.fit = "same"
+catch = { label = "fish in a fishery catch", term = "https://w3id.org/smn/CatchContext", fit = "same" }
+run = { label = "fish of the returning run", term = "https://w3id.org/smn/RunContext", fit = "wider" }
+returning_adult = { label = "fish that came back to the river" }
+fry = { label = "fry" }
+parr = { label = "parr" }
+smolt = { label = "smolts" }
+juvenile = { label = "juvenile fish, stage not given more exactly" }
+
+[level]
+stream = { label = "one stream or one counting site" }
+stock = { label = "one stock, as the authority names it" }
+conservation_unit = { label = "one conservation unit" }
+area = { label = "one management or statistical area" }
+region = { label = "one region with many stocks" }
+fish = { label = "one fish" }
+
+[sex]
+both = { label = "females and males together", all = true }
+female = { label = "females only" }
+male = { label = "males only" }
+
+[adjustment]
+none = { label = "all fish that were present", all = true }
+effective = { label = "reduced for the eggs that the females did not spawn" }
+
+[origin]
+all = { label = "natural and hatchery fish together", all = true }
+natural = { label = "natural-origin fish only", term = "https://w3id.org/smn/NaturalOrigin", fit = "same" }
+hatchery = { label = "hatchery-origin fish only", term = "https://w3id.org/smn/HatcheryOrigin", fit = "same" }
+
+[scale]
+absolute.label = "an absolute amount, not an index"
+absolute.term = "https://w3id.org/gcdfo/salmon#AbsoluteAbundanceDataType"
+absolute.fit = "same"
+relative.label = "an index that shows change only"
+relative.term = "https://w3id.org/gcdfo/salmon#RelativeIndexDataType"
+relative.fit = "same"
+
+[made_by]
+counted = { label = "counted, with no fish added" }
+expanded = { label = "a count, made larger for fish or places that were not seen" }
+modelled = { label = "the result of a model" }
+
+[maturity]
+all = { label = "adults, jacks and jills together", all = true }
+adults = { label = "adults without jacks and jills" }
+jacks = { label = "jacks and jills only" }
+
+[statistic]
+total = { label = "total", term = "https://w3id.org/smn/TotalStatisticalModifier", fit = "same", all = true }
+mean = { label = "mean", term = "https://w3id.org/smn/MeanStatisticalModifier", fit = "same" }
+median = { label = "median", term = "https://w3id.org/smn/MedianStatisticalModifier", fit = "same" }
+maximum = { label = "maximum", term = "https://w3id.org/smn/MaximumStatisticalModifier", fit = "same" }
+minimum = { label = "minimum", term = "https://w3id.org/smn/MinimumStatisticalModifier", fit = "same" }
+peak = { label = "the highest single count", term = "https://w3id.org/smn/PeakStatisticalModifier", fit = "same" }
+proportion = { label = "a share of a whole" }
+individual = { label = "one fish, not a statistic over several fish" }
+
+[length_type]
+fork = { label = "fork length", term = "https://w3id.org/smn/forkLength", fit = "same" }
+total = { label = "total length", term = "https://w3id.org/smn/totalLength", fit = "same" }
+standard = { label = "standard length", term = "https://w3id.org/smn/standardLength", fit = "same" }
+mid_eye_fork = { label = "length from the middle of the eye to the fork of the tail" }
+mid_eye_hypural = { label = "length from the middle of the eye to the hypural plate" }
+
+[fishery]
+all = { label = "all fisheries together", all = true }
+commercial = { label = "commercial fishery" }
+sport = { label = "sport fishery" }
+subsistence = { label = "subsistence fishery" }
+personal_use = { label = "personal-use fishery" }
+
+[year_basis]
+spawning = { label = "the year in which the counted fish spawned" }
+return = { label = "the year in which the fish came back", term = "https://w3id.org/smn/ReturnYearBasis", fit = "same" }
+brood.label = "the year in which the parents of the counted fish spawned"
+brood.term = "https://w3id.org/smn/BroodYearBasis"
+brood.fit = "same"
+catch = { label = "the year of the catch", term = "https://w3id.org/smn/CatchYearBasis", fit = "same" }
+survey = { label = "the year in which the survey started" }
+outmigration = { label = "the year in which the young fish went to sea" }
+release = { label = "the year of the release" }
+calendar = { label = "the calendar year" }
+
+# Units. The addresses are QUDT addresses. The vocabulary files do not hold them: only their form is tested.
+[unit]
+fish = { label = "fish", term = "http://qudt.org/vocab/unit/INDIV", fit = "same" }
+mm = { label = "millimetre", term = "http://qudt.org/vocab/unit/MilliM", fit = "same" }
+cm = { label = "centimetre", term = "http://qudt.org/vocab/unit/CentiM", fit = "same" }
+kg = { label = "kilogram", term = "http://qudt.org/vocab/unit/KiloGM", fit = "same" }
+g = { label = "gram", term = "http://qudt.org/vocab/unit/GM", fit = "same" }
+lb = { label = "pound", term = "http://qudt.org/vocab/unit/LB", fit = "same" }
+proportion = { label = "proportion, 0 to 1", term = "http://qudt.org/vocab/unit/UNITLESS", fit = "same" }
+percent = { label = "percent", term = "http://qudt.org/vocab/unit/PERCENT", fit = "same" }
+
+# Species. The addresses are NCBITaxon addresses: only their form is tested.
+# Steelhead: the taxon is all Oncorhynchus mykiss, which includes rainbow trout, so the term is wider.
+[species]
+sockeye = { label = "sockeye salmon", term = "http://purl.obolibrary.org/obo/NCBITaxon_8023", fit = "same" }
+chinook = { label = "Chinook salmon", term = "http://purl.obolibrary.org/obo/NCBITaxon_74940", fit = "same" }
+coho = { label = "coho salmon", term = "http://purl.obolibrary.org/obo/NCBITaxon_8019", fit = "same" }
+chum = { label = "chum salmon", term = "http://purl.obolibrary.org/obo/NCBITaxon_8018", fit = "same" }
+pink = { label = "pink salmon", term = "http://purl.obolibrary.org/obo/NCBITaxon_8017", fit = "same" }
+steelhead = { label = "steelhead", term = "http://purl.obolibrary.org/obo/NCBITaxon_8022", fit = "wider" }
+
+# The compound term of a property at a stage. `says` lists the limits that the term itself states.
+# The definition of SpawnerAbundance says "adult salmon", so a count that includes jacks does not get this term.
+# The term is written only if every row used has these values, and is a total: a peak count or a mean is not the
+# number of fish.
+[[measure]]
+property = "abundance"
+stage = "spawner"
+characteristic = "https://w3id.org/smn/Abundance"
+term = "https://w3id.org/gcdfo/salmon#SpawnerAbundance"
+entity = "https://w3id.org/smn/SalmonGroup"
+says = { maturity = "adults", scale = "absolute", unit = "fish" }
+
+[[measure]]
+property = "catch"
+stage = "catch"
+characteristic = "https://w3id.org/smn/Abundance"
+term = "https://w3id.org/smn/CatchAbundance"
+entity = "https://w3id.org/smn/SalmonGroup"
+says = { scale = "absolute", unit = "fish" }
+
+[[measure]]
+property = "recruits"
+stage = "recruit"
+characteristic = "https://w3id.org/smn/Abundance"
+term = "https://w3id.org/smn/RecruitAbundance"
+entity = "https://w3id.org/smn/SalmonGroup"
+says = { scale = "absolute", unit = "fish" }
+
+# Exact unit factors, as text: value in the second unit = value in the first unit x factor.
+[factor]
+"cm to mm" = "10"
+"mm to cm" = "0.1"
+"g to kg" = "0.001"
+"kg to g" = "1000"
+"lb to kg" = "0.45359237"
+"percent to proportion" = "0.01"
+"proportion to percent" = "100"

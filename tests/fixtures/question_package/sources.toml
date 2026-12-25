@@ -1,0 +1,90 @@
+# Six invented sources. No stock, river, office or number in this folder is real.
+[river-office]
+title = "Annual stock table"
+publisher = "River Office"
+citation = "River Office (2003). Annual stock table, edition 4."
+landing_page = "https://example.org/river-office"
+license = "CC-BY-4.0"
+redistribution = "confirmed"
+folder = "sources/river-office"
+[river-office.tables.annual]
+file = "annual.csv"
+publisher_file = "https://example.org/river-office/annual.csv"
+[river-office.documents.dictionary]
+file = "dictionary.txt"
+sha256 = "6b4c313a8fc3b78357e1fdeb9999878c70c385f9a3034bfc815c063e407fe289"
+
+[lake-archive]
+title = "Brood table"
+publisher = "Lake Archive"
+citation = "Lake Archive (2004). Brood table."
+landing_page = "https://example.org/lake-archive"
+license = "not stated"
+redistribution = "unconfirmed"
+folder = "sources/lake-archive"
+[lake-archive.tables.broods]
+file = "broods.csv"
+publisher_file = "not stated"
+[lake-archive.documents.readme]
+file = "readme.txt"
+sha256 = "eb1d51802218e5136508fd7947b79b481d6e6eb6a4863540c334b595dbc3313c"
+
+[coast-digest]
+title = "Spawner digest"
+publisher = "Coast Digest"
+citation = "Coast Digest (2005). Spawner digest."
+landing_page = "https://example.org/coast-digest"
+license = "not stated"
+redistribution = "unconfirmed"
+folder = "sources/coast-digest"
+[coast-digest.tables.spawners]
+file = "spawners.csv"
+publisher_file = "https://example.org/coast-digest/spawners.csv"
+[coast-digest.documents.notes]
+file = "notes.txt"
+sha256 = "5ae0e2fba0e81305aac3705d3e944bba5663d2dc576a27a7eff3694630fd3462"
+
+[field-survey]
+title = "Counts of the field crews"
+publisher = "Field Survey"
+citation = "Field Survey (1993). Counts of the field crews."
+landing_page = "https://example.org/field-survey"
+license = "not stated"
+redistribution = "unconfirmed"
+folder = "sources/field-survey"
+[field-survey.tables.counts]
+file = "counts.csv"
+publisher_file = "not stated"
+[field-survey.documents.fields]
+file = "fields.txt"
+sha256 = "8805c1c4e673553f35ce695f15604b6e0722fd34c1278ca56132dcc71c287c24"
+
+[stream-walks]
+title = "Spawners in small streams"
+publisher = "Stream Walks"
+citation = "Stream Walks (1999). Spawners in small streams."
+landing_page = "https://example.org/stream-walks"
+license = "CC-BY-4.0"
+redistribution = "confirmed"
+folder = "sources/stream-walks"
+[stream-walks.tables.streams]
+file = "streams.csv"
+publisher_file = "https://example.org/stream-walks/streams.csv"
+[stream-walks.documents.guide]
+file = "guide.txt"
+sha256 = "dc8b087159ecf3b600399df843aafc48897b7649383a9c4ab03824685bcaabb8"
+
+[catch-book]
+title = "Catch by area"
+publisher = "Catch Book"
+citation = "Catch Book (1994). Catch by area."
+landing_page = "https://example.org/catch-book"
+license = "CC-BY-4.0"
+redistribution = "confirmed"
+folder = "sources/catch-book"
+[catch-book.tables.catch]
+file = "catch.csv"
+publisher_file = "https://example.org/catch-book/catch.csv"
+[catch-book.documents.book]
+file = "book.txt"
+sha256 = "4cbe6ffd4e60fe760526382760e0ab345379f2a9f7810616c46396ee002a17dd"

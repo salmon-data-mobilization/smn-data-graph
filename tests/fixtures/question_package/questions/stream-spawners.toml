@@ -1,0 +1,22 @@
+id = "stream-spawners"
+ask = "How many sockeye spawned in each stream, and how was the number made?"
+
+[[need]]
+name = "stream_spawners"
+property = "abundance"
+stage = "spawner"
+level = "stream"
+sex = "both"
+adjustment = "none"
+origin = "any"
+scale = ["absolute", "relative"]
+made_by = "any"
+maturity = "any"
+statistic = "total"
+year_basis = ["survey", "spawning"]
+unit = "fish"
+species = ["sockeye"]
+
+[expect]
+use = ["stream-walks/adults"]
+refuse = [{ record = "river-office/total-spawners", facets = ["level"] }]
