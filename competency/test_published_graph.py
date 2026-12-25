@@ -201,10 +201,14 @@ def test_term_check_finds_an_invented_a_retired_and_a_miswritten_class(store, sn
     assert found == [term]
 
 
-def test_no_variable_has_a_skos_match(store):
-    # SKOS says that both ends of a match are concepts, so a match from a variable to its class would make both list entries.
+def test_no_variable_and_no_species_code_has_a_skos_match(store):
+    # SKOS says that both ends of a match are concepts, so a match from a variable or a code to a class would make both list entries.
     match = 'skos:exactMatch|skos:closeMatch|skos:broadMatch|skos:narrowMatch|skos:relatedMatch'
     assert variables(store, 'dct:type ?class') and not variables(store, f'{match} ?term')
+    taxa = '?taxon FILTER(STRSTARTS(STR(?taxon), "http://purl.obolibrary.org/obo/NCBITaxon_"))'
+    codes = {row['code'].value for row in select(store, f'SELECT ?code WHERE {{ ?code a skos:Concept ; rdfs:seeAlso {taxa} }}')}
+    assert len(codes) == 5, codes
+    assert not list(select(store, f'SELECT ?code WHERE {{ ?code {match} {taxa} }}'))
 
 
 def mapping_faults(metadata, snapshots):

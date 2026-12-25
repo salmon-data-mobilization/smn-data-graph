@@ -366,7 +366,7 @@ def build_codes(c, dict_df: pd.DataFrame, table: str, source_view: str, vocab: C
                 raise SystemExit(f"code term does not exist in vocab: {term}")
             rows.append({"dataset_id": DATASET_ID, "table_id": table, "column_name": col, "code_value": v,
                          "code_label": v, "code_description": desc, "vocabulary_iri": vocab_iri,
-                         "term_iri": term, "term_type": "skos_concept" if term else None})
+                         "term_iri": term, "term_type": ("owl_class" if col == "SPECIES" else "skos_concept") if term else None})
     return pd.DataFrame(rows)
 
 
@@ -842,7 +842,7 @@ def stage_graph() -> dict:
             if isinstance(note, str) and note:
                 g.add(ci, "skos:editorialNote", L(note), MP)
         elif isinstance(r.term_iri, str) and r.term_iri:
-            g.add(ci, "skos:exactMatch", r.term_iri, MP)
+            g.add(ci, "rdfs:seeAlso", r.term_iri, MP)  # A species code: its term is a class, and not a list entry.
 
     # ---- identity nodes ----------------------------------------------------------------------
     cus = c.execute("""SELECT cuid, any_value(cu_name_pse), any_value(cu_name_dfo), any_value(FULL_CU_IN_PSE),
