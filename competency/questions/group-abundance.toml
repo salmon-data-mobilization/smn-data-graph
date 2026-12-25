@@ -1,0 +1,52 @@
+id = "group-abundance"
+answer_subject = "item"
+kind = "meaning"
+status = "active"
+question = "Which variables give the abundance of a group of salmon, and which group does each one name?"
+decision = "Find counts of salmon before comparing their scope, stage or method. A variable about one fish, a length and a count of habitat units are not counts of a group. A shared object of interest does not make two counts comparable."
+query = '''
+SELECT ?item ?group WHERE {
+  ?item iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance ; iadopt:hasObjectOfInterest ?group .
+  ?group rdf:type?/rdfs:subClassOf* smn:SalmonGroup .
+}
+'''
+fixture = '''
+smn:SalmonGroup rdfs:subClassOf smn:Entity . smn:SalmonIndividual rdfs:subClassOf smn:Entity . smn:HabitatUnit rdfs:subClassOf smn:Entity .
+smn:SalmonPopulationGroup rdfs:subClassOf smn:SalmonGroup .
+ex:spawners iadopt:hasProperty smn:Abundance ; iadopt:hasObjectOfInterest smn:SalmonGroup ; iadopt:hasConstraint smn:SpawnerStageContext .
+ex:populationSpawners iadopt:hasProperty smn:Abundance ; iadopt:hasObjectOfInterest smn:SalmonPopulationGroup ; iadopt:hasConstraint smn:SpawnerStageContext .
+ex:SurveyAbundance rdfs:subClassOf smn:Abundance . ex:quantity a ex:SurveyAbundance . ex:creekFish a smn:SalmonPopulationGroup .
+ex:describedSpawners iadopt:hasProperty ex:quantity ; iadopt:hasObjectOfInterest ex:creekFish ; iadopt:hasConstraint smn:SpawnerStageContext .
+# The nearest near miss: it differs from ex:spawners only in the object of interest.
+ex:oneFish iadopt:hasProperty smn:Abundance ; iadopt:hasObjectOfInterest smn:SalmonIndividual ; iadopt:hasConstraint smn:SpawnerStageContext .
+ex:habitatCount iadopt:hasProperty smn:Abundance ; iadopt:hasObjectOfInterest smn:HabitatUnit .
+ex:fishLength iadopt:hasProperty smn:forkLength ; iadopt:hasObjectOfInterest smn:SalmonIndividual .
+ex:groupLength iadopt:hasProperty smn:forkLength ; iadopt:hasObjectOfInterest smn:SalmonGroup .
+'''
+expected = [["ex:spawners", "smn:SalmonGroup"], ["ex:populationSpawners", "smn:SalmonPopulationGroup"], ["ex:describedSpawners", "ex:creekFish"]]
+near_miss = ["ex:oneFish", "ex:habitatCount", "ex:fishLength", "ex:groupLength"]
+terms = [
+  "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+  "http://www.w3.org/2000/01/rdf-schema#subClassOf",
+  "https://w3id.org/iadopt/ont/hasObjectOfInterest",
+  "https://w3id.org/iadopt/ont/hasProperty",
+  "https://w3id.org/smn/Abundance",
+  "https://w3id.org/smn/SalmonGroup",
+]
+
+[profile]
+file = "ontology/modules/10-integration-harness.ttl"
+commit = "90502df992c7fd87cf3c5951b7e61d10f256c795"
+sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"
+
+[shape_cases.positive]
+"ex:describedSpawners" = {class = "canonical"}
+"ex:populationSpawners" = {class = "canonical"}
+"ex:spawners" = {class = "canonical"}
+
+
+[shape_cases.near_miss]
+"ex:fishLength" = {class = "out-of-kind"}
+"ex:groupLength" = {class = "out-of-kind"}
+"ex:habitatCount" = {class = "out-of-kind"}
+"ex:oneFish" = {class = "malformed", violations = [{shape = "Group", path = "iadopt:hasObjectOfInterest"}]}

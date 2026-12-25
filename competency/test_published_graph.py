@@ -4,16 +4,21 @@ import re
 import pytest
 from pyoxigraph import RdfFormat, Store
 
-from test_register import PREFIXES, ROOT, read
+import door
+from test_register import NS, PREFIXES, ROOT, read
 
 GRAPH = ROOT.parent / 'graph/psf-nuseds-cleaned.trig'
 
 
 @pytest.fixture(scope='module')
-def published():
+def store():
     store = Store()
     store.bulk_load(path=GRAPH, format=RdfFormat.TRIG)
+    return store
 
+
+@pytest.fixture(scope='module')
+def published(store):
     def variables(pattern):
         query = f'{PREFIXES}SELECT DISTINCT ?v WHERE {{ ?v a iadopt:Variable ; {pattern} }}'
         return {row['v'].value for row in store.query(query, use_default_graph_as_union=True)}
@@ -33,3 +38,13 @@ def test_whole_variable_is_not_its_property(published):
     spawners = published('skos:broadMatch|skos:closeMatch gcdfo:SpawnerAbundance')
     assert spawners and spawners <= published('iadopt:hasProperty smn:Abundance')
     assert not published('iadopt:hasProperty gcdfo:SpawnerAbundance')
+
+
+def test_group_question_answers_from_the_published_graph(store, published):
+    # This question is about variables, which the graph holds, so it runs here as written.
+    # Select by the property alone: an abundance variable that names no group must fail this test.
+    key = 'group-abundance'
+    counts = published('iadopt:hasProperty smn:Abundance')
+    _, report = door.question_report(door.dataset(store), key, read(ROOT / 'questions' / f'{key}.toml'))
+    assert counts and report['rows'] == sorted([f'<{v}>', f'<{NS["smn"]}SalmonGroup>'] for v in counts)
+    assert report['status'] == 'conforms' and report['targeted'] == sorted(f'<{v}>' for v in counts)

@@ -1,0 +1,26 @@
+@prefix : <urn:smn:shape:group-abundance:> .
+@prefix iadopt: <https://w3id.org/iadopt/ont/> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix smn: <https://w3id.org/smn/> .
+
+# Core targets cannot select records by the value of a kind discriminator.
+# The focus node is the variable. An abundance variable about one fish is a target too, so that
+# it fails here. An abundance variable about a place or any other thing is out of kind.
+:Record a sh:NodeShape ;
+    sh:target [ a sh:SPARQLTarget ; sh:select """
+PREFIX iadopt: <https://w3id.org/iadopt/ont/>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX smn: <https://w3id.org/smn/>
+SELECT DISTINCT ?this WHERE {
+  ?this iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance ; iadopt:hasObjectOfInterest/rdf:type?/rdfs:subClassOf* ?salmon .
+  FILTER(?salmon IN (smn:SalmonGroup, smn:SalmonIndividual))
+}
+""" ] .
+
+:Record sh:property :Group .
+# An abundance is about a group of salmon and never about one fish.
+:Group a sh:PropertyShape ; sh:path iadopt:hasObjectOfInterest ;
+    sh:node [ sh:property [ sh:path ( [ sh:zeroOrOnePath rdf:type ] [ sh:zeroOrMorePath rdfs:subClassOf ] ) ; sh:hasValue smn:SalmonGroup ] ] .

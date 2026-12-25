@@ -383,7 +383,9 @@
       "https://w3id.org/smn/Deme",
       "https://w3id.org/smn/EuropeanAgeNotation",
       "https://w3id.org/smn/Population",
-      "https://w3id.org/smn/ReportingOrManagementStratum"
+      "https://w3id.org/smn/ReportingOrManagementStratum",
+      "https://w3id.org/smn/SalmonGroup",
+      "https://w3id.org/smn/SalmonIndividual"
     ],
     "deprecated": [],
     "sha256": "97cc53221a163c39db5c3ab9fee415507b36b20b9c3785f09fce2f5e49a5f1fd",

@@ -60,6 +60,15 @@ def run():
     for qid in ('abundance-error', 'smolt-abundance'):
         mutate('class refused as the property', qid, 'rdf:type?/', 'rdf:type/')
         mutate('class refused as the property', qid, '[ sh:zeroOrOnePath rdf:type ]', 'rdf:type', 'shape')
+    qid = 'group-abundance'
+    mutate('class refused as the property', qid, 'rdf:type?/', 'rdf:type/')
+    mutate('any property of a group accepted', qid, 'iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance ; ', '')
+    mutate('class refused as the object', qid, '?group rdf:type?/', '?group rdf:type/')
+    mutate('class refused as the object', qid, '[ sh:zeroOrOnePath rdf:type ]', 'rdf:type', 'shape')
+    mutate('one fish or a place taken for a group', qid, 'smn:SalmonGroup', 'smn:Entity')
+    mutate('one fish taken for a group', qid, 'sh:hasValue smn:SalmonGroup', 'sh:hasValue smn:Entity', 'shape')
+    mutate('one fish not checked', qid, ', smn:SalmonIndividual)', ')', 'shape')
+    mutate('length checked as an abundance', qid, 'iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance ; ', '', 'shape')
     for qid, q in questions.items():
         for cls in re.findall(r'/rdfs:subClassOf\* ([\w:]+)', q['query']):
             mutate(f'subclass walk removed: {cls}', qid, f'/rdfs:subClassOf* {cls}', f' {cls}')
