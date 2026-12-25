@@ -106,6 +106,13 @@ def test_yearly_number_has_its_approved_name(store):
         store, 'SELECT ?m ?label WHERE { ?m a qb:MeasureProperty ; qb:concept smn:Abundance ; rdfs:label ?label }')]
     assert [m for m, _ in rows] == ['https://w3id.org/salmon-demo-corpus/def/largestEstimate']
     assert 'largest NuSEDS estimate (spawners or total return)' in rows[0][1]
+    column = 'PREFIX csvw: <http://www.w3.org/ns/csvw#> SELECT ?title WHERE { ?column csvw:name "largest_estimate" ; csvw:title ?title }'
+    assert [row['title'].value for row in select(store, column)] == [rows[0][1]]
+
+
+def test_angling_method_has_its_ruled_term(store):
+    # Ruled 2026-10-23, metasalmon question Q73.
+    assert select(store, 'ASK { ?code skos:notation "Based on Angling Catch" ; skos:broadMatch gcdfo:EnumerationMethod }')
 
 
 def test_points_outside_the_region_are_the_flagged_ones(store):
@@ -226,8 +233,9 @@ def test_guide_names_the_ontology_files_of_the_build(store):
 
 def download(name, file, folder):
     path = folder / f'{name}.ttl'
-    curl = subprocess.run(['curl', '-L', '--fail', '-sS', '--retry', '3', '--max-time', '30', '--retry-max-time', '60',
-                           '-o', str(path), file['url']], capture_output=True, encoding='utf-8')
+    # --retry alone does not try again after a dropped connection.
+    curl = subprocess.run(['curl', '-L', '--fail', '-sS', '--retry', '3', '--retry-all-errors', '--max-time', '30',
+                           '--retry-max-time', '60', '-o', str(path), file['url']], capture_output=True, encoding='utf-8')
     assert curl.returncode == 0, (
         f'DOWNLOAD FAILED, so no saved query was checked. The graph names this {name} file: {file["url"]} '
         f'If the address opens in a browser, run the test again. {curl.stderr.strip()}')

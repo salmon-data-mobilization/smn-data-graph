@@ -66,8 +66,8 @@ SRC_DS = f"https://doi.org/{DOI}"
 # --------------------------------------------------------------------------
 # Column specification. Descriptions come from PSF's METADATA_2_nuseds_cuid_streamid.csv
 # when the field is listed there; otherwise from the text below (written by the corpus
-# agent from the field name and observed values, NOT from the DFO NuSEDS data dictionary,
-# which was not retrieved; marked "[agent]").
+# agent from the field name and observed values, NOT from the DFO NuSEDS data dictionary;
+# marked "[agent]"). Only TOTAL_RETURN_TO_RIVER and largest_estimate use that dictionary.
 # role, value_type, unit_iri, label, fallback description
 # --------------------------------------------------------------------------
 INDIV = NS["unit"] + "INDIV"
@@ -97,7 +97,11 @@ COLS = [
     ("JACK_BROODSTOCK_REMOVALS", "measurement", "integer", INDIV, "Jack broodstock removals", "[agent] Jacks removed for hatchery broodstock."),
     ("TOTAL_BROODSTOCK_REMOVALS", "measurement", "integer", INDIV, "Total broodstock removals", "[agent] All fish removed for hatchery broodstock."),
     ("OTHER_REMOVALS", "measurement", "integer", INDIV, "Other removals", "[agent] Other in-river removals (e.g. fisheries, mortalities)."),
-    ("TOTAL_RETURN_TO_RIVER", "measurement", "number", INDIV, "Total return to river", "[agent] Total fish returning to the river (spawners + removals)."),
+    ("TOTAL_RETURN_TO_RIVER", "measurement", "number", INDIV, "Total return to river",
+     'DFO NuSEDS data dictionary: "The complete accounting of sexually maturing fish that have returned to the freshwater environment. '
+     'Total return to river = natural spawners + artificial spawners (e.g. hatchery broodstock) + other removals (harvest, ESSR) + unspecified returns. '
+     'Historic estimates prior to 2001 were labeled Unspecified Returns. It is unknown whether this estimate includes only adults or both adults and jacks, '
+     'or whether it refers to the total return to the river or just a portion of it."'),
     ("ENUMERATION_METHODS", "attribute", "string", None, "Enumeration methods (list)", None),
     ("ADULT_PRESENCE", "categorical", "string", None, "Adult presence", None),
     ("JACK_PRESENCE", "categorical", "string", None, "Jack presence", None),

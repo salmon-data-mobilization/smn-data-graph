@@ -52,6 +52,8 @@ class UsedIdentifiers(unittest.TestCase):
                 return list(csv.DictReader(fp))
 
         dictionary = rows('metadata/column_dictionary.csv')
+        [label] = [r['column_label'] for r in dictionary if r['column_name'] == 'largest_estimate']
+        self.assertIn('largest NuSEDS estimate (spawners or total return)', label)
         names = {'name': 'column_name', 'title': 'column_label', 'description': 'column_description',
                  **{n: n for n in dictionary[0] if n.endswith('_iri') or n == 'term_type'}}
         resources = json.loads((PUBLIC_PACKAGE / 'datapackage.json').read_text(encoding='utf-8'))['resources']
