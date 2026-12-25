@@ -316527,7 +316527,7 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 		csvw:title "Census site" ;
 		def:columnRole "attribute" ;
 		def:semanticStatus "not-required" .
-	corpus:dataset\/psf-nuseds-cleaned\/table\/nuseds_cuid_streamid\/column\/CMNTS dcterms:description "[agent] Free-text comments from DFO census-site table." ;
+	corpus:dataset\/psf-nuseds-cleaned\/table\/nuseds_cuid_streamid\/column\/CMNTS dcterms:description "DFO NuSEDS census-site definitions: \"Any comments. This field was not added until late Sept 2012 and contains comments pertaining to changes required by 10Sep2012 snapshot only. And, as of Apr 2013, comments related to rev.4 sites changes/additions/etc.\"" ;
 		a csvw:Column ;
 		csvw:datatype "string" ;
 		csvw:name "CMNTS" ;
@@ -316541,14 +316541,14 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 		csvw:title "Record created date" ;
 		def:columnRole "temporal" ;
 		def:semanticStatus "not-required" .
-	corpus:dataset\/psf-nuseds-cleaned\/table\/nuseds_cuid_streamid\/column\/CU_ACRO dcterms:description "[agent] DFO CU acronym." ;
+	corpus:dataset\/psf-nuseds-cleaned\/table\/nuseds_cuid_streamid\/column\/CU_ACRO dcterms:description "DFO NuSEDS census-site definitions: \"The acronym assigned to the CU\"" ;
 		a csvw:Column ;
 		csvw:datatype "string" ;
 		csvw:name "CU_ACRO" ;
 		csvw:title "CU acronym" ;
 		def:columnRole "attribute" ;
 		def:semanticStatus "not-required" .
-	corpus:dataset\/psf-nuseds-cleaned\/table\/nuseds_cuid_streamid\/column\/CU_INDEX dcterms:description "[agent] CU index number within species." ;
+	corpus:dataset\/psf-nuseds-cleaned\/table\/nuseds_cuid_streamid\/column\/CU_INDEX dcterms:description "DFO NuSEDS census-site definitions: \"A code assigned to the CU that when prefixed by the species code becomes the CU_index. Originally, these codes were assigned in a roughly S to N geographic order. With each revision to the CUs that order has been lost.\"" ;
 		a csvw:Column ;
 		csvw:datatype "string" ;
 		csvw:name "CU_INDEX" ;
@@ -316584,7 +316584,7 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 		def:codeList corpus:code\/psf-nuseds-cleaned\/cu-type ;
 		def:columnRole "categorical" ;
 		def:semanticStatus "gap" .
-	corpus:dataset\/psf-nuseds-cleaned\/table\/nuseds_cuid_streamid\/column\/EFFECTIVE_DT dcterms:description "[agent] Effective date of census-site record, D-Mon-YY." ;
+	corpus:dataset\/psf-nuseds-cleaned\/table\/nuseds_cuid_streamid\/column\/EFFECTIVE_DT dcterms:description "DFO NuSEDS census-site definitions: \"Date that the Conservation unit data became effective in NuSEDS\" In this file: Format D-Mon-YY." ;
 		a csvw:Column ;
 		csvw:datatype "string" ;
 		csvw:name "EFFECTIVE_DT" ;
@@ -316695,7 +316695,7 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 		csvw:title "NuSEDS stream ID (GFE_ID)" ;
 		def:columnRole "identifier" ;
 		def:semanticStatus "not-required" .
-	corpus:dataset\/psf-nuseds-cleaned\/table\/nuseds_cuid_streamid\/column\/GFE_TYPE dcterms:description "[agent] Geographic feature type of GFE_ID (Stream, Lake, ...)." ;
+	corpus:dataset\/psf-nuseds-cleaned\/table\/nuseds_cuid_streamid\/column\/GFE_TYPE dcterms:description "DFO NuSEDS census-site definitions: \"Geo Feature Type. One of: Lake Portion, Stream, Stream Segment, Slough Segment, Artificial Channel, Stream Aggregate, Slough, Lake\"" ;
 		a csvw:Column ;
 		csvw:datatype "string" ;
 		csvw:name "GFE_TYPE" ;
@@ -316923,7 +316923,7 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 		def:columnRole "measurement" ;
 		def:hasGap id:gap\/psf-nuseds-cleaned\/variable-returns ;
 		def:semanticStatus "gap" .
-	corpus:dataset\/psf-nuseds-cleaned\/table\/nuseds_cuid_streamid\/column\/SBJ_ID dcterms:description "[agent] Numeric species code (1 Sockeye, 2 Coho, 3 Pink, 4 Chum, 5 Chinook in these data)." ;
+	corpus:dataset\/psf-nuseds-cleaned\/table\/nuseds_cuid_streamid\/column\/SBJ_ID dcterms:description "DFO NuSEDS census-site definitions: \"NuSEDS code: 1=Sockeye, 2=Coho, 3=Pink, 4=Chum, 5=Chinook\"" ;
 		a csvw:Column ;
 		csvw:datatype "integer" ;
 		csvw:name "SBJ_ID" ;
@@ -317421,11 +317421,15 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 		def:hasGap id:gap\/psf-nuseds-cleaned\/constraint-psf-derived-natural-spawners-total-or-sum-of-components .
 }
 corpus:graph\/psf-nuseds-cleaned\/provenance {
+	<https://api-proxy.edh-cde.dfo-mpo.gc.ca/catalogue/records/c48669a3-045b-400d-b730-48aafe8c5ee6/attachments/Census%20Sites_SEN_Definitions.csv> dcterms:license <https://open.canada.ca/en/open-government-licence-canada> ;
+		rdfs:label "DFO NuSEDS census-site definitions" .
+	<https://api-proxy.edh-cde.dfo-mpo.gc.ca/catalogue/records/c48669a3-045b-400d-b730-48aafe8c5ee6/attachments/Data_Dictionary_NuSEDS_EN.csv> dcterms:license <https://open.canada.ca/en/open-government-licence-canada> ;
+		rdfs:label "DFO NuSEDS data dictionary" .
 	corpus:activity\/psf-nuseds-cleaned\/build a prov:Activity ;
 		rdfs:comment "Ontology files used: {\"gcdfo\": {\"url\": \"https://raw.githubusercontent.com/dfo-pacific-science/dfo-salmon-ontology/9c05ffab76e89102b155fc48ab00ff8f34338ef1/ontology/dfo-salmon.ttl\", \"path\": \"data/raw/_vocab/gcdfo.ttl\", \"sha256\": \"e7ffcad08fd4043078bfa8ed02fcd72d114b9e0519d14e7f4edbada0a02d721a\"}, \"smn\": {\"url\": \"https://raw.githubusercontent.com/salmon-data-mobilization/salmon-domain-ontology/df2ff25246f8f18b90f1c975f063e5aace570faa/salmon-domain-ontology.ttl\", \"path\": \"data/raw/_vocab/smn.ttl\", \"sha256\": \"c5234232049b747bb4e7059f98fca711270c4db00f111e24d139cf5a41ba84c6\"}}" ;
 		rdfs:label "salmon-demo-corpus pipeline build of psf-nuseds-cleaned" ;
-		prov:endedAtTime "2026-12-25T11:14:16Z"^^xsd:dateTime ;
-		prov:used <https://doi.org/10.5281/zenodo.19959144> , <https://w3id.org/gcdfo/salmon> , corpus:distribution\/psf-nuseds-cleaned\/source-csv , <https://w3id.org/smn> ;
+		prov:endedAtTime "2026-12-25T13:44:49Z"^^xsd:dateTime ;
+		prov:used <https://api-proxy.edh-cde.dfo-mpo.gc.ca/catalogue/records/c48669a3-045b-400d-b730-48aafe8c5ee6/attachments/Census%20Sites_SEN_Definitions.csv> , <https://api-proxy.edh-cde.dfo-mpo.gc.ca/catalogue/records/c48669a3-045b-400d-b730-48aafe8c5ee6/attachments/Data_Dictionary_NuSEDS_EN.csv> , <https://doi.org/10.5281/zenodo.19959144> , <https://w3id.org/gcdfo/salmon> , corpus:distribution\/psf-nuseds-cleaned\/source-csv , <https://w3id.org/smn> ;
 		prov:wasAssociatedWith corpus:agent\/software\/metasalmonpy-0.6.1 .
 	corpus:agent\/software\/metasalmonpy-0.6.1 a prov:SoftwareAgent ;
 		rdfs:label "metasalmonpy 0.6.1" .

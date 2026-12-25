@@ -119,14 +119,22 @@ def test_yearly_number_has_its_approved_name(store):
 
 def test_columns_have_the_definitions_of_dfo(store):
     # An agent once wrote these texts from the column names, and two were wrong. DFO pads some cells with 0xFF.
-    with (ROOT.parent / 'pipelines/nuseds-data-dictionary-en.csv').open(encoding='latin-1', newline='') as file:
-        dfo = {row['Field Name'].upper(): ' '.join(row['Field Definition'].replace('\xff', ' ').split()) for row in csv.DictReader(file)}
+    dfo = {}
+    for source, name, column in (('data dictionary', 'nuseds-data-dictionary-en.csv', 'Field Definition'),
+                                 ('census-site definitions', 'nuseds-census-site-definitions-en.csv', 'Field Description')):
+        with (ROOT.parent / 'pipelines' / name).open(encoding='latin-1', newline='') as file:
+            for row in csv.DictReader(file):
+                definition = ' '.join(row[column].replace('\xff', ' ').split())
+                dfo.setdefault(row['Field Name'].upper(), f'DFO NuSEDS {source}: "{definition}"')
     texts = {row['name'].value: row['text'].value for row in select(store, '''PREFIX csvw: <http://www.w3.org/ns/csvw#>
         SELECT ?name ?text WHERE { ?column csvw:name ?name ; dct:description ?text }''')}
-    quoted = {name for name, text in texts.items() if text.startswith('DFO NuSEDS data dictionary: "')}
-    assert len(quoted) == 35
-    assert not [name for name in quoted if f'"{dfo[name]}"' not in texts[name]]
+    quoted = {name for name, text in texts.items() if text.startswith('DFO NuSEDS ')}
+    assert len(quoted) == 41
+    assert not [name for name in quoted if not re.fullmatch(re.escape(dfo[name]) + '( In this file: .+)?', texts[name])]
     assert not [name for name, text in texts.items() if name in dfo and text.startswith('[agent]')]
+    # The package has the same texts, and the quotation can be right in the graph and wrong there.
+    with (METADATA / 'column_dictionary.csv').open(encoding='utf-8', newline='') as file:
+        assert texts == {row['column_name']: row['column_description'].strip() for row in csv.DictReader(file)}
 
 
 def test_angling_method_has_its_ruled_term(store):
