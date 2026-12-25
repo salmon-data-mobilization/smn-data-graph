@@ -1,7 +1,6 @@
 name: Cohort slice
 on:
-  pull_request:
-    paths: ['cohort/**', 'packages/**', 'pipelines/**', 'tests/**', 'python/src/salmongraph/**', 'python/pyproject.toml', '.github/workflows/cohort.yml']
+  pull_request:  # No path filter: this job runs on every pull request.
   push:
     branches: [main]
     paths: ['cohort/**', 'packages/**', 'pipelines/**', 'tests/**', 'python/src/salmongraph/**', 'python/pyproject.toml', '.github/workflows/cohort.yml']
