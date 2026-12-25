@@ -11,10 +11,11 @@ from pyoxigraph import NamedNode, RdfFormat, Store
 
 import door
 from pipelines import corpuslib
-from test_register import NS, PREFIXES, ROOT, read
+from test_register import NS, PREFIXES, ROOT, profile_bytes, read
 
 GRAPH = ROOT.parent / 'graph/psf-nuseds-cleaned.trig'
 QUERIES = ROOT.parent / 'queries/psf-nuseds-cleaned'
+METADATA = ROOT.parent / 'packages/psf-nuseds-cleaned/metadata'
 
 
 @pytest.fixture(scope='module')
@@ -22,6 +23,16 @@ def store():
     store = Store()
     store.bulk_load(path=GRAPH, format=RdfFormat.TRIG)
     return store
+
+
+@pytest.fixture(scope='module')
+def snapshots():
+    """The committed smn and gcdfo files, so a check of their terms needs no network."""
+    stores = {}
+    for pin in json.loads((ROOT / 'snapshots/class-hierarchy.json').read_text(encoding='utf-8')):
+        stores[pin['source']] = Store()
+        stores[pin['source']].load(profile_bytes(pin), RdfFormat.TURTLE)
+    return stores
 
 
 def select(store, query):
@@ -109,6 +120,50 @@ def test_points_outside_the_region_are_the_flagged_ones(store):
     assert {s for s, long, lat, _ in points if not (-142 < long < -114 and 48 < lat < 70)} == wrong
     assert {row['s'].value for row in select(store, geo + 'SELECT ?s WHERE { ?s wgs:long ?long ; skos:editorialNote ?note }')} == wrong
     assert '719256264' in (ROOT.parent / 'docs/nuseds-graph.md').read_text(encoding='utf-8')
+
+
+def mapping_faults(metadata, snapshots):
+    """Compare the mapping files with the ontologies and with the build. Return the number of mapped codes and the faults."""
+    with (metadata / 'dataset.csv').open(encoding='utf-8', newline='') as file:
+        [dataset] = csv.DictReader(file)
+    tool = json.loads((metadata / 'semantic/mapping-sets.json').read_text(encoding='utf-8'))['provenance']['metasalmonpy_version']
+    count, faults = 0, []
+    for path in sorted((metadata / 'semantic').glob('*.sssom.tsv')):
+        lines = path.read_text(encoding='utf-8').splitlines()
+        if f'#mapping_set_version: {dataset["created"]}' not in lines:
+            faults.append(f'{path.name}: mapping_set_version is not {dataset["created"]}, the day of the build')
+        if (named := set(re.findall(r'metasalmonpy ([\d.]*\d)', '\n'.join(lines)))) != {tool}:
+            faults.append(f'{path.name}: it names metasalmonpy {sorted(named)}, mapping-sets.json {tool}')
+        for row in csv.DictReader((line for line in lines if not line.startswith('#')), delimiter='\t'):
+            labels = {''}
+            if row['object_id'] != 'sssom:NoTermFound':
+                count += 1
+                source, _, name = row['object_id'].partition(':')
+                labels = {r['l'].value for r in snapshots[source].query(
+                    PREFIXES + f'SELECT ?l WHERE {{ <{NS[source]}{name}> skos:prefLabel|rdfs:label ?l }}')}
+            if {row['object_label']} != labels:
+                faults.append(f'{path.name}: {row["object_id"]} has the label {row["object_label"]!r}, the committed file {sorted(labels)}')
+    return count, faults
+
+
+def test_mapping_files_agree_with_the_ontologies_and_the_build(snapshots, capsys):
+    count, faults = mapping_faults(METADATA, snapshots)
+    with capsys.disabled():
+        print(f'\nCompared the labels of {count} mapped codes with the committed ontology files.')
+    assert count, 'No mapped code was found, so nothing was checked.'
+    assert not faults, '\n'.join(faults)
+
+
+@pytest.mark.parametrize('old,new,fault', [
+    ('\tgcdfo:ReddCount\tRedd Count\t', '\tgcdfo:ReddCount\tRedd Counts\t', "gcdfo:ReddCount has the label 'Redd Counts'"),
+    ('#mapping_set_version: ', '#mapping_set_version: 1', 'mapping_set_version is not'),
+    ('\tmetasalmonpy ', '\tmetasalmonpy 1', 'it names metasalmonpy')])
+def test_mapping_check_finds_a_changed_file(snapshots, tmp_path, old, new, fault):
+    metadata = shutil.copytree(METADATA, tmp_path / 'metadata')
+    path = metadata / 'semantic/psf-nuseds-cleaned-enumeration-method.sssom.tsv'
+    path.write_text(path.read_text(encoding='utf-8').replace(old, new, 1), encoding='utf-8')
+    _, faults = mapping_faults(metadata, snapshots)
+    assert len(faults) == 1 and fault in faults[0]
 
 
 def test_guide_names_the_ontology_files_of_the_build(store):

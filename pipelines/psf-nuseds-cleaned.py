@@ -295,13 +295,13 @@ def stage_profile() -> dict:
 def crosswalks() -> dict[str, pd.DataFrame]:
     """metasalmonpy NuSEDS crosswalks + documented corpus corrections/additions."""
     en = ms.nuseds_enumeration_method_crosswalk().copy()
-    en["source"] = "metasalmonpy 0.6.0 nuseds_enumeration_method_crosswalk"
+    en["source"] = f"metasalmonpy {ms.__version__} nuseds_enumeration_method_crosswalk"
     en = pd.concat([en, pd.DataFrame([{
         "nuseds_value": "Net", "method_family": "unknown", "ontology_term": pd.NA,
         "notes": "[corpus addition] Value in data, absent from crosswalk; no concept found.",
         "source": "corpus agent"}])], ignore_index=True)
     em = ms.nuseds_estimate_method_crosswalk().copy()
-    em["source"] = "metasalmonpy 0.6.0 nuseds_estimate_method_crosswalk"
+    em["source"] = f"metasalmonpy {ms.__version__} nuseds_estimate_method_crosswalk"
     em = pd.concat([em, pd.DataFrame([
         {"nuseds_value": "Fence Count", "method_family": "FS", "guidance_interpretation": "Enumeration device/mode",
          "ontology_term": "gcdfo:FixedStationTally",
@@ -312,7 +312,7 @@ def crosswalks() -> dict[str, pd.DataFrame]:
          "notes": "[corpus addition] Value in data (6 rows), absent from crosswalk; gcdfo:AerialSurveyCount is an enumeration (field) method, not an estimate method, so left unmapped.",
          "source": "corpus agent"}])], ignore_index=True)
     ec = ms.nuseds_estimate_classification_crosswalk().copy()
-    ec["source"] = "metasalmonpy 0.6.0 nuseds_estimate_classification_crosswalk"
+    ec["source"] = f"metasalmonpy {ms.__version__} nuseds_estimate_classification_crosswalk"
     ec = pd.concat([ec, pd.DataFrame([
         {"nuseds_value": "NO SURVEY", "estimate_type": pd.NA, "ontology_term": pd.NA,
          "notes": "[corpus addition] Value in data (50 rows), absent from crosswalk; treated like 'NO SURVEY THIS YEAR'.",
@@ -448,9 +448,10 @@ def observation_structures(dict_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Data
     return pd.DataFrame(S), pd.DataFrame(K)
 
 
-def write_sssom(codes: pd.DataFrame, outdir: Path, gcdfo_sha: str) -> list[Path]:
+def write_sssom(codes: pd.DataFrame, outdir: Path, vocab: C.VocabIndex) -> list[Path]:
     xw = crosswalks()
     paths = []
+    candidates = []  # A code with the same name as its broader term is a candidate for skos:exactMatch. A name alone does not decide it.
     for col, (path, scheme) in CODE_SCHEMES.items():
         x = xw[col]
         observed = set(codes.loc[codes.column_name == col, "code_value"])
@@ -465,36 +466,34 @@ def write_sssom(codes: pd.DataFrame, outdir: Path, gcdfo_sha: str) -> list[Path]
             "#   smn: https://w3id.org/smn/",
             f"# license: {LICENCE}",
             f"# mapping_set_id: {C.BASE}mapping/{SLUG}/{path.split('/')[1]}",
-            "# mapping_set_version: '2026-10-22'",
-            f"# mapping_set_description: NuSEDS {col} values in {SLUG} mapped to gcdfo concepts; from metasalmonpy 0.6.0 crosswalks plus corpus corrections.",
+            f"# mapping_set_version: '{C.now_utc()[:10]}'",  # the day of the build
+            f"# mapping_set_description: NuSEDS {col} values in {SLUG} mapped to gcdfo concepts; from metasalmonpy {ms.__version__} crosswalks plus corpus corrections.",
             "# sssom_version: '1.1'",
             f"# subject_source: {C.BASE}code/{path}/",
             f"# subject_source_version: '{SLUG} 2026-02-20'",
             "# object_source: https://w3id.org/gcdfo/salmon",
-            f"# object_source_version: 'main sha256:{gcdfo_sha[:16]}'",
+            f"# object_source_version: 'main sha256:{vocab.sources['gcdfo']['sha256'][:16]}'",
             "subject_id\tsubject_label\tpredicate_id\tobject_id\tobject_label\tmapping_justification\tmapping_cardinality\tmapping_tool\tcomment",
         ]
         for (_, r), n_obj in zip(x.iterrows(), per_obj):
             obj = r.object_id
-            local = obj.split(":", 1)[1] if obj.startswith(("gcdfo:", "smn:")) else ""
-            if obj == "sssom:NoTermFound":
-                pred, card = "skos:exactMatch", "1:0"
-            elif local in ("EstimateType", "EstimateMethod", "EnumerationMethod") or \
-                    C.slug_iri(r.nuseds_value) != C.slug_iri(local.replace("Type", "true abundance type ")):
-                pred, card = "skos:broadMatch", ("n:1" if n_obj > 1 else "1:1")
-            else:
-                pred, card = "skos:exactMatch", ("n:1" if n_obj > 1 else "1:1")
-            if col == "ESTIMATE_CLASSIFICATION" and local.startswith("Type") and local[4:].isdigit():
-                pred = "skos:exactMatch"
-            if C.slug_iri(r.nuseds_value) == C.slug_iri(local):
-                pred = "skos:exactMatch"
+            mapped = obj != "sssom:NoTermFound"
+            label = vocab.label(C.expand(obj)) if mapped else ""
+            card = ("n:1" if n_obj > 1 else "1:1") if mapped else "1:0"
+            exact = not mapped or (col == "ESTIMATE_CLASSIFICATION" and obj.removeprefix("gcdfo:Type").isdigit())
+            pred = "skos:exactMatch" if exact else "skos:broadMatch"
+            if not exact and C.slug_iri(r.nuseds_value).rstrip("s") == C.slug_iri(label).rstrip("s"):
+                candidates.append([col, r.nuseds_value, pred, obj, label])
             note = str(r.notes if pd.notna(r.notes) else "").replace("\t", " ").replace("\n", " ")
             note = (note + f" Source: {r.source}.").strip()
-            lines.append("\t".join([f"{pfx}:{C.slug_iri(r.nuseds_value)}", r.nuseds_value, pred, obj, "",
-                                    "semapv:ManualMappingCuration", card, "metasalmonpy 0.6.0 NuSEDS crosswalk", note]))
+            lines.append("\t".join([f"{pfx}:{C.slug_iri(r.nuseds_value)}", r.nuseds_value, pred, obj, label,
+                                    "semapv:ManualMappingCuration", card, f"metasalmonpy {ms.__version__} NuSEDS crosswalk", note]))
         p = outdir / f"{SLUG}-{path.split('/')[1]}.sssom.tsv"
         p.write_text("\n".join(lines) + "\n")
         paths.append(p)
+    (PKG / "review").mkdir(exist_ok=True)
+    pd.DataFrame(candidates, columns=["column_name", "code_value", "predicate_id", "object_id", "object_label"]).to_csv(
+        PKG / "review" / "exact-match-candidates.csv", index=False)
     return paths
 
 
@@ -567,7 +566,7 @@ def stage_package() -> dict:
     S, K = observation_structures(dict_df)
     ms.write_sdp_observation_structures(PKG, S, K, overwrite=True)
     with tempfile.TemporaryDirectory() as td:
-        ms.write_sdp_sssom(PKG, write_sssom(codes, Path(td), vocab.sources["gcdfo"]["sha256"]), overwrite=True)
+        ms.write_sdp_sssom(PKG, write_sssom(codes, Path(td), vocab), overwrite=True)
     # term gaps (structured): measurement/categorical columns with no term, plus decomposition gaps
     gaps = []
     for _, r in dict_df.iterrows():
