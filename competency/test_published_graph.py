@@ -126,15 +126,20 @@ def test_columns_have_the_definitions_of_dfo(store):
             for row in csv.DictReader(file):
                 definition = ' '.join(row[column].replace('\xff', ' ').split())
                 dfo.setdefault(row['Field Name'].upper(), f'DFO NuSEDS {source}: "{definition}"')
-    texts = {row['name'].value: row['text'].value for row in select(store, '''PREFIX csvw: <http://www.w3.org/ns/csvw#>
-        SELECT ?name ?text WHERE { ?column csvw:name ?name ; dct:description ?text }''')}
-    quoted = {name for name, text in texts.items() if text.startswith('DFO NuSEDS ')}
+    # The two tables share nine column names, so a text belongs to a table and a column.
+    texts = Counter((Path(row['file'].value).stem, row['name'].value, row['text'].value) for row in select(store, '''
+        PREFIX csvw: <http://www.w3.org/ns/csvw#>
+        SELECT ?file ?name ?text WHERE { ?table csvw:url ?file ; csvw:column ?column . ?column csvw:name ?name ; dct:description ?text }'''))
+    quoted = {(name, text) for _, name, text in texts if text.startswith('DFO NuSEDS ')}
     assert len(quoted) == 41
-    assert not [name for name in quoted if not re.fullmatch(re.escape(dfo[name]) + '( In this file: .+)?', texts[name])]
-    assert not [name for name, text in texts.items() if name in dfo and text.startswith('[agent]')]
-    # The package has the same texts, and the quotation can be right in the graph and wrong there.
+    assert not [name for name, text in quoted if not re.fullmatch(re.escape(dfo[name.upper()]) + '( In this file: .+)?', text)]
+    assert not [name for _, name, text in texts if name.upper() in dfo and text.startswith('[agent]')]
+    # The package has the same texts in two files, and a quotation can be right in the graph and wrong there.
     with (METADATA / 'column_dictionary.csv').open(encoding='utf-8', newline='') as file:
-        assert texts == {row['column_name']: row['column_description'].strip() for row in csv.DictReader(file)}
+        assert texts == Counter((row['table_id'], row['column_name'], row['column_description'].strip()) for row in csv.DictReader(file))
+    package = json.loads((METADATA.parent / 'datapackage.json').read_text(encoding='utf-8'))
+    tables = [resource for resource in package['resources'] if isinstance(resource['schema'], dict)]
+    assert texts == Counter((t['name'], field['name'], field['description'].strip()) for t in tables for field in t['schema']['fields'])
 
 
 def test_angling_method_has_its_ruled_term(store):
@@ -196,7 +201,7 @@ def test_link_check_finds_the_property_of_a_management_unit(store, statements, f
 def ontology_terms(store):
     """Every smn and gcdfo address in the statements of a store, in a wrong form too, but not the two ontologies themselves."""
     found = {node.value for quad in store for node in quad
-             if isinstance(node, NamedNode) and re.match(r'https?://w3id\.org/(smn|gcdfo)\b', node.value)}
+             if isinstance(node, NamedNode) and re.match(r'https?://w3id\.org/(smn|gcdfo)(?![\w-])', node.value)}
     return found - {'https://w3id.org/smn', 'https://w3id.org/gcdfo/salmon'}
 
 
@@ -226,8 +231,9 @@ def test_every_ontology_term_is_declared_and_not_retired(store, snapshots, capsy
     NS['smn'] + 'PopulationInvented', NS['gcdfo'] + 'IntegratedStatusThreeCategory', 'https://w3id.org/smn#Population'])
 def test_term_check_finds_an_invented_a_retired_and_a_miswritten_class(store, snapshots, term):
     planted = NamedNode('urn:toy:planted')
+    other = 'https://w3id.org/smn-data-graph/release/1'  # Not a term of either ontology, so the check must leave it alone.
     try:
-        store.load(PREFIXES + f'ex:thing a <{term}> .', format=RdfFormat.TURTLE, to_graph=planted)
+        store.load(PREFIXES + f'ex:thing a <{term}> ; rdfs:seeAlso <{other}> .', format=RdfFormat.TURTLE, to_graph=planted)
         found = unusable(ontology_terms(store), snapshots)
     finally:
         store.remove_graph(planted)  # The other tests read the published graph alone.
@@ -250,15 +256,22 @@ def mapping_faults(metadata, snapshots):
         [dataset] = csv.DictReader(file)
     sets = json.loads((metadata / 'semantic/mapping-sets.json').read_text(encoding='utf-8'))
     tool = sets['provenance']['metasalmonpy_version']
-    listed = {Path(s['path']).name: (s['row_count'], s['sha256']) for s in sets['mapping_sets']}
+    entries = {Path(s['path']).name: s for s in sets['mapping_sets']}
+    listed = {name: (s['row_count'], s['sha256']) for name, s in entries.items()}
     count, faults, found = 0, [], {}
     for path in sorted((metadata / 'semantic').glob('*.sssom.tsv')):
         lines = path.read_text(encoding='utf-8').splitlines()
-        if f'#mapping_set_version: {dataset["created"]}' not in lines:
-            faults.append(f'{path.name}: mapping_set_version is not {dataset["created"]}, the day of the build')
-        if (named := set(re.findall(r'metasalmonpy (\d\S*\w)', '\n'.join(lines)))) != {tool}:
-            faults.append(f'{path.name}: it names metasalmonpy {sorted(named)}, mapping-sets.json {tool}')
+        header = [line for line in lines if line.startswith('#')]
+        entry = entries.get(path.name, {})
+        versions = [line.partition(': ')[2] for line in header if line.startswith('#mapping_set_version:')]
+        if [*versions, entry.get('mapping_set_version')] != [dataset['created']] * 2:
+            faults.append(f'{path.name}: mapping_set_version is not {dataset["created"]}, the day of the build, in the file and in mapping-sets.json')
+        if f'#object_source_version: {entry.get("object_source_version")}' not in header:
+            faults.append(f'{path.name}: mapping-sets.json gives another object_source_version')
         rows = list(csv.DictReader((line for line in lines if not line.startswith('#')), delimiter='\t'))
+        named = set(re.findall(r'metasalmonpy (\d\S*\w)', '\n'.join(lines)))
+        if named != {tool} or not all(row['mapping_tool'].startswith(f'metasalmonpy {tool} ') for row in rows):
+            faults.append(f'{path.name}: a row or a comment does not name metasalmonpy {tool}, the version in mapping-sets.json')
         found[path.name] = len(rows), corpuslib.sha256(path)  # The hash finds a changed target or a changed match.
         for row in rows:
             labels = {''}
@@ -266,9 +279,10 @@ def mapping_faults(metadata, snapshots):
                 count += 1
                 source, _, name = row['object_id'].partition(':')
                 labels = {r['l'].value for r in snapshots[source].query(
-                    PREFIXES + f'SELECT ?l WHERE {{ <{NS[source]}{name}> skos:prefLabel|rdfs:label ?l FILTER(LANG(?l) = "en") }}')}
+                    PREFIXES + f'''SELECT ?l WHERE {{ <{NS[source]}{name}> skos:prefLabel|rdfs:label ?l FILTER(LANG(?l) = "en")
+                        FILTER NOT EXISTS {{ <{NS[source]}{name}> <http://www.w3.org/2002/07/owl#deprecated> true }} }}''')}
             if row['object_label'] not in labels:
-                faults.append(f'{path.name}: {row["object_id"]} has the label {row["object_label"]!r}, the committed file {sorted(labels)}')
+                faults.append(f'{path.name}: {row["object_id"]} has the label {row["object_label"]!r}, the committed file {sorted(labels) or "no such term in use"}')
     if found != listed:
         faults.append(f'mapping-sets.json lists the files, row counts and hashes {listed}, the folder has {found}')
     return count, faults
@@ -284,8 +298,12 @@ def test_mapping_files_agree_with_the_ontologies_and_the_build(snapshots, capsys
 
 @pytest.mark.parametrize('old,new,fault', [
     ('\tgcdfo:ReddCount\tRedd Count\t', '\tgcdfo:ReddCount\tRedd Counts\t', "gcdfo:ReddCount has the label 'Redd Counts'"),
+    ('\tgcdfo:ReddCount\tRedd Count\t', '\tgcdfo:IntegratedStatusThreeCategory\tIntegrated status (3-category collapsed)\t', 'no such term in use'),
     ('#mapping_set_version: ', '#mapping_set_version: 1', 'mapping_set_version is not'),
-    ('\tmetasalmonpy ', '\tmetasalmonpy 1', 'it names metasalmonpy'),
+    ('#mapping_set_version: ', '#mapping_set_version: 1999-01-01\n#mapping_set_version: ', 'mapping_set_version is not'),
+    ('#object_source_version: ', '#object_source_version: 1', 'another object_source_version'),
+    ('\tmetasalmonpy ', '\tmetasalmonpy 1', 'does not name metasalmonpy'),
+    ('\tmetasalmonpy ', '\tinvented-tool ', 'does not name metasalmonpy'),
     ('\tskos:broadMatch\tgcdfo:ReddCount\t', '\tskos:exactMatch\tgcdfo:ReddCount\t', 'mapping-sets.json lists')])
 def test_mapping_check_finds_a_changed_file(snapshots, tmp_path, old, new, fault):
     metadata = shutil.copytree(METADATA, tmp_path / 'metadata')
