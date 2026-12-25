@@ -130,33 +130,37 @@ def test_points_outside_the_region_are_the_flagged_ones(store):
     assert '719256264' in (ROOT.parent / 'docs/nuseds-graph.md').read_text(encoding='utf-8')
 
 
-def unit_links(store):
-    """Count the links to a Conservation Unit by their property and the class at their start."""
-    return Counter((row['p'].value, row['class'].value if row['class'] else None) for row in select(store, '''
-        SELECT ?p ?class WHERE { ?unit a gcdfo:ConservationUnit . ?s ?p ?unit OPTIONAL { ?s a ?class } }'''))
-
-
 CORPUS = 'https://w3id.org/salmon-demo-corpus/def/'
 UNIT_LINKS = {(NS['smn'] + 'populationOf', NS['smn'] + 'Population'), (CORPUS + 'siteConservationUnit', CORPUS + 'SurveySite'),
               (CORPUS + 'conservationUnit', NS['qb'] + 'Observation'),
               (NS['skos'] + 'exactMatch', NS['gcdfo'] + 'ConservationUnit'), (NS['skos'] + 'broadMatch', NS['gcdfo'] + 'ConservationUnit')}
+MANAGEMENT_UNIT_LINK = NS['gcdfo'] + 'hasConservationUnit'  # It starts at a Stock Management Unit, and the graph has none.
+
+
+def unit_link_faults(store):
+    """Compare the property and the starting class of every link to a Conservation Unit with the expected pairs. Return the number of links and the faults."""
+    found = Counter((row['p'].value, row['class'].value if row['class'] else None) for row in select(store, '''
+        SELECT ?p ?class WHERE { ?unit a gcdfo:ConservationUnit . ?s ?p ?unit OPTIONAL { ?s a ?class } }'''))
+    # No statement may name the DFO property: as a parent property it would make each yearly value a Stock Management Unit.
+    return sum(found.values()), (set(found) ^ UNIT_LINKS) | (ontology_terms(store) & {MANAGEMENT_UNIT_LINK})
 
 
 def test_links_to_a_conservation_unit_start_at_their_own_class(store, capsys):
-    # gcdfo:hasConservationUnit starts at a Stock Management Unit, and the graph has none.
-    found = unit_links(store)
+    count, faults = unit_link_faults(store)
     with capsys.disabled():
-        print(f'\nChecked the property and the start of {sum(found.values())} links to a Conservation Unit.')
-    assert set(found) == UNIT_LINKS
+        print(f'\nChecked the property and the start of {count} links to a Conservation Unit.')
+    assert count and not faults
 
 
-def test_link_check_finds_a_stream_with_the_property_of_a_management_unit(store):
+@pytest.mark.parametrize('statements,fault', [
+    ('ex:stream a ex:Stream ; gcdfo:hasConservationUnit ex:unit . ex:unit a gcdfo:ConservationUnit .', (MANAGEMENT_UNIT_LINK, NS['ex'] + 'Stream')),
+    (f'<{CORPUS}conservationUnit> rdfs:subPropertyOf gcdfo:hasConservationUnit .', MANAGEMENT_UNIT_LINK)])
+def test_link_check_finds_the_property_of_a_management_unit(store, statements, fault):
     planted = NamedNode('urn:toy:planted')
-    store.load(PREFIXES + 'ex:stream a ex:Stream ; gcdfo:hasConservationUnit ex:unit . ex:unit a gcdfo:ConservationUnit .',
-               format=RdfFormat.TURTLE, to_graph=planted)
-    found = set(unit_links(store))
+    store.load(PREFIXES + statements, format=RdfFormat.TURTLE, to_graph=planted)
+    _, faults = unit_link_faults(store)
     store.remove_graph(planted)  # The other tests read the published graph alone.
-    assert found - UNIT_LINKS == {(NS['gcdfo'] + 'hasConservationUnit', NS['ex'] + 'Stream')}
+    assert fault in faults
 
 
 def ontology_terms(store):
