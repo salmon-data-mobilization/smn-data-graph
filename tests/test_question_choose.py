@@ -95,6 +95,33 @@ def test_unit_that_the_source_does_not_state_is_refused(tmp_path):
     assert 'unit: not stated by the source' in package.decision('bare/count')['reason']
 
 
+def test_unit_without_a_listed_factor_is_refused_and_never_gets_the_factor_1(tmp_path):
+    """Catch in fish and catch in kg are a normal pair. One workspace could not hold both: each stopped the other."""
+    sources = {'number': source([['P', 1990, 501]], record(base=CATCH)),
+               'weight': source([['P', 1990, 601]], record(base=CATCH, unit='kg'))}
+    refuse = [{'record': 'weight/count', 'facets': ['unit']}]
+    workspace = make_workspace(tmp_path, sources, [
+        question('number', [need(base=CATCH)], ['number/count'], refuse),
+        question('weight', [need(base=CATCH, unit='kg')], ['weight/count'],
+                 [{'record': 'number/count', 'facets': ['unit']}])])
+    package = assert_passes(workspace.build('number')).package
+    assert package.decision('weight/count')['reason'] == 'unit: needs fish, source says kg'
+    assert [row['value'] for row in package.table('fish')] == ['501']
+    package = assert_passes(workspace.build('weight')).package
+    assert package.decision('number/count')['reason'] == 'unit: needs kg, source says fish'
+    assert [(row['value'], row['unit']) for row in package.table('fish')] == [('601', 'kg')]
+
+
+def test_need_that_accepts_only_what_is_not_stated_gives_a_reason_that_reads_well(tmp_path):
+    """The reason was `sex: needs , source says female`."""
+    sources = {'silent': source([['P', 1990, 501]], record(sex='?')),
+               'female': source([['P', 1990, 601]], record(sex='female'))}
+    ask = question('one', [need(sex='?')], ['silent/count'], [{'record': 'female/count', 'facets': ['sex']}])
+    package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('one')).package
+    assert package.decision('female/count')['reason'] == ('sex: needs a source that does not state it, '
+                                                          'source says female')
+
+
 # --- Step 1: expectations and refusals --------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('expect, words', [
@@ -734,6 +761,31 @@ def test_join_with_a_repeat_on_one_side_stops(tmp_path, side):
     result = join_workspace(tmp_path, left, right, same_source=False).build('pair')
     assert_fault(result, 'join')
     assert not result.package.folder.exists()
+
+
+def test_join_takes_the_recruits_on_the_left_or_on_the_right(tmp_path):
+    """With the recruits on the left the build stopped: `brood and spawning are not the same year`."""
+    both = source([['P', 1990, 51, 151]], record(), record('young', base=RECRUITS, column='m'),
+                  columns=('pop', 'year', 'n', 'm'))
+    needs = [need('spawners', year_basis='spawning'), need('children', base=RECRUITS)]
+    ask = question('pair', needs, ['both/count', 'both/young'], join=JOIN | {'left': 'children', 'right': 'spawners'})
+    unit, = assert_passes(make_workspace(tmp_path, {'both': both}, [ask]).build('pair')).package.table('units')
+    assert (unit['children'], unit['spawners']) == ('151', '51')
+
+
+@pytest.mark.parametrize('key', ['part', 'region'])
+@pytest.mark.parametrize('places, pairs', [(('north', 'south'), 0), (('north', 'north'), 1), (('north', ''), 1)])
+def test_join_does_not_pair_two_different_parts_or_regions(tmp_path, key, places, pairs):
+    """One stock name in two places: the spawners of the north were paired with the recruits of the south."""
+    rows = [['Bear', 1990, places[0], 51, ''], ['Bear', 1990, places[1], '', 151]]
+    records = [record(keys={key: 'place'}), record('young', base=RECRUITS, column='m', keys={key: 'place'})]
+    one = {'left': source(rows, *records, columns=('pop', 'year', 'place', 'n', 'm'))}
+    result = join_workspace(tmp_path, one, {}, use=['left/count', 'left/young']).build('pair')
+    if pairs:
+        assert len(assert_passes(result).package.table('units')) == pairs
+    else:
+        assert_fault(result, 'join', key)
+        assert 'north' not in result.text and not result.package.folder.exists()
 
 
 def test_join_of_two_different_kinds_of_year_is_a_fault(tmp_path):

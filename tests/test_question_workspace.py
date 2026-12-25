@@ -665,13 +665,12 @@ def test_fault_of_one_source_is_listed_one_time(workspace):
 BAD_NUMBERS = ['1,23', '1_000', '1.234,5', 'nan', 'inf', 'about 987654', '1 000', '0x1F', '--5', '12*', '1,2345']
 
 
-def one_table(tmp_path, cells, base=SPAWNERS, unit=None, **options):
+def one_table(tmp_path, cells, base=SPAWNERS, **options):
     """One stock with one cell for each year from 1990, and one good row before them."""
     good = {'hatchery_proportion': '0.5'}.get(base['property'], '77')
     rows = [['P', 1980, good]] + [['P', 1990 + step, cell] for step, cell in enumerate(cells)]
     made = source(rows, record(base=base), **options)
-    accepts = need(base=base, **({'unit': unit} if unit else {}))
-    return make_workspace(tmp_path, {'alpha': made}, [question('all', [accepts], ['alpha/count'])])
+    return make_workspace(tmp_path, {'alpha': made}, [question('all', [need(base=base)], ['alpha/count'])])
 
 
 @pytest.mark.parametrize('cell', BAD_NUMBERS)
@@ -707,12 +706,6 @@ def test_value_outside_its_range_is_a_fault(tmp_path, base, cell, code):
     assert result.code == code, result.text
     if code:
         assert_fault(result, 'alpha', 'count', whole(3))
-
-
-def test_pair_of_units_without_a_factor_is_a_fault(tmp_path):
-    """It is never the factor 1. The base unit is mm; nobody can make kg from it."""
-    result = one_table(tmp_path, ['80'], base=LENGTH, unit='kg').check()
-    assert_fault(result, 'mm', 'kg')
 
 
 def test_cell_of_more_than_100000_characters_is_a_fault(tmp_path):
@@ -753,6 +746,7 @@ def test_circle_of_rules_is_a_fault(workspace):
     (FEMALES, 'ask =', 'overlap = "marks"\nask =', ['overlap']),
     (FEMALES, 'sex = "female"', 'sex = "femal"', ['effective_females', 'sex']),
     (FEMALES, 'unit = "fish"', 'unit = "any"', ['unit']),
+    (FEMALES, 'unit = "fish"', 'unit = ["fish", "kg"]', ['effective_females', 'one unit']),
     (FEMALES, 'unit = "fish"', 'unit = "fish"\nlength_type = "fork"', ['length_type']),
     (FEMALES, 'unit = "fish"', 'unit = "fish"\nfishery = "any"', ['fishery']),
     (FEMALES, 'species = ["sockeye"]', 'species = ["sokeye"]', ['effective_females', 'species']),

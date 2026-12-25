@@ -557,6 +557,7 @@ def load_question(ws, file):
             require(isinstance(wanted, list) and wanted and len(set(wanted)) == len(wanted)
                     and all(v in m[facet] or (v == '?' and facet not in ('unit', 'species')) for v in wanted),
                     f'{place}: {facet} has a value that is not in the closed list')
+        require(len(need['unit']) == 1, f'{place}: a need has exactly one unit; the program converts into it')
         require(need['level'] != 'any' and len(need['level']) == 1 or q.get('overlap') == 'mark',
                 f'{place}: a need that accepts two or more levels needs overlap = "mark" in the question')
     check_expect(ws, q, where)

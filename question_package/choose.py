@@ -35,11 +35,6 @@ NO_COPY = 'no copy found'
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def target_unit(ws, need, printed):
-    """The first unit of the need that the printed unit is, or can become with a listed factor. Else None."""
-    return next((unit for unit in need['unit'] if factor(ws.meanings, printed, unit)), None)
-
-
 def constant_species(ws, record):
     """The species of a record that gives one species for all rows; None if the species is a column or an expression."""
     key = record['keys']['species']
@@ -58,7 +53,8 @@ def conflict(facet, value, wanted):
         return f'{facet}: not stated by the source'
     if value.startswith('!'):
         return f'{facet}: the source says "{value[1:]}", which the closed list does not have'
-    return f'{facet}: needs {" or ".join(v for v in wanted if v != "?")}, source says {value}'
+    stated = ' or '.join(v for v in wanted if v != '?') or 'a source that does not state it'
+    return f'{facet}: needs {stated}, source says {value}'
 
 
 def judge(ws, need, record):
@@ -68,8 +64,8 @@ def judge(ws, need, record):
         value = means[facet]
         if value.startswith('='):
             continue
-        if facet == 'unit' and value in ws.meanings['unit']:
-            continue  # `examine` has stopped the workspace if the closed list has no factor for this pair of units
+        if facet == 'unit' and factor(ws.meanings, value, need['unit'][0]):
+            continue  # the unit of the need, or one with a listed factor to it; an unlisted pair is never factor 1
         reason = conflict(facet, value, need[facet])
         if reason:
             reasons[facet] = reason
@@ -92,23 +88,8 @@ def needs_of(ws, question):
         yield need, [r for _, r in sorted(ws.records.items()) if r['means']['property'] == need['property']]
 
 
-def unit_faults(ws):
-    """A record and a need of one property whose units have no listed factor. It is never the factor 1."""
-    for q in ws.questions.values():
-        for need, records in needs_of(ws, q):
-            for record in records:
-                printed = record['means']['unit']
-                if printed in ws.meanings['unit'] and target_unit(ws, need, printed) is None:
-                    wanted = f"{' or '.join(need['unit'])}, which the need '{need['name']}' of {q['_']['where']}"
-                    yield (f"{record['_']['where']}: the closed list has no factor from the unit {printed} to "
-                           f'{wanted} asks for')
-
-
 def examine(ws):
-    """Checks of the workspace that need a judgement: units, dead rules, and records that no question needs."""
-    ws.faults += unit_faults(ws)
-    if ws.faults:
-        return
+    """Checks of the workspace that need a judgement: dead rules, and records that no question needs."""
     accepted, expected = set(), set()
     for q in ws.questions.values():
         for need, records in needs_of(ws, q):
@@ -285,7 +266,7 @@ def rows_of(ws, need, record):
     """The open rows of one accepted record, each in the first group of step 2 that it belongs to."""
     info, means = record['_'], record['means']
     d = info['rows'].copy()
-    unit = target_unit(ws, need, means['unit'])
+    unit = need['unit'][0]
     by = Decimal(factor(ws.meanings, means['unit'], unit))
     d['value'] = pd.array([None if blank(n) else float(n * by) for n in d['number']], dtype='Float64').astype('float64')
     d['record'], d['source'], d['authority'] = record['id'], record['source'], record['authority']
@@ -408,8 +389,12 @@ def join_rows(question, left, right):
         for j in found:
             taken[j] += 1
             bases = (left.at[i, 'm_year_basis'], right.at[j, 'm_year_basis'])
-            require(bases[0] == bases[1] or bases == ('spawning', 'brood'),
+            require(bases[0] == bases[1] or set(bases) == {'spawning', 'brood'},
                     f'{where}: the year bases {bases[0]} and {bases[1]} are not the same year')
+            for key in ('part', 'region'):
+                both = (left.at[i, key], right.at[j, key])
+                require(blank(both[0]) or blank(both[1]) or both[0] == both[1],
+                        f'{where}: the two rows of a pair are about a different {key}')
             pairs.append((i, j))
     require(all(n == 1 for n in taken.values()), f'{where}: a right row has more than one left row')
     return pairs
