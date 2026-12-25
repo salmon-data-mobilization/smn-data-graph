@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 from collections import Counter
+from pathlib import Path
 
 import pytest
 from pyoxigraph import Literal, NamedNode, Quad, RdfFormat, Store
@@ -105,6 +106,13 @@ def test_yearly_number_has_its_approved_name(store):
         store, 'SELECT ?m ?label WHERE { ?m a qb:MeasureProperty ; qb:concept smn:Abundance ; rdfs:label ?label }')]
     assert [m for m, _ in rows] == ['https://w3id.org/salmon-demo-corpus/def/largestEstimate']
     assert 'largest NuSEDS estimate (spawners or total return)' in rows[0][1]
+    column = 'PREFIX csvw: <http://www.w3.org/ns/csvw#> SELECT ?title WHERE { ?column csvw:name "largest_estimate" ; csvw:title ?title }'
+    assert [row['title'].value for row in select(store, column)] == [rows[0][1]]
+
+
+def test_angling_method_has_its_ruled_term(store):
+    # Ruled 2026-10-23, metasalmon question Q73.
+    assert select(store, 'ASK { ?code skos:notation "Based on Angling Catch" ; skos:broadMatch gcdfo:EnumerationMethod }')
 
 
 def test_points_outside_the_region_are_the_flagged_ones(store):
@@ -152,9 +160,10 @@ def test_link_check_finds_a_stream_with_the_property_of_a_management_unit(store)
 
 
 def ontology_terms(store):
-    """Every smn and gcdfo address in the statements of a store."""
-    return {node.value for quad in store for node in quad
-            if isinstance(node, NamedNode) and node.value.startswith((NS['smn'], NS['gcdfo']))}
+    """Every smn and gcdfo address in the statements of a store, in a wrong form too, but not the two ontologies themselves."""
+    found = {node.value for quad in store for node in quad
+             if isinstance(node, NamedNode) and re.match(r'https?://w3id\.org/(smn|gcdfo)\b', node.value)}
+    return found - {'https://w3id.org/smn', 'https://w3id.org/gcdfo/salmon'}
 
 
 def unusable(terms, snapshots):
@@ -179,37 +188,42 @@ def test_every_ontology_term_is_declared_and_not_retired(store, snapshots, capsy
         'If a build used a newer ontology file, move the pin in class-hierarchy.json (docs/competency.md).')
 
 
-@pytest.mark.parametrize('term', ['smn:PopulationInvented', 'gcdfo:IntegratedStatusThreeCategory'])
-def test_term_check_finds_an_invented_and_a_retired_class(store, snapshots, term):
+@pytest.mark.parametrize('term', [
+    NS['smn'] + 'PopulationInvented', NS['gcdfo'] + 'IntegratedStatusThreeCategory', 'https://w3id.org/smn#Population'])
+def test_term_check_finds_an_invented_a_retired_and_a_miswritten_class(store, snapshots, term):
     planted = NamedNode('urn:toy:planted')
-    store.load(PREFIXES + f'ex:thing a {term} .', format=RdfFormat.TURTLE, to_graph=planted)
+    store.load(PREFIXES + f'ex:thing a <{term}> .', format=RdfFormat.TURTLE, to_graph=planted)
     found = unusable(ontology_terms(store), snapshots)
     store.remove_graph(planted)  # The other tests read the published graph alone.
-    prefix, _, name = term.partition(':')
-    assert found == [NS[prefix] + name]
+    assert found == [term]
 
 
 def mapping_faults(metadata, snapshots):
     """Compare the mapping files with the ontologies and with the build. Return the number of mapped codes and the faults."""
     with (metadata / 'dataset.csv').open(encoding='utf-8', newline='') as file:
         [dataset] = csv.DictReader(file)
-    tool = json.loads((metadata / 'semantic/mapping-sets.json').read_text(encoding='utf-8'))['provenance']['metasalmonpy_version']
-    count, faults = 0, []
+    sets = json.loads((metadata / 'semantic/mapping-sets.json').read_text(encoding='utf-8'))
+    tool, listed = sets['provenance']['metasalmonpy_version'], {Path(s['path']).name: s['row_count'] for s in sets['mapping_sets']}
+    count, faults, found = 0, [], {}
     for path in sorted((metadata / 'semantic').glob('*.sssom.tsv')):
         lines = path.read_text(encoding='utf-8').splitlines()
         if f'#mapping_set_version: {dataset["created"]}' not in lines:
             faults.append(f'{path.name}: mapping_set_version is not {dataset["created"]}, the day of the build')
-        if (named := set(re.findall(r'metasalmonpy ([\d.]*\d)', '\n'.join(lines)))) != {tool}:
+        if (named := set(re.findall(r'metasalmonpy (\d\S*\w)', '\n'.join(lines)))) != {tool}:
             faults.append(f'{path.name}: it names metasalmonpy {sorted(named)}, mapping-sets.json {tool}')
-        for row in csv.DictReader((line for line in lines if not line.startswith('#')), delimiter='\t'):
+        rows = list(csv.DictReader((line for line in lines if not line.startswith('#')), delimiter='\t'))
+        found[path.name] = len(rows)
+        for row in rows:
             labels = {''}
             if row['object_id'] != 'sssom:NoTermFound':
                 count += 1
                 source, _, name = row['object_id'].partition(':')
                 labels = {r['l'].value for r in snapshots[source].query(
-                    PREFIXES + f'SELECT ?l WHERE {{ <{NS[source]}{name}> skos:prefLabel|rdfs:label ?l }}')}
-            if {row['object_label']} != labels:
+                    PREFIXES + f'SELECT ?l WHERE {{ <{NS[source]}{name}> skos:prefLabel|rdfs:label ?l FILTER(LANG(?l) = "en") }}')}
+            if row['object_label'] not in labels:
                 faults.append(f'{path.name}: {row["object_id"]} has the label {row["object_label"]!r}, the committed file {sorted(labels)}')
+    if found != listed:
+        faults.append(f'mapping-sets.json lists the files and row counts {listed}, the folder has {found}')
     return count, faults
 
 
@@ -233,6 +247,13 @@ def test_mapping_check_finds_a_changed_file(snapshots, tmp_path, old, new, fault
     assert len(faults) == 1 and fault in faults[0]
 
 
+def test_mapping_check_finds_a_missing_file(snapshots, tmp_path):
+    metadata = shutil.copytree(METADATA, tmp_path / 'metadata')
+    (metadata / 'semantic/psf-nuseds-cleaned-enumeration-method.sssom.tsv').unlink()
+    _, faults = mapping_faults(metadata, snapshots)
+    assert len(faults) == 1 and 'mapping-sets.json lists' in faults[0]
+
+
 def test_guide_names_the_ontology_files_of_the_build(store):
     # Each build reads the newest ontology files, so the addresses in the guide must move with the graph.
     guide = (ROOT.parent / 'docs/nuseds-graph.md').read_text(encoding='utf-8')
@@ -241,8 +262,9 @@ def test_guide_names_the_ontology_files_of_the_build(store):
 
 def download(name, file, folder):
     path = folder / f'{name}.ttl'
-    curl = subprocess.run(['curl', '-L', '--fail', '-sS', '--retry', '3', '--max-time', '30', '--retry-max-time', '60',
-                           '-o', str(path), file['url']], capture_output=True, encoding='utf-8')
+    # --retry alone does not try again after a dropped connection.
+    curl = subprocess.run(['curl', '-L', '--fail', '-sS', '--retry', '3', '--retry-all-errors', '--max-time', '30',
+                           '--retry-max-time', '60', '-o', str(path), file['url']], capture_output=True, encoding='utf-8')
     assert curl.returncode == 0, (
         f'DOWNLOAD FAILED, so no saved query was checked. The graph names this {name} file: {file["url"]} '
         f'If the address opens in a browser, run the test again. {curl.stderr.strip()}')

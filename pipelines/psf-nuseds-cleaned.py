@@ -66,8 +66,8 @@ SRC_DS = f"https://doi.org/{DOI}"
 # --------------------------------------------------------------------------
 # Column specification. Descriptions come from PSF's METADATA_2_nuseds_cuid_streamid.csv
 # when the field is listed there; otherwise from the text below (written by the corpus
-# agent from the field name and observed values, NOT from the DFO NuSEDS data dictionary,
-# which was not retrieved; marked "[agent]").
+# agent from the field name and observed values, NOT from the DFO NuSEDS data dictionary;
+# marked "[agent]"). Only TOTAL_RETURN_TO_RIVER and largest_estimate use that dictionary.
 # role, value_type, unit_iri, label, fallback description
 # --------------------------------------------------------------------------
 INDIV = NS["unit"] + "INDIV"
@@ -97,7 +97,11 @@ COLS = [
     ("JACK_BROODSTOCK_REMOVALS", "measurement", "integer", INDIV, "Jack broodstock removals", "[agent] Jacks removed for hatchery broodstock."),
     ("TOTAL_BROODSTOCK_REMOVALS", "measurement", "integer", INDIV, "Total broodstock removals", "[agent] All fish removed for hatchery broodstock."),
     ("OTHER_REMOVALS", "measurement", "integer", INDIV, "Other removals", "[agent] Other in-river removals (e.g. fisheries, mortalities)."),
-    ("TOTAL_RETURN_TO_RIVER", "measurement", "number", INDIV, "Total return to river", "[agent] Total fish returning to the river (spawners + removals)."),
+    ("TOTAL_RETURN_TO_RIVER", "measurement", "number", INDIV, "Total return to river",
+     'DFO NuSEDS data dictionary: "The complete accounting of sexually maturing fish that have returned to the freshwater environment. '
+     'Total return to river = natural spawners + artificial spawners (e.g. hatchery broodstock) + other removals (harvest, ESSR) + unspecified returns. '
+     'Historic estimates prior to 2001 were labeled Unspecified Returns. It is unknown whether this estimate includes only adults or both adults and jacks, '
+     'or whether it refers to the total return to the river or just a portion of it."'),
     ("ENUMERATION_METHODS", "attribute", "string", None, "Enumeration methods (list)", None),
     ("ADULT_PRESENCE", "categorical", "string", None, "Adult presence", None),
     ("JACK_PRESENCE", "categorical", "string", None, "Jack presence", None),
@@ -448,7 +452,7 @@ def observation_structures(dict_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Data
     return pd.DataFrame(S), pd.DataFrame(K)
 
 
-def write_sssom(codes: pd.DataFrame, outdir: Path, vocab: C.VocabIndex) -> list[Path]:
+def write_sssom(codes: pd.DataFrame, outdir: Path, vocab: C.VocabIndex, built: str) -> list[Path]:
     xw = crosswalks()
     paths = []
     candidates = []  # A code with the same name as its broader term is a candidate for skos:exactMatch. A name alone does not decide it.
@@ -466,7 +470,7 @@ def write_sssom(codes: pd.DataFrame, outdir: Path, vocab: C.VocabIndex) -> list[
             "#   smn: https://w3id.org/smn/",
             f"# license: {LICENCE}",
             f"# mapping_set_id: {C.BASE}mapping/{SLUG}/{path.split('/')[1]}",
-            f"# mapping_set_version: '{C.now_utc()[:10]}'",  # the day of the build
+            f"# mapping_set_version: '{built}'",  # the day of the build, as dataset.csv has it
             f"# mapping_set_description: NuSEDS {col} values in {SLUG} mapped to gcdfo concepts; from metasalmonpy {ms.__version__} crosswalks plus corpus corrections.",
             "# sssom_version: '1.1'",
             f"# subject_source: {C.BASE}code/{path}/",
@@ -566,7 +570,7 @@ def stage_package() -> dict:
     S, K = observation_structures(dict_df)
     ms.write_sdp_observation_structures(PKG, S, K, overwrite=True)
     with tempfile.TemporaryDirectory() as td:
-        ms.write_sdp_sssom(PKG, write_sssom(codes, Path(td), vocab), overwrite=True)
+        ms.write_sdp_sssom(PKG, write_sssom(codes, Path(td), vocab, ds.loc[0, "created"]), overwrite=True)
     # term gaps (structured): measurement/categorical columns with no term, plus decomposition gaps
     gaps = []
     for _, r in dict_df.iterrows():

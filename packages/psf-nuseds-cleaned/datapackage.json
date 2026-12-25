@@ -234,7 +234,7 @@
             "name": "TOTAL_RETURN_TO_RIVER",
             "title": "Total return to river",
             "type": "number",
-            "description": "[agent] Total fish returning to the river (spawners + removals).",
+            "description": "DFO NuSEDS data dictionary: \"The complete accounting of sexually maturing fish that have returned to the freshwater environment. Total return to river = natural spawners + artificial spawners (e.g. hatchery broodstock) + other removals (harvest, ESSR) + unspecified returns. Historic estimates prior to 2001 were labeled Unspecified Returns. It is unknown whether this estimate includes only adults or both adults and jacks, or whether it refers to the total return to the river or just a portion of it.\"",
             "unit_iri": "http://qudt.org/vocab/unit/INDIV"
           },
           {
