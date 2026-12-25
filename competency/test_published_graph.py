@@ -106,8 +106,11 @@ def test_yearly_number_has_its_approved_name(store):
 
 
 def test_angling_method_has_its_ruled_term(store):
-    # Ruled 2026-10-23, metasalmon question Q73.
-    assert select(store, 'ASK { ?code skos:notation "Based on Angling Catch" ; skos:broadMatch gcdfo:EnumerationMethod }')
+    # Ruled 2026-10-23, metasalmon question Q73. The code must have this match and no other one.
+    rows = select(store, '''SELECT ?p ?term { ?code skos:notation "Based on Angling Catch" ; ?p ?term
+        FILTER(?p IN (skos:exactMatch, skos:closeMatch, skos:broadMatch, skos:narrowMatch, skos:relatedMatch)) }''')
+    assert [(row['p'].value, row['term'].value) for row in rows] == [
+        ('http://www.w3.org/2004/02/skos/core#broadMatch', 'https://w3id.org/gcdfo/salmon#EnumerationMethod')]
 
 
 def test_points_outside_the_region_are_the_flagged_ones(store):
