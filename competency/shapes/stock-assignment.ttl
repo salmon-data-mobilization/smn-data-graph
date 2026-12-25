@@ -24,7 +24,9 @@ SELECT DISTINCT ?this WHERE { ?this sosa:observedProperty/iadopt:hasProperty? h:
 :Variable a sh:PropertyShape ; sh:path ( sosa:observedProperty iadopt:hasProperty ) ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .
 
 :Record sh:property :Fish .
-:Fish a sh:PropertyShape ; sh:path sosa:hasFeatureOfInterest ; sh:minCount 1 ; sh:class dwc:Organism .
+# smn puts Population and Deme, which are groups of fish, under dwc:Organism.
+:Fish a sh:PropertyShape ; sh:path sosa:hasFeatureOfInterest ; sh:minCount 1 ; sh:class dwc:Organism ;
+    sh:not [ sh:class smn:Population ], [ sh:class smn:Deme ] .
 
 :Record sh:property :Method .
 :Method a sh:PropertyShape ; sh:path sosa:usedProcedure ; sh:minCount 1 ; sh:nodeKind sh:BlankNodeOrIRI .

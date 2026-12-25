@@ -9,6 +9,7 @@ query = '''
 SELECT ?item ?fish ?group ?baseline ?method ?probability WHERE {
   ?item sosa:hasFeatureOfInterest ?fish ; sosa:observedProperty ?variable ; sosa:usedProcedure ?method ; sosa:hasSimpleResult ?probability .
   ?fish rdf:type/rdfs:subClassOf* dwc:Organism .
+  FILTER NOT EXISTS { VALUES ?many { smn:Population smn:Deme } ?fish rdf:type/rdfs:subClassOf* ?many }
   ?variable iadopt:hasProperty? h:StockAssignmentProbability .
   BIND(IF(?variable = h:StockAssignmentProbability, ?item, ?variable) AS ?context)
   ?context iadopt:hasContextObject ?group .
@@ -26,11 +27,15 @@ ex:near sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty ex:v ; sosa:us
 ex:direct sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty h:StockAssignmentProbability ; iadopt:hasContextObject ex:group ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult 0.321 .
 ex:noBaseline sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty ex:v ; sosa:usedProcedure ex:untraced ; sosa:hasSimpleResult 0.4321 .
 ex:mixture sosa:hasFeatureOfInterest ex:pool ; sosa:observedProperty ex:v ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult 0.4321 .
+smn:Population rdfs:subClassOf dwc:Organism . ex:population a smn:Population .
+smn:Deme rdfs:subClassOf dwc:Organism . ex:deme a smn:Deme .
+ex:populationShare sosa:hasFeatureOfInterest ex:population ; sosa:observedProperty ex:v ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult 0.4321 .
+ex:demeShare sosa:hasFeatureOfInterest ex:deme ; sosa:observedProperty ex:v ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult 0.4321 .
 h:StockAssignmentProbability iadopt:hasContextObject ex:group .
 ex:bare sosa:hasFeatureOfInterest ex:fish ; sosa:observedProperty h:StockAssignmentProbability ; sosa:usedProcedure ex:model ; sosa:hasSimpleResult 0.2 .
 '''
 expected = [["ex:assignment", "ex:fish", "ex:group", "ex:baseline", "ex:model", "0.4321"], ["ex:direct", "ex:fish", "ex:group", "ex:baseline", "ex:model", "0.321"]]
-near_miss = ["ex:near", "ex:noBaseline", "ex:mixture", "ex:bare"]
+near_miss = ["ex:near", "ex:noBaseline", "ex:mixture", "ex:populationShare", "ex:demeShare", "ex:bare"]
 terms = [
   "http://purl.org/dc/terms/source",
   "http://rs.tdwg.org/dwc/terms/Organism",
@@ -42,6 +47,8 @@ terms = [
   "http://www.w3.org/ns/sosa/usedProcedure",
   "https://w3id.org/iadopt/ont/hasContextObject",
   "https://w3id.org/iadopt/ont/hasProperty",
+  "https://w3id.org/smn/Deme",
+  "https://w3id.org/smn/Population",
   "https://w3id.org/smn/ReportingOrManagementStratum",
   "https://w3id.org/smn/profile/integration-harness/StockAssignmentProbability",
 ]
@@ -58,6 +65,8 @@ sha256 = "2604b2a502759a3384b3a5ebf284698f003aa71c32c235d27db78ec8cf13c165"
 
 [shape_cases.near_miss]
 "ex:bare" = {class = "malformed", violations = [{shape = "Variable", path = "( sosa:observedProperty iadopt:hasProperty )"}]}
+"ex:demeShare" = {class = "malformed", violations = [{shape = "Fish", path = "sosa:hasFeatureOfInterest"}]}
 "ex:mixture" = {class = "malformed", violations = [{shape = "Fish", path = "sosa:hasFeatureOfInterest"}]}
 "ex:near" = {class = "malformed", violations = [{shape = "Probability", path = "sosa:hasSimpleResult"}]}
 "ex:noBaseline" = {class = "malformed", violations = [{shape = "Baseline", path = "( sosa:usedProcedure dct:source )"}]}
+"ex:populationShare" = {class = "malformed", violations = [{shape = "Fish", path = "sosa:hasFeatureOfInterest"}]}
