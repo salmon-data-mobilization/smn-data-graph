@@ -1,5 +1,6 @@
 """Check that the committed graph and the abundance questions name a measured property in the same way."""
 import json
+import re
 
 import pytest
 from pyoxigraph import NamedNode, RdfFormat, Store
@@ -81,6 +82,21 @@ def test_yearly_number_has_its_approved_name(store):
         store, 'SELECT ?m ?label WHERE { ?m a qb:MeasureProperty ; qb:concept smn:Abundance ; rdfs:label ?label }')]
     assert [m for m, _ in rows] == ['https://w3id.org/salmon-demo-corpus/def/largestEstimate']
     assert 'largest NuSEDS estimate (spawners or total return)' in rows[0][1]
+
+
+def test_points_outside_the_region_are_the_flagged_ones(store):
+    # A wrong source point is copied, not corrected, so the graph and the guide must flag it. The box holds British Columbia and Yukon.
+    geo = 'PREFIX wgs: <http://www.w3.org/2003/01/geo/wgs84_pos#> PREFIX geo: <http://www.opengis.net/ont/geosparql#>'
+    rows = select(store, geo + 'SELECT ?s ?long ?lat ?wkt WHERE { ?s wgs:long ?long ; wgs:lat ?lat OPTIONAL { ?s geo:hasGeometry ?wkt } }')
+    points = [(row['s'].value, float(row['long'].value), float(row['lat'].value), row['wkt']) for row in rows]
+    streams = [p for p in points if p[3]]
+    summary = json.loads((ROOT.parent / 'packages/psf-nuseds-cleaned/review/graph-summary.json').read_text(encoding='utf-8'))
+    assert len(streams) == summary['streams'] and len(points) > len(streams)  # The others are the centres of Conservation Units.
+    assert all(re.findall(r'[-.\d]+', wkt.value) == [str(long), str(lat)] for _, long, lat, wkt in streams)
+    wrong = {'https://w3id.org/salmon-demo-corpus/id/stream/dfo-nuseds-gfe/719256264'}
+    assert {s for s, long, lat, _ in points if not (-142 < long < -114 and 48 < lat < 70)} == wrong
+    assert {row['s'].value for row in select(store, geo + 'SELECT ?s WHERE { ?s wgs:long ?long ; skos:editorialNote ?note }')} == wrong
+    assert '719256264' in (ROOT.parent / 'docs/nuseds-graph.md').read_text(encoding='utf-8')
 
 
 def test_guide_names_the_ontology_files_of_the_build(store):

@@ -183,8 +183,9 @@ CUBE_COLS = [
     # Brett approved the name "largest NuSEDS estimate (spawners or total return)" on 2026-12-25. stage_package fills in the counts.
     ("largest_estimate", "measurement", "number", INDIV, "Sum over stream sites of the largest NuSEDS estimate (spawners or total return)",
      "Sum of MAX_ESTIMATE over the stream sites of a Conservation Unit, for one year and estimate classification; sites with no value are left out. "
-     "MAX_ESTIMATE is the largest of eight NuSEDS fields, and in most source records ({total_return:,} of {records:,}) it is the total return to the river, "
-     "because the spawner fields are empty. Not infilled or expanded; not the PSE CU-level abundance series."),
+     "PSF defines MAX_ESTIMATE as the largest of eight NuSEDS fields, and in most source records ({total_return:,} of {records:,}) it is the total return to the river, "
+     "because the spawner fields are empty. DFO does not say whether a return from before 2001 is the whole return to the river or a part of it. "
+     "Not infilled or expanded; not the PSE CU-level abundance series."),
     ("n_sites", "measurement", "integer", NUM, "Number of stream sites",
      "Number of PSE stream sites (streamid) contributing a non-missing MAX_ESTIMATE."),
 ]
@@ -201,7 +202,8 @@ MIXED_COUNT_COLS = ("MAX_ESTIMATE", "largest_estimate")
 MIXED_COUNT_GAP = ("mixed count scope: spawners, removals or total return to river",
                    "PSF defines MAX_ESTIMATE as the maximum of 8 NuSEDS fields, and largest_estimate sums it over stream "
                    "sites. A value can therefore count spawners, removed fish or the total return to the river, so "
-                   "smn:SpawnerStageContext is not true of every value. A term would have to say that a value can be any "
+                   "smn:SpawnerStageContext is not true of every value. A few MAX_ESTIMATE values equal none of the 8 "
+                   "fields, so the source does not say what they count. A term would have to say that a value can be any "
                    "of these counts, and name them. Without such a term, each MAX_ESTIMATE value would have to name the "
                    "NuSEDS field that it comes from.")
 MAX_EST_MOD_GAP = ("maximum across alternative NuSEDS count fields",
@@ -536,7 +538,8 @@ def stage_package() -> dict:
         "Pacific Salmon Foundation (Salmon Watersheds Program)", "MISSING METADATA: no contact email in Zenodo record",
         "CC-BY-4.0", "Pacific Salmon Foundation",
         f"{ymin}-01-01", f"{ymax}-12-31",
-        f"lon={main.X_LONGT.min():.4f}..{main.X_LONGT.max():.4f}, lat={main.Y_LAT.min():.4f}..{main.Y_LAT.max():.4f} (British Columbia and Yukon)",
+        f"lon={main.X_LONGT.min():.4f}..{main.X_LONGT.max():.4f}, lat={main.Y_LAT.min():.4f}..{main.Y_LAT.max():.4f} (British Columbia and Yukon"
+        + ("; a longitude above 0 has no minus sign in the source)" if main.X_LONGT.max() > 0 else ")"),
         "escapement_estimates", ATTRIBUTION, "irregular", "biota;inlandWaters",
         "salmon; NuSEDS; escapement; spawner survey; Conservation Unit; Pacific Salmon Explorer",
         "unclassified",
@@ -876,6 +879,9 @@ def stage_graph() -> dict:
         g.add(s, "wgs:lat", L(float(lat)), ID)
         g.add(s, "wgs:long", L(float(lon)), ID)
         g.add(s, "geo:hasGeometry", L(f"POINT({lon} {lat})", "geo:wktLiteral"), ID)
+        if lon > 0:  # Every stream is in British Columbia or Yukon. Copy a wrong source value and flag it (CODING_STANDARDS.md).
+            g.add(s, "skos:editorialNote", L("[corpus addition] The source gives this longitude without its minus sign, so the point is not "
+                                             "in British Columbia or Yukon. The value is copied, not corrected."), ID)
         if wsc:
             g.add(s, "dcterms:identifier", L(f"dfo-watershed-code:{wsc}"), ID)
         if fwa:
