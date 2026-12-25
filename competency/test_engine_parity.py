@@ -2,7 +2,7 @@
 from collections import Counter
 
 import pytest
-from pyoxigraph import RdfFormat, Store
+from pyoxigraph import RdfFormat, Store, serialize
 from pyshacl import validate
 from rdflib import Dataset, Graph, Literal, SH, URIRef, XSD
 
@@ -25,10 +25,12 @@ def test_engine_parity(path):
     fixture = release.graph(URIRef('urn:toy:release'))
     fixture.parse(data=PREFIXES + q['fixture'] + EXTRA.get(key, {}).get('fixture', ''), format='turtle')
     profile = profile_bytes(q['profile'])
-    reference = Graph().parse(data=profile, format='turtle') + fixture
+    fixture_only = Graph().parse(data=profile, format='turtle') + fixture
+    edges = serialize((e.triple for e in door.class_hierarchy()), format=RdfFormat.N_TRIPLES)
+    reference = fixture_only + Graph().parse(data=edges, format='nt')
     store = Store()
     door.load_view(store, release.serialize(format='nquads', encoding='utf-8'))
-    store.load(profile, RdfFormat.TURTLE, to_graph=door.PROFILE)
+    door.load_register(store, profile)
     actual = door.dataset(store)
 
     # Targets can select nodes even on another question's fixture. Compare
@@ -58,3 +60,5 @@ def test_engine_parity(path):
     select = reference.query(PREFIXES + q['query'])
     assert result['columns'] == list(map(str, select.vars))
     assert result['rows'] == sorted([cell(t) for t in row] for row in select)
+    # A register fixture states its own classes, so the pinned hierarchy adds no answer to it.
+    assert sorted(select, key=str) == sorted(fixture_only.query(PREFIXES + q['query']), key=str)

@@ -8,11 +8,16 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent
 REPORT = 'test_release_report'
+HIERARCHY = 'test_class_hierarchy'
+SOURCES = 'test_both_ontologies_give_edges'
 SCOPE = 'test_register_and_release_boundaries'
 CONTROL = 'test_bad_control_writes_nothing'
 INPUT = 'test_inconsistent_inputs_fail_closed'
 PARITY = 'test_engine_parity.py::test_engine_parity[abundance-error]'
-ABUNDANCE = '?this dct:subject ?item . ?item sosa:observedProperty/iadopt:hasProperty?/rdf:type/rdfs:subClassOf* smn:Abundance'
+ORPHAN = 'test_shapes.py::test_shape_cases[abundance-error]'
+ABUNDANCE = ('?this dct:subject ?item . ?item sosa:observedProperty ?v . '
+             '{ ?v iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance } UNION '
+             '{ ?v rdf:type/rdfs:subClassOf* smn:Abundance . FILTER NOT EXISTS { ?v iadopt:hasProperty ?stated } }')
 MUTANTS = [
     ('zero targets conform', "'not checked' if not targets", "'conforms' if not targets", REPORT),
     ('only failing nodes targeted', "'targeted': names(targets)", "'targeted': names(failures)", REPORT),
@@ -38,19 +43,29 @@ MUTANTS = [
      "targeted.update(reports[key]['conforming'])", SCOPE),
     ('age literals counted as assignments', 'FILTER(isIRI(?o) &&', 'FILTER(true &&', SCOPE),
     ('observed properties omitted', "'sosa:observedProperty')}", "'rdf:type')}", SCOPE),
-    ('profile counted as release', ' if g != PROFILE', '', SCOPE),
-    ('profile not loaded', 'writer.load(profile, RdfFormat.TURTLE, to_graph=PROFILE)', 'pass', SCOPE),
+    ('profile counted as release', ' if g not in RESERVED', '', SCOPE),
+    ('profile not loaded', 'store.load(profile, RdfFormat.TURTLE, to_graph=PROFILE)', 'pass', SCOPE),
     ('profile digest ignored', "sha256(profile).hexdigest() != pin['sha256']", 'False', SCOPE),
     ('blank nodes randomly renamed', 'rename_blank_nodes=False', 'rename_blank_nodes=True', SCOPE),
     ('orphan shape ignored', 'if not questions or set(questions) !=', 'if not questions and set(questions) !=', INPUT),
-    ('profile overwrites release graph', 'if writer.contains_named_graph(PROFILE):', 'if False:', INPUT),
+    ('register overwrites release graph', 'if any(store.contains_named_graph(g) for g in RESERVED):', 'if False:', INPUT),
+    ('hierarchy overwrites release graph', 'contains_named_graph(g) for g in RESERVED)', 'contains_named_graph(g) for g in [PROFILE])', INPUT),
+    ('class hierarchy not loaded', 'store.extend(class_hierarchy())', 'pass', HIERARCHY),
+    ('smn hierarchy not loaded', "'snapshots/class-hierarchy.json').read_bytes()):", "'snapshots/class-hierarchy.json').read_bytes())[1:]:", SOURCES),
+    ('gcdfo hierarchy not loaded', "'snapshots/class-hierarchy.json').read_bytes()):", "'snapshots/class-hierarchy.json').read_bytes())[:1]:", SOURCES),
+    ('hierarchy digest ignored', "sha256(data).hexdigest() != pin['sha256']", 'False', HIERARCHY),
+    ('whole ontology loaded', ' if q.predicate.value == str(RDFS.subClassOf)', '', HIERARCHY),
     ('unbound answer accepted', 'if subject is None:', 'if False:', INPUT),
     ('input rewritten', 'load_view(writer, file)', "load_view(writer, file)\n            view.write_bytes(b'')", REPORT),
     ('earlier report overwritten', "raise FileExistsError('use a new output directory')",
      "(output / 'report.json').unlink()\n        output.rmdir()", REPORT),
     ('idle node shape hidden', 'in by_shape.items()}', 'in by_shape.items() if nodes}', 'test_node_shape_focus_counts'),
     ('uncorrelated error target', 'FILTER(NOT EXISTS { ?this dct:subject ?item } ||\n         EXISTS { ' + ABUNDANCE + ' })',
-     '{ FILTER NOT EXISTS { ?this dct:subject ?item } }\n  UNION { ' + ABUNDANCE + ' }', PARITY, 'shapes/abundance-error.ttl'),
+     '{ FILTER NOT EXISTS { ?this dct:subject ?item } }\n  UNION { ' + ABUNDANCE + ' }', ORPHAN, 'shapes/abundance-error.ttl'),
+    # RDFLib passes ?this into the first branch of this shorter form and Oxigraph does not.
+    ('engine-dependent error target', 'FILTER(NOT EXISTS { ?this dct:subject ?item } ||\n         EXISTS { ' + ABUNDANCE + ' })',
+     '{ FILTER NOT EXISTS { ?this dct:subject ?item } }\n  UNION { ?this dct:subject/sosa:observedProperty/iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance }',
+     PARITY, 'shapes/abundance-error.ttl'),
     ('door reports conforming nodes as targets', "'targeted': names(targets)", "'targeted': names(targets - failures)", PARITY),
     ('door loses one failing node', "'failing': names(failures)", "'failing': names(failures)[1:]", PARITY),
     ('door undercounts violations', 'count=count)', 'count=count-1)', PARITY),

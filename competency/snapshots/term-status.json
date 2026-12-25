@@ -129,6 +129,7 @@
   {
     "at": "2026-12-07T12:27:58Z",
     "checked": [
+      "https://w3id.org/iadopt/ont/Variable",
       "https://w3id.org/iadopt/ont/hasConstraint",
       "https://w3id.org/iadopt/ont/hasContextObject",
       "https://w3id.org/iadopt/ont/hasObjectOfInterest",
@@ -380,7 +381,9 @@
     "at": "2026-12-07T12:24:27Z",
     "checked": [
       "https://w3id.org/smn/Abundance",
+      "https://w3id.org/smn/Deme",
       "https://w3id.org/smn/EuropeanAgeNotation",
+      "https://w3id.org/smn/Population",
       "https://w3id.org/smn/ReportingOrManagementStratum"
     ],
     "deprecated": [],

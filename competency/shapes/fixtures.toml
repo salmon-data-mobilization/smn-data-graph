@@ -33,8 +33,11 @@ ex:assessment dct:subject ex:missingEstimate ; dct:type sd:no_value .
 ex:incompleteSE a ex:SurveySE ; dct:subject ex:missingEstimate ; prov:wasGeneratedBy ex:bootstrap ; qudt:hasUnit unit:NUM .
 ex:mixedAbundance sosa:observedProperty [ iadopt:hasProperty ex:stockCount, ex:untyped ] .
 ex:mixedSE a ex:SurveySE ; dct:subject ex:mixedAbundance ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 2 ; qudt:hasUnit unit:NUM .
+ex:wholeAndProperty sosa:observedProperty [ iadopt:hasProperty smn:Abundance, gcdfo:SpawnerAbundance ] .
+ex:wholeAndPropertySE a ex:SurveySE ; dct:subject ex:wholeAndProperty ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue 2 ; qudt:hasUnit unit:NUM .
+ex:negativeLengthSE a ex:SurveySE ; dct:subject ex:typedLength ; prov:wasGeneratedBy ex:bootstrap ; qudt:numericValue -2 ; qudt:hasUnit unit:NUM .
 '''
-conforming = ['ex:missingEstimate']
+conforming = ['ex:missingEstimate', 'ex:negativeLengthSE']
 numeric_type_failures = ['ex:worded']
 [abundance-error.malformed]
 'ex:orphanSE' = [['Estimate', 'dct:subject']]
@@ -43,6 +46,7 @@ numeric_type_failures = ['ex:worded']
 'ex:doubleSE' = [['Value', 'qudt:numericValue']]
 'ex:incompleteSE' = [['Value', 'qudt:numericValue']]
 'ex:mixedAbundance' = [['Abundance', '( sosa:observedProperty iadopt:hasProperty )']]
+'ex:wholeAndProperty' = [['Abundance', '( sosa:observedProperty iadopt:hasProperty )']]
 
 [catch-effort]
 fixture = '''
@@ -132,8 +136,10 @@ ex:methodAssessment dct:subject ex:declaredNoMethod ; dct:type sd:no_value .
 ex:undeclared sosa:observedProperty ex:smolt ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate .
 ex:declaredNoMethod sosa:observedProperty ex:smolt ; sosa:hasFeatureOfInterest ex:system .
 ex:mixedAbundance sosa:observedProperty [ iadopt:hasProperty ex:quantity, ex:untyped ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> ] ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 4 .
+ex:wholeAndProperty sosa:observedProperty [ iadopt:hasProperty smn:Abundance, gcdfo:SpawnerAbundance ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> ] ; sosa:hasFeatureOfInterest ex:system ; sosa:usedProcedure ex:trapEstimate ; sosa:hasSimpleResult 4 .
+ex:lengthNoMethod sosa:observedProperty [ a ex:SurveyAbundance ; iadopt:hasProperty ex:lengthProperty ; iadopt:hasConstraint <http://vocab.nerc.ac.uk/collection/S11/current/S1173/> ] ; sosa:hasFeatureOfInterest ex:system .
 '''
-conforming = ['ex:declared']
+conforming = ['ex:declared', 'ex:lengthNoMethod']
 numeric_type_failures = ['ex:textCount']
 [smolt-abundance.malformed]
 'ex:negativeCount' = [['Value', 'sosa:hasSimpleResult']]
@@ -141,6 +147,7 @@ numeric_type_failures = ['ex:textCount']
 'ex:undeclared' = [['Value', 'sosa:hasSimpleResult']]
 'ex:declaredNoMethod' = [['Method', 'sosa:usedProcedure']]
 'ex:mixedAbundance' = [['Abundance', '( sosa:observedProperty iadopt:hasProperty )']]
+'ex:wholeAndProperty' = [['Abundance', '( sosa:observedProperty iadopt:hasProperty )']]
 
 [stage-survival]
 fixture = '''

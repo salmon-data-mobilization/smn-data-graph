@@ -16,11 +16,16 @@ def answers(q):
                   {expected_term(t) for t in q['near_miss']})
 
 
+# The guards of the branch that accepts a described property in place of the variable.
+STATED = 'FILTER NOT EXISTS { %s iadopt:hasProperty ?stated }'
+UNTYPED = 'FILTER NOT EXISTS { %s a iadopt:Variable }'
+
+
 def run():
     questions = {p.stem: read(p) for p in FILES}
     log = []
 
-    def mutate(label, qid, before, after, source='query', check=None):
+    def mutate(label, qid, before, after, source='query', check=None, count=1):
         q = questions[qid]
         if source == 'shape':
             source_text = (ROOT/'shapes'/f'{qid}.ttl').read_text()
@@ -42,7 +47,7 @@ def run():
         assert before in source_text and before != after, label
         evaluate(source_text)
         try:
-            evaluate(source_text.replace(before, after, 1))
+            evaluate(source_text.replace(before, after, count))
         except AssertionError:
             test = {answers:'test_question', check_shapes:'test_shape_cases', check_terms:'test_canonical_terms', check_added_walk:'test_no_activity_kind_walk'}[check]
             log.append(f'{label}: killed by {test}[{qid}]')
@@ -51,17 +56,31 @@ def run():
 
     mutate('required property removed', 'stage-survival', ':Record sh:property :End .', '', 'shape')
     mutate('wrong datatype', 'climate-index', 'sh:datatype xsd:gYearMonth', 'sh:datatype xsd:gYear', 'shape')
+    for group in ('smn:Population', 'smn:Deme'):
+        mutate(f'{group} taken for one fish', 'stock-assignment', group, '')
+        mutate(f'{group} taken for one fish', 'stock-assignment', f'[ sh:class {group} ]', '[ sh:class sosa:Sensor ]', 'shape')
     mutate('canonical unit changed to deprecated', 'abundance-error', 'sh:path qudt:hasUnit', 'sh:path qudt:unit', 'shape', check_terms)
     mutate('subclass walk added', 'inference-ruling', 'dct:type h:CoordinatorInference', 'dct:type/rdfs:subClassOf* h:CoordinatorInference', check=check_added_walk)
     mutate('decoy class', 'stock-assignment', 'dwc:Organism', 'smn:ReportingOrManagementStratum')
+    for qid in ('abundance-error', 'smolt-abundance'):
+        mutate('class refused as the property', qid, 'rdf:type?/', 'rdf:type/')
+        mutate('class refused as the property', qid, '[ sh:zeroOrOnePath rdf:type ]', 'rdf:type', 'shape')
+        stated, branch = 'iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance', 'rdf:type/rdfs:subClassOf* smn:Abundance'
+        mutate('stated property skipped', qid, stated, stated.replace('hasProperty/', 'hasProperty?/'))
+        mutate('stated property refused', qid, '{ ?var ' + stated + ' } UNION', '')
+        mutate('described property refused', qid, '?var ' + branch, '?var ' + branch + ' . FILTER(false)')
+        mutate('own type outranks the stated property', qid, STATED % '?var', '')
+        mutate('variable without a property answered', qid, UNTYPED % '?var', '')
+        # Each shape repeats its target text, so change every copy.
+        mutate('own type outranks the stated property', qid, STATED % '?v', '', 'shape', count=-1)
+        mutate('variable without a property not reported', qid, STATED % '?v', STATED % '?v' + ' ' + UNTYPED % '?v', 'shape', count=-1)
     for qid, q in questions.items():
-        for cls in re.findall(r'/rdfs:subClassOf\* ([\w:]+)', q['query']):
-            mutate(f'subclass walk removed: {cls}', qid, f'/rdfs:subClassOf* {cls}', f' {cls}')
+        for path, cls in re.findall(r'(\S+)/rdfs:subClassOf\* ([\w:]+)', q['query']):
+            mutate(f'subclass walk removed: {path} {cls}', qid, f' {path}/rdfs:subClassOf* {cls}', f' {path} {cls}')
         if 'iadopt:hasProperty?' in q['query']:
             # Zero-length-only cannot be expressed as a SPARQL path. Replace the
             # optional step by direct equality, or remove it from a longer path.
             for old, new in [('sosa:observedProperty/iadopt:hasProperty?', 'sosa:observedProperty'),
-                             ('iadopt:hasProperty?/', ''),
                              ('?variable iadopt:hasProperty? ', 'FILTER (sameTerm(?variable, ')]:
                 if old in q['query']:
                     if 'FILTER' in new:
@@ -85,6 +104,16 @@ def run():
 
 def sweep_cases(shapes):
     """Name links by their enclosing shape and path, never by a parser's blank-node ID."""
+    operators = {SH.inversePath: '^{}', SH.zeroOrOnePath: '{}?', SH.zeroOrMorePath: '{}*', SH.oneOrMorePath: '{}+'}
+
+    def step_name(step):
+        if not isinstance(step, BNode):
+            return name(step)
+        links = list(shapes.predicate_objects(step))
+        if len(links) != 1 or links[0][0] not in operators:
+            raise ValueError(f'unknown path operator: {sorted(name(p) for p, _ in links)}')
+        return operators[links[0][0]].format(step_name(links[0][1]))
+
     def name(node):
         if not isinstance(node, BNode):
             return shapes.namespace_manager.normalizeUri(node)
@@ -93,8 +122,7 @@ def sweep_cases(shapes):
         path = shapes.value(node, SH.path)
         if path is not None:
             steps = list(shapes.items(path)) or [path]
-            part += '(' + '/'.join(name(step) if not isinstance(step, BNode) else
-                                   '^' + name(shapes.value(step, SH.inversePath)) for step in steps) + ')'
+            part += '(' + '/'.join(map(step_name, steps)) + ')'
         return name(parent) + '/' + part
 
     targets = {SH.target, SH.targetNode, SH.targetClass, SH.targetSubjectsOf, SH.targetObjectsOf}

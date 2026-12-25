@@ -1,0 +1,16 @@
+[
+  {
+    "source": "smn",
+    "repository": "https://github.com/salmon-data-mobilization/salmon-domain-ontology",
+    "file": "docs/smn.ttl",
+    "commit": "3efeb85662622e77e7627559501ea6d53e63d8ef",
+    "sha256": "8f53837492a467299067fc31781184c21fd470eea3f9d8b3037bf4e8a1c9a3f4"
+  },
+  {
+    "source": "gcdfo",
+    "repository": "https://github.com/dfo-pacific-science/dfo-salmon-ontology",
+    "file": "docs/gcdfo.ttl",
+    "commit": "45627c158fa835363fe88292d92588b5f508a4ba",
+    "sha256": "8f49702e926000c2203675a1fdde64bb57c545f23fb1d2eb4852975a8d50ba8f"
+  }
+]
