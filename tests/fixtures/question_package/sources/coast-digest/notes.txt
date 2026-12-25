@@ -1,0 +1,5 @@
+Coast Digest: spawner table. All text and numbers here are invented for tests.
+
+Spawners: total adult spawners of both sexes and every origin, in fish, with no correction.
+Year: the year in which the fish spawned.
+The digest gives absolute numbers for each population.

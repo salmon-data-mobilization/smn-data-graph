@@ -1,0 +1,41 @@
+source = "catch-book"
+authority = "Catch-Book-area"
+
+[[record]]
+id = "commercial"
+table = "catch"
+column = "Commercial"
+row = "one value for this area and year"
+means = { property = "catch", stage = "catch", level = "area", sex = "both", origin = "all", scale = "absolute", made_by = "?", maturity = "all", statistic = "total", fishery = "commercial", year_basis = "catch", unit = "fish" }
+keys = { population = "Area", year = "Year", species = "=sockeye" }
+upstream = ["?"]
+evidence = [
+  { for = ["stage", "fishery", "year_basis"], says = "fish that the commercial fishery caught in the year", in = "book", at = "field Commercial" },
+  { for = ["sex", "origin", "scale", "maturity", "statistic", "unit"], says = "All numbers are absolute season totals in fish, for both sexes, all origins and all ages.", in = "book", at = "last line" },
+]
+
+[[record]]
+id = "sport"
+table = "catch"
+column = "Sport"
+row = "one value for this area and year"
+means = { property = "catch", stage = "catch", level = "area", sex = "both", origin = "all", scale = "absolute", made_by = "?", maturity = "all", statistic = "total", fishery = "sport", year_basis = "catch", unit = "fish" }
+keys = { population = "Area", year = "Year", species = "=sockeye" }
+upstream = ["?"]
+evidence = [
+  { for = ["stage", "fishery", "year_basis"], says = "fish that the sport fishery caught in the year", in = "book", at = "field Sport" },
+  { for = ["sex", "origin", "scale", "maturity", "statistic", "unit"], says = "All numbers are absolute season totals in fish, for both sexes, all origins and all ages.", in = "book", at = "last line" },
+]
+
+[[record]]
+id = "total"
+table = "catch"
+column = "Total"
+row = "one value for this area and year"
+means = { property = "catch", stage = "catch", level = "area", sex = "both", origin = "all", scale = "absolute", made_by = "?", maturity = "all", statistic = "total", fishery = "all", year_basis = "catch", unit = "fish" }
+keys = { population = "Area", year = "Year", species = "=sockeye" }
+upstream = ["?"]
+evidence = [
+  { for = ["stage", "fishery", "year_basis"], says = "fish that all fisheries caught in the year", in = "book", at = "field Total" },
+  { for = ["sex", "origin", "scale", "maturity", "statistic", "unit"], says = "All numbers are absolute season totals in fish, for both sexes, all origins and all ages.", in = "book", at = "last line" },
+]

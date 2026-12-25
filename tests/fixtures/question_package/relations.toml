@@ -1,0 +1,5 @@
+[[within]]
+part = ["catch-book/commercial", "catch-book/sport"]
+whole = "catch-book/total"
+on = ["population", "species", "year"]
+why = "The total adds the two fisheries."

@@ -1,0 +1,6 @@
+Field Survey: list of fields. All text and numbers here are invented for tests.
+
+Count: number of spawning fish that the crew saw, the season total in fish.
+Year: the year in which the fish spawned.
+SpeciesCode: SK sockeye, CO coho, MX a mix of species.
+Notes: a training day is a day on which a new crew counted the same fish again.

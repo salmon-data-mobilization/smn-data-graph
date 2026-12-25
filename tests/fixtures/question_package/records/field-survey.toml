@@ -1,0 +1,17 @@
+source = "field-survey"
+authority = "Field-Survey-stock"
+
+[[record]]
+id = "counts"
+table = "counts"
+column = "Count"
+row = "one value for this stock and year"
+means = { property = "abundance", stage = "spawner", level = "stock", sex = "?", adjustment = "?", origin = "?", scale = "?", made_by = "counted", maturity = "?", statistic = "total", year_basis = "spawning", unit = "fish" }
+keys = { population = "Stock", year = "Year", species = "SpeciesCode", flag = "Notes" }
+codes = { species = { SK = "sockeye", CO = "coho", MX = "other" } }
+leave_out = { where = "\"Notes\" = 'training day'", why = "The same fish are counted again on a training day." }
+upstream = ["?"]
+evidence = [
+  { for = ["stage", "made_by", "statistic", "unit"], says = "number of spawning fish that the crew saw, the season total in fish", in = "fields", at = "field Count" },
+  { for = ["year_basis"], says = "the year in which the fish spawned", in = "fields", at = "field Year" },
+]

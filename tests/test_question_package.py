@@ -1,0 +1,758 @@
+"""The package: tables, dictionary, provenance, reading sheet, second reading, installation and closed values.
+
+The packages of the committed workspace are built one time for this file. The numbers in the assertions were counted by
+hand from the invented tables in `tests/fixtures/question_package`.
+"""
+
+import contextlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import tomllib
+import warnings
+from collections import Counter
+from datetime import date
+from pathlib import Path
+
+import duckdb
+import metasalmonpy
+import pyoxigraph
+import pytest
+from question_package_helpers import (FIXTURE, ROOT, SNAPSHOT, Package, assert_fault, assert_passes, copy_fixture,
+                                      event_path, is_write, leaves, make_workspace, need, network,  # noqa: F401
+                                      question, read_csv, record, run_main, sha256, source, total, watching, whole,
+                                      write_csv)
+
+QUESTIONS = ('effective-females', 'recruits-per-spawner', 'harvest', 'stream-spawners')
+OFFICE = 'river-office/effective-females'
+COPY = 'lake-archive/escapement'
+CLOSED_WORDS = (b'Dellimar', b'closed fence')
+CLOSED_NUMBER = re.compile(rb'(?<!\w)777[1-5]\d\d(?!\w)')
+
+
+@pytest.fixture(scope='module')
+def fixture_workspace(tmp_path_factory, network):  # noqa: F811
+    return copy_fixture(tmp_path_factory.mktemp('fixture'))
+
+
+@pytest.fixture(scope='module')
+def results(fixture_workspace):
+    return {name: assert_passes(fixture_workspace.build(name)) for name in QUESTIONS}
+
+
+@pytest.fixture(scope='module')
+def packages(results):
+    return {name: result.package for name, result in results.items()}
+
+
+@pytest.fixture
+def females(packages):
+    return packages['effective-females']
+
+
+# --- Data tables ------------------------------------------------------------------------------------------------------
+
+def test_columns_of_a_data_table(females):
+    """In the order of section 9. The four facets vary or are not stated; no row has a part or a code that varies."""
+    assert list(females.table('effective_females')[0]) == [
+        'row_id', 'record', 'source', 'authority', 'population', 'region', 'species', 'year', 'value', 'unit',
+        'printed_value', 'printed_unit', 'origin', 'scale', 'made_by', 'maturity', 'not_stated', 'same_numbers_as',
+        'source_flag', 'source_table', 'source_column', 'source_record']
+
+
+def test_each_number_is_the_number_of_its_source_cell(females):
+    office = read_csv(FIXTURE / 'sources/river-office/annual.csv')
+    archive = read_csv(FIXTURE / 'sources/lake-archive/broods.csv')
+    expected = {}
+    for place, row in enumerate(office, start=2):
+        if row['Stock'] in ('Ambrel', 'Brantow') and row['Year'] < '2002' and row['EFS'] != 'NA':
+            expected[f'{OFFICE}#{place}'] = (row['Stock'], row['Region'], row['Year'], row['EFS'], row['Comment'])
+    for place, row in enumerate(archive, start=2):
+        if row['Group'] != 'Corvane Lake':
+            expected[f'{COPY}#{place}'] = (row['Group'], '', row['BroodYear'], row['Escapement'], '')
+    rows = females.table('effective_females')
+    assert len(rows) == 23 + 24
+    assert {row['row_id']: (row['population'], row['region'], row['year'], row['printed_value'], row['source_flag'])
+            for row in rows} == expected
+    for row in rows:
+        assert row['row_id'] == f'{row["record"]}#{row["source_record"]}'
+        assert row['record'].startswith(row['source'] + '/')
+        assert float(row['value']) == float(row['printed_value'])
+        assert (row['species'], row['unit'], row['printed_unit']) == ('sockeye', 'fish', 'fish')
+    first = next(row for row in rows if row['row_id'] == f'{OFFICE}#2')
+    assert (first['authority'], first['source_table'], first['source_column']) == ('River-Office-stock', 'annual',
+                                                                                   'EFS')
+
+
+def test_rows_are_sorted_by_record_and_source_record(packages):
+    for name, table in (('effective-females', 'effective_females'), ('recruits-per-spawner', 'spawners')):
+        keys = [(row['record'], int(row['source_record'])) for row in packages[name].table(table)]
+        assert keys == sorted(keys) and len(set(keys)) == len(keys)
+
+
+def test_not_stated_is_written_on_each_row(packages):
+    rows = packages['effective-females'].table('effective_females')
+    missing = {row['source']: set(row['not_stated'].split('; ')) for row in rows}
+    assert missing == {'river-office': {'origin', 'made_by'},
+                       'lake-archive': {'origin', 'scale', 'made_by', 'maturity'}}
+    assert {row['scale'] for row in rows} == {'absolute', 'not_stated'}
+    streams = packages['stream-spawners'].table('stream_spawners')
+    assert {row['not_stated'] for row in streams} == {'none'}
+
+
+def test_facets_that_vary_by_row_are_columns_with_the_words_of_the_source(packages):
+    rows = packages['stream-spawners'].table('stream_spawners')
+    facts = [(row['population'], row['year'], row['value'], row['scale'], row['made_by']) for row in rows]
+    outside = 'stated_outside_the_list'
+    assert facts == [
+        ('Upper Ambrel Brook', '1995', '212', 'absolute', 'counted'),
+        ('Upper Ambrel Brook', '1996', '187', 'absolute', 'counted'),
+        ('Upper Ambrel Brook', '1997', '241', 'relative', 'expanded'),
+        ('Upper Ambrel Brook', '1998', '199', 'relative', 'expanded'),
+        ('Quill Beck', '1995', '64', 'relative', 'expanded'), ('Quill Beck', '1998', '0', 'absolute', 'counted'),
+        ('Tarn Burn', '1996', '46', 'relative', outside)]
+    assert 'scale: 1' in rows[0]['source_words'] and 'made_by: fence' in rows[0]['source_words']
+    assert 'made_by: boat' in rows[-1]['source_words']
+    assert packages['stream-spawners'].counts('stream-walks/adults') == {'missing': 1, 'species': 1, 'facet': 2,
+                                                                         'used': 7}
+
+
+def test_total_with_parts(packages):
+    """The parts stay only in the year without a total. In South Reach 1992 the part is larger than the total."""
+    package = packages['harvest']
+    rows = {(row['fishery'], row['population'], row['year']): row['value'] for row in package.table('harvest')}
+    assert len(package.table('harvest')) == len(rows) == 9
+    assert {key: rows[key] for key in rows if key[0] != 'all'} == {
+        ('commercial', 'North Reach', '1994'): '1184', ('sport', 'North Reach', '1994'): '121'}
+    assert ('all', 'South Reach', '1992') not in rows
+    assert package.counts('catch-book/total') == {'missing': 1, 'smaller': 1, 'used': 7}
+    assert package.counts('catch-book/commercial') == {'smaller': 1, 'inside': 7, 'used': 1}
+    assert package.counts('catch-book/sport') == {'missing': 2, 'inside': 6, 'used': 1}
+
+
+def test_copies_are_named_with_the_years_that_agree(females):
+    marks = {row['population']: row['same_numbers_as'] for row in females.table('effective_females')}
+    assert marks == {'Ambrel': f'{COPY} | Ambrel Lake (12 of 12 years)', 'Ambrel Lake': f'{OFFICE} | Ambrel (12 of 12 '
+                     'years)', 'Brantow': f'{COPY} | Brantow Lake (10 of 11 years)',
+                     'Brantow Lake': f'{OFFICE} | Brantow (10 of 11 years)'}
+
+
+def test_planted_wrong_label_is_found(packages):
+    """Coast Digest calls the effective females of Corvane `spawners`. All three sides are left out, in each table."""
+    package = packages['effective-females']
+    assert package.counts(OFFICE) == {'missing': 1, 'contradicted': 12, 'used': 23}
+    assert package.counts(COPY) == {'contradicted': 12, 'used': 24}
+    for name, population in ((OFFICE, 'Corvane'), (COPY, 'Corvane Lake')):
+        rows = package.left_out(name, 'coast-digest/spawners', 'Corvane', 'sex', 'adjustment')
+        assert {row['population'] for row in rows} == {population} and total(rows) == 12
+    spawners = packages['recruits-per-spawner']
+    assert spawners.counts('coast-digest/spawners') == {'contradicted': 12, 'used': 24}
+    assert spawners.counts('river-office/total-spawners') == {'used': 39}
+
+
+def test_joined_table(packages):
+    """35 pairs: 39 spawner rows without the three rows of 2002 and without Ambrel 2001, whose recruits are blank."""
+    package = packages['recruits-per-spawner']
+    left = {row['row_id']: row for row in package.table('spawners')}
+    right = {row['row_id']: row for row in package.table('recruits')}
+    units = package.table('units')
+    assert len(units) == len({unit['unit_id'] for unit in units}) == 35
+    assert Counter(unit['population'] for unit in units) == {'Ambrel': 11, 'Brantow': 12, 'Corvane': 12}
+    for unit in units:
+        cells = list(unit.values())
+        one, = {cell for cell in cells if cell in left}
+        two, = {cell for cell in cells if cell in right}
+        for key in ('authority', 'population', 'species', 'year'):
+            assert unit[key] == left[one][key] == right[two][key]
+        assert left[one]['value'] in cells and right[two]['value'] in cells
+        assert cells.count('river-office') == 2
+    without = Counter()
+    for row in package.provenance('left_out.csv'):
+        without[row['need'], row['record']] += int(row['rows'])
+    assert without['spawners', 'river-office/total-spawners'] == 4
+    assert without['spawners', 'coast-digest/spawners'] == 12 + 24
+    assert without['spawners', 'field-survey/counts'] == 6 + 5
+    assert without['recruits', 'river-office/recruits'] == 1
+
+
+# --- Salmon Data Package ----------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize('name', QUESTIONS)
+def test_package_is_a_valid_salmon_data_package(packages, name):
+    package = packages[name]
+    metasalmonpy.sdp_schema.set_sdp_schema_source('vendored')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        metasalmonpy.validate_salmon_datapackage(package.folder, require_iris=False)
+        metasalmonpy.validate_sdp_reproducibility_manifest(package.folder)
+    columns = metasalmonpy.sdp_schema.sdp_schema_field_names('column_dictionary')
+    assert len(columns) == 16 and set(package.metadata('column_dictionary')[0]) == set(columns)
+    for table in package.metadata('tables'):
+        described = [row['column_name'] for row in package.metadata('column_dictionary')
+                     if row['table_id'] == table['table_id']]
+        assert described == list(package.table(table['table_id'])[0])
+        assert table['primary_key'] == ('unit_id' if table['table_id'] == 'units' else 'row_id')
+        assert table['observation_unit'].strip() and table['observation_unit_iri'] == ''
+
+
+@pytest.mark.parametrize('name', QUESTIONS)
+def test_categorical_columns_have_one_code_for_each_value(packages, name):
+    package = packages[name]
+    coded = {(row['table_id'], row['column_name']) for row in package.metadata('codes')}
+    categorical = {(row['table_id'], row['column_name']) for row in package.metadata('column_dictionary')
+                   if row['column_role'] == 'categorical'}
+    assert coded == categorical and categorical
+    for table, column in categorical:
+        codes = [row['code_value'] for row in package.metadata('codes')
+                 if (row['table_id'], row['column_name']) == (table, column)]
+        assert sorted(codes) == sorted({row[column] for row in package.table(table)}), (table, column)
+
+
+def test_codes_have_the_shared_term_or_none(packages):
+    scale = packages['stream-spawners'].codes('stream_spawners', 'scale')
+    assert scale['absolute']['term_iri'] == 'https://w3id.org/gcdfo/salmon#AbsoluteAbundanceDataType'
+    assert scale['relative']['term_iri'] == 'https://w3id.org/gcdfo/salmon#RelativeIndexDataType'
+    females = packages['effective-females'].codes('effective_females', 'scale')
+    assert females['not_stated']['term_iri'] == '' and females['not_stated']['code_label']
+    assert all(row['code_label'].strip() for row in packages['stream-spawners'].metadata('codes'))
+
+
+def test_dataset_table_states_what_the_package_is(packages):
+    females, = packages['effective-females'].metadata('dataset')
+    assert (females['temporal_start'], females['temporal_end']) == ('1990', '2001')  # 2002 is closed
+    assert (females['creator'], females['contact_name'], females['contact_email']) == (
+        'Invented Fish Office', 'Test Reader', 'reader@example.org')
+    assert 'no person' in females['description'].lower()
+    assert females['license'] == '' and 'sources.csv' in females['provenance_note']  # one source states no licence
+    assert not females.get('created') and not females.get('modified')
+    harvest, = packages['harvest'].metadata('dataset')
+    assert harvest['license'] == 'CC-BY-4.0'
+    spawners, = packages['recruits-per-spawner'].metadata('dataset')
+    assert (spawners['temporal_start'], spawners['temporal_end']) == ('1990', '2002')  # the open column has 2002
+
+
+# --- Provenance -------------------------------------------------------------------------------------------------------
+
+def test_question_is_copied(packages, fixture_workspace):
+    for name, package in packages.items():
+        copied = package.provenance_path('question.toml').read_text(encoding='utf-8')
+        assert tomllib.loads(copied) == tomllib.loads(fixture_workspace.read(f'questions/{name}.toml'))
+
+
+def test_sources_csv_lets_a_reader_find_the_source(females):
+    rows = [list(row.values()) for row in females.provenance('sources.csv')]
+    entries = tomllib.loads((FIXTURE / 'sources.toml').read_text(encoding='utf-8'))
+    assert len(rows) == 2  # only the tables that the package uses
+    for name, file, document in (('river-office', 'annual.csv', 'dictionary.txt'),
+                                 ('lake-archive', 'broods.csv', 'readme.txt')):
+        entry = entries[name]
+        cells, = [cells for cells in rows if entry['title'] in cells]
+        table, = entry['tables'].values()
+        folder = FIXTURE / f'sources/{name}'
+        assert {entry['publisher'], entry['citation'], entry['landing_page'], entry['license'], file,
+                entry['redistribution'], table['publisher_file'], sha256((folder / file).read_bytes())} <= set(cells)
+        assert any(sha256((folder / document).read_bytes()) in cell for cell in cells)
+        assert not any('sources/' in cell for cell in cells), 'a local path'
+
+
+def test_long_citations_are_complete_and_a_missing_landing_page_is_said(tmp_path):
+    citations = {name: f'{name} ' + 'and many authors, ' * 90 + 'the end.' for name in ('one', 'two', 'three')}
+    sources = {name: source([['P', 1990, 101 + place]], citation=text, landing_page='not stated')
+               for place, (name, text) in enumerate(citations.items())}
+    ask = question('all', [need()], [f'{name}/count' for name in sources])
+    package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
+    rows = [list(row.values()) for row in package.provenance('sources.csv')]
+    assert len(rows) == 3
+    for text in citations.values():
+        cells, = [cells for cells in rows if text in cells]
+        assert 'not stated' in cells
+
+
+def test_decisions_csv_has_each_need_and_record_of_the_same_property(packages):
+    package = packages['effective-females']
+    rows = package.provenance('decisions.csv')
+    refused = {row['record'] for row in rows if 'refused' in row['verdict'].lower()}
+    assert len(rows) == 7
+    assert refused == {'river-office/total-spawners', 'coast-digest/spawners', 'field-survey/counts',
+                       'stream-walks/adults', 'stream-walks/effective-females'}
+    assert 'level: needs stock, source says stream' in package.decision('stream-walks/effective-females')['reason']
+    reason = package.decision('river-office/total-spawners')['reason']
+    assert 'sex: needs female, source says both' in reason and 'adjustment: needs effective, source says none' in reason
+    needs = Counter(row['need'] for row in packages['recruits-per-spawner'].provenance('decisions.csv'))
+    assert needs == {'spawners': 7, 'recruits': 1}
+
+
+def test_field_survey_counts(packages):
+    """A left-out row, two blanks, no year, two other species. A zero is a number, and so is `1,045`."""
+    package = packages['recruits-per-spawner']
+    assert package.counts('field-survey/counts') == {'left_out': 1, 'missing': 2, 'no_year': 1, 'species': 2, 'used': 5}
+    rows = {(row['population'], row['year']): (row['printed_value'], row['value'], row['sex'], row['source_flag'])
+            for row in package.rows_of('spawners', 'field-survey/counts')}
+    assert rows == {('Ambrel', '1990'): ('812', '812', 'not_stated', ''),
+                    ('Ambrel', '1991'): ('1,045', '1045', 'not_stated', ''),
+                    ('Brantow', '1991'): ('701', '701', 'not_stated', 'weir open'),
+                    ('Etterly', '1990'): ('0', '0', 'not_stated', ''),
+                    ('Etterly', '1992'): ('58', '58', 'not_stated', 'weir open')}
+
+
+def test_left_out_csv_tells_what_a_refused_record_has(females):
+    rows = females.left_out('stream-walks/effective-females')
+    assert len(rows) == 1 and 'level' in rows[0]['reason']
+    assert rows[0]['rows'] == '6' and '1995' in rows[0]['years'] and '1998' in rows[0]['years']
+    rows = females.left_out('river-office/total-spawners')
+    assert len(rows) == 2 and {row['rows'] for row in rows} == {'39'}
+    assert sorted(facet for row in rows for facet in ('sex', 'adjustment', 'origin', 'level')
+                  if f'{facet}: ' in row['reason']) == ['adjustment', 'sex']
+
+
+def test_closed_rows_are_one_line_for_each_hold(females):
+    for why, number in (('The owners of this stock keep its numbers closed.', '12'),
+                        ('A study tests its forecast on these years.', '3')):
+        row, = [row for row in females.provenance('left_out.csv') if why in row['reason']]
+        assert (row['rows'], row['population'], row['years']) == (number, '', '')
+
+
+def test_populations_csv(packages):
+    package = packages['effective-females']
+    office = package.population(OFFICE, 'Ambrel')
+    assert office[:7] == ['effective_females', OFFICE, 'Ambrel', 'sockeye', '1990', '2001', '12']
+    assert package.population(OFFICE, 'Brantow')[4:7] == ['1990', '2001', '11']
+    assert f'{COPY} | Ambrel Lake (12 of 12 years)' in office
+    changes = office[-1]
+    assert 'changes:' not in changes
+    assert {'origin', 'made_by'} <= facets_after('not known:', changes)
+    assert 'scale' in facets_after('no change found in:', changes)
+
+
+def facets_after(words, text):
+    """The facets that one part of the last column of populations.csv names."""
+    part = text.split(words)[1] if words in text else ''
+    for other in ('no change found in:', 'changes:', 'not known:'):
+        part = part.split(other)[0]
+    return set(re.findall(r'[a-z_]+', part))
+
+
+def test_changes_between_years(packages, tmp_path):
+    """Sex varies inside each year in the same way, so it does not change between years. The method does."""
+    package = packages['stream-spawners']
+    assert facets_after('changes:', package.population('stream-walks/adults', 'Upper Ambrel Brook')[-1]) == {
+        'scale', 'made_by'}
+    assert package.population('stream-walks/adults', 'Tarn Burn')[-1] == 'one year only'
+    rows = [['P', year, sex, method, number] for year, sex, method, number in (
+        (1990, 'F', 'c', 41), (1990, 'M', 'c', 42), (1991, 'F', 'm', 43), (1991, 'M', 'm', 44))]
+    codes = {'sex': {'F': 'female', 'M': 'male'}, 'made_by': {'c': 'counted', 'm': 'modelled'}}
+    made = source(rows, record(sex='=sex', made_by='=how', codes=codes, row='one sex', origin='?'),
+                  columns=('pop', 'year', 'sex', 'how', 'n'))
+    small = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
+    text = assert_passes(small.build('all')).package.population('alpha/count', 'P')[-1]
+    assert facets_after('changes:', text) == {'made_by'}
+    assert facets_after('not known:', text) == {'origin'}
+
+
+def test_records_json_has_the_complete_records(females):
+    """Used and expected-to-be-refused records, with everything that the top of their file gives them."""
+    content = females.provenance_json('records.json')
+    text = json.dumps(content, ensure_ascii=False)
+    entries = content if isinstance(content, list) else content.get('records', content)
+    assert len(entries) == 5
+    values = leaves(content)
+    for words in ('River-Office-stock', 'Lake-Archive-group', 'EFS', 'effective female spawners, in fish, summed over '
+                  'the season', 'The column name says escapement, but the numbers are effective females.', 'proposed'):
+        assert words in values, words
+    assert 'coast-digest' not in text
+
+
+def test_build_json_names_every_input(females, fixture_workspace):
+    content = females.provenance_json('build.json')
+    values = set(leaves(content))
+    vocabularies = json.loads(SNAPSHOT.read_text(encoding='utf-8'))
+    files = [fixture_workspace.path(name) for name in ('questions/effective-females.toml', 'holds.toml',
+                                                       'relations.toml')]
+    for path in [*files, ROOT / 'question_package/meanings.toml', females.folder / 'data/effective_females.csv']:
+        assert sha256(path.read_bytes()) in values, path.name
+    for vocabulary in vocabularies:
+        assert {vocabulary['commit'], vocabulary['sha256']} <= values
+    head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, encoding='utf-8', check=True)
+    changed = subprocess.run(['git', 'status', '--porcelain', 'question_package'], cwd=ROOT, capture_output=True,
+                             encoding='utf-8', check=True).stdout.strip()
+    assert head.stdout.strip() + ('-dirty' if changed else '') in values
+    assert {duckdb.__version__, 'metasalmonpy', 'pandas', 'pyoxigraph'} <= values
+    assert any('taxon' in value.lower() for value in values), 'it must say that taxon addresses were not tested'
+
+
+def test_links_hold_meanings_and_no_number_and_no_population(packages):
+    for name, package in packages.items():
+        text = package.provenance_path('links.nq').read_text(encoding='utf-8')
+        store = pyoxigraph.Store()
+        store.load(text.encode('utf-8'), format=pyoxigraph.RdfFormat.N_QUADS)
+        assert len(store) > 10
+        lines = text.splitlines()
+        assert lines == sorted(lines) and 'urn:question-package:' in text and 'iadopt' in text
+        assert 'file:' not in text
+        tokens = set(re.findall(r'[\w.,]+', text))
+        for table in package.metadata('tables'):
+            for row in package.table(table['table_id']):
+                printed = row.get('printed_value', '')
+                assert len(printed) < 3 or printed not in tokens, (name, row['row_id'])
+                assert row['population'] not in text
+    females = packages['effective-females'].provenance_path('links.nq').read_text(encoding='utf-8')
+    assert 'level: needs stock, source says stream' in females
+    assert 'catch-book' not in females, 'only the tables that the package uses'
+
+
+# --- Reading sheet ----------------------------------------------------------------------------------------------------
+
+def test_reading_sheet_of_the_copies(females, fixture_workspace):
+    text = females.readme
+    lines = text.splitlines()
+    assert lines[0] == 'No person has read this package.'
+    assert text.rstrip().endswith('Local use only.')
+    assert len(lines) <= 150
+    for words in ('How many effective female spawners did each sockeye stock have in each year?',
+                  'These sources print the same numbers. Count them as one line of evidence.',
+                  'The column name says escapement, but the numbers are effective females.',
+                  'metasalmonpy', 'python -m question_package build', 'DIGEST', 'proposed', 'fence damaged'):
+        assert words in text, words
+    assert 'do not add the rows' in text.lower()
+    assert 'shared term' in text
+    assert fixture_workspace.digest not in text
+
+
+@pytest.mark.parametrize('name, words, number', [
+    ('effective-females', ['river-office'], 23), ('effective-females', ['lake-archive'], 24),
+    ('effective-females', ['The owners of this stock keep its numbers closed.'], 12),
+    ('effective-females', ['A study tests its forecast on these years.'], 3),
+    ('stream-spawners', ['relative'], 4), ('stream-spawners', ['low water'], 3), ('stream-spawners', ['zero'], 1),
+    ('recruits-per-spawner', ['weir open'], 2), ('recruits-per-spawner', ['fence damaged'], 2),
+    ('harvest', ['catch-book'], 9)])
+def test_reading_sheet_has_the_numbers_of_the_tables(packages, name, words, number):
+    lines = packages[name].readme.splitlines()
+    assert any(all(word.lower() in line.lower() for word in words) and whole(number).search(line) for line in lines)
+
+
+@pytest.mark.parametrize('name, words', [
+    ('effective-females', ['stream-walks', 'level']), ('effective-females', ['field-survey', 'sex']),
+    ('effective-females', ['coast-digest', 'sex']), ('stream-spawners', ['river-office', 'level'])])
+def test_reading_sheet_names_each_refused_source_with_its_reason(packages, name, words):
+    text = packages[name].readme
+    assert any(all(word in line for word in words) for line in text.splitlines()), text
+
+
+def test_reading_sheet_says_the_assumption_of_the_join(packages):
+    assert 'The spawners of a year are the parents of the recruits of that brood year.' in packages[
+        'recruits-per-spawner'].readme
+
+
+def test_reading_sheet_says_what_a_row_is_if_the_key_repeats(tmp_path):
+    made = source([['P', 1990, 41], ['P', 1990, 43]], record(row='one visit to the stock'))
+    workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
+    assert 'one visit to the stock' in assert_passes(workspace.build('all')).package.readme
+
+
+def test_reading_sheet_changes_only_with_a_review_of_this_data(tmp_path, packages):
+    workspace = copy_fixture(tmp_path)
+    data = packages['effective-females'].files()['data/effective_females.csv']
+    row = {'kind': 'package', 'id': 'effective-females', 'sha256': sha256(data), 'test': 'effective-females',
+           'test_output_sha256': sha256(packages['effective-females'].provenance_path('decisions.csv').read_bytes()),
+           'author_family': 'family-one', 'reviewer': 'Ada Reader', 'reviewer_family': 'person', 'verdict': 'accept',
+           'date': '2030-01-02'}
+    write_csv(workspace.path('reviews.csv'), [row])
+    package = assert_passes(workspace.build('effective-females', tmp_path / 'packages/read')).package
+    assert package.readme.splitlines()[0] == 'Ada Reader read this package on 2030-01-02: accept.'
+    assert package.files()['data/effective_females.csv'] == data
+    assert sha256(workspace.path('reviews.csv').read_bytes()) in leaves(package.provenance_json('build.json'))
+    write_csv(workspace.path('reviews.csv'), [row | {'sha256': 'a' * 64}])
+    package = assert_passes(workspace.build('effective-females', tmp_path / 'packages/other')).package
+    assert package.readme.splitlines()[0] == 'No person has read this package.'
+
+
+# --- Closed values ----------------------------------------------------------------------------------------------------
+
+def assert_nothing_closed(place, content):
+    assert not CLOSED_NUMBER.search(content), place
+    assert not any(word in content for word in CLOSED_WORDS), place
+
+
+def test_closed_values_are_in_no_file_and_no_message(results, fixture_workspace):
+    for name, result in results.items():
+        assert_nothing_closed(name, result.text.encode('utf-8'))
+        for path, content in result.package.files().items():
+            assert_nothing_closed(path, content)
+    for name in QUESTIONS:
+        assert_nothing_closed(name, fixture_workspace.check(name).text.encode('utf-8'))
+
+
+def test_build_prints_no_cell(results):
+    for result in results.values():
+        assert not any(name in result.text for name in ('Ambrel', 'Brantow', 'Corvane', 'North Reach', 'Quill'))
+        assert not whole(4376).search(result.text) and not whole(8653).search(result.text)
+
+
+def test_closed_values_are_in_no_message_of_a_fault(tmp_path):
+    """The closed rows have text in the value column here. The same text in an open row is a fault."""
+    workspace = copy_fixture(tmp_path)
+    file = 'sources/river-office/annual.csv'
+    workspace.edit(file, ',777400,', ',about 777400,')
+    workspace.edit(file, '777112', 'secret 777112')
+    workspace.pin()
+    assert_passes(workspace.check())
+    workspace.edit(file, ',4376,', ',about 4376,')
+    workspace.pin()
+    result = workspace.build('effective-females')
+    assert_fault(result, 'river-office', 'effective-females', whole(1), whole(2))
+    assert_nothing_closed('message', result.text.encode('utf-8'))
+    assert 'secret' not in result.text and '4376' not in result.text
+    assert not list(workspace.packages.iterdir())
+
+
+def without_digests(files):
+    return {name: re.sub(rb'(?<!\w)([0-9a-f]{64}|[0-9a-f]{40})(?!\w)', b'DIGEST', content)
+            for name, content in files.items()}
+
+
+def test_changed_closed_value_changes_only_digests(tmp_path, packages):
+    """Closed rows leave before the number test, the rules and the join, so they can have no effect at all."""
+    workspace = copy_fixture(tmp_path)
+    for old, new in ((',777112,', ',4781,'), (',777403,', ',2768,'), (',777503,closed fence', ',29226,open fence')):
+        workspace.edit('sources/river-office/annual.csv', old, new)
+    workspace.pin()
+    for name in ('effective-females', 'recruits-per-spawner'):
+        changed = assert_passes(workspace.build(name)).package.files()
+        before = packages[name].files()
+        assert changed != before, 'the digest of the source is in the package'
+        assert without_digests(changed) == without_digests(before)
+
+
+# --- Second reading ---------------------------------------------------------------------------------------------------
+
+@contextlib.contextmanager
+def tampered(monkeypatch, workspace, table, change):
+    """Change one table of the new package after the program wrote it and before the program reads it again.
+
+    The table is changed each time that the program is about to read: when Python opens the file, when DuckDB makes a
+    connection, and when the SDK is called. So the test does not depend on the order of the steps in the program.
+    Yields a list that has an entry for each change.
+    """
+    done = []
+    changed = {}
+
+    def attempt():
+        for path in workspace.packages.rglob(f'data/{table}.csv'):
+            content = path.read_bytes()
+            if content.count(b'\n') > 1 and content != changed.get(path):
+                rows = read_csv(path)
+                header = list(rows[0])
+                rows = change(rows)
+                if rows:
+                    write_csv(path, rows)
+                else:
+                    path.write_text(','.join(header) + '\n', encoding='utf-8')
+                changed[path] = path.read_bytes()
+                done.append(path)
+
+    def on_event(event, arguments):
+        if event == 'open' and not is_write(arguments) and event_path(arguments).name == f'{table}.csv':
+            attempt()
+
+    def before(function):
+        def call(*arguments, **options):
+            attempt()
+            return function(*arguments, **options)
+        return call
+
+    program = [module for name, module in list(sys.modules.items()) if name.split('.')[0] == 'question_package']
+    for owner, name in ((duckdb, 'connect'), (metasalmonpy, 'validate_salmon_datapackage'),
+                        (metasalmonpy, 'write_sdp_reproducibility_manifest'),
+                        (metasalmonpy, 'validate_sdp_reproducibility_manifest')):
+        original = getattr(owner, name)
+        wrapped = before(original)
+        for module in [owner, *program]:
+            for attribute, value in list(vars(module).items()):
+                if value is original:
+                    monkeypatch.setattr(module, attribute, wrapped)
+    with watching(on_event):
+        yield done
+
+
+def with_cell(column, value):
+    def change(rows):
+        assert rows[0][column] != value
+        return [rows[0] | {column: value}, *rows[1:]]
+    return change
+
+
+def other_joined_number(rows):
+    """Change the recruits of Ambrel 1990, in whatever column of the joined table they are."""
+    return [{key: '42284' if cell == '42283' else cell for key, cell in row.items()} for row in rows]
+
+
+def test_unchanged_package_passes_the_same_test(tmp_path, monkeypatch, packages):
+    """The control: the change is made, but it is no change, and the build passes."""
+    assert packages, 'the program is loaded'
+    workspace = copy_fixture(tmp_path)
+    with tampered(monkeypatch, workspace, 'effective_females', lambda rows: rows) as done:
+        assert_passes(workspace.build('effective-females'))
+    assert done
+
+
+@pytest.mark.parametrize('name, table, change', [
+    ('effective-females', 'effective_females', with_cell('year', '1900')),
+    ('effective-females', 'effective_females', with_cell('value', '4376.5')),
+    ('effective-females', 'effective_females', with_cell('printed_value', '43760')),
+    ('effective-females', 'effective_females', with_cell('population', 'Ambrell')),
+    ('stream-spawners', 'stream_spawners', with_cell('species', 'coho')),
+    ('effective-females', 'effective_females', lambda rows: rows[1:]),
+    ('effective-females', 'effective_females', lambda rows: rows + rows[-1:]),
+    ('effective-females', 'effective_females', lambda rows: []),
+    ('recruits-per-spawner', 'units', other_joined_number),
+    ('recruits-per-spawner', 'units', lambda rows: rows[1:]),
+], ids=['year', 'value', 'printed value', 'population', 'species', 'deleted row', 'repeated row', 'no row',
+        'joined number', 'deleted unit'])
+def test_second_reading_finds_a_changed_package(tmp_path, monkeypatch, packages, name, table, change):
+    """An earlier program ended with exit code 0 after its second reading had found wrong numbers."""
+    assert packages, 'the program is loaded'
+    workspace = copy_fixture(tmp_path)
+    with tampered(monkeypatch, workspace, table, change) as done:
+        result = workspace.build(name)
+    assert done, 'the change was never made'
+    assert result.code == 1, result.text
+    assert not list(workspace.packages.iterdir())
+
+
+@pytest.mark.parametrize('old, new', [(',4376,', ',4378,'), ('Ambrel,North Lakes,1990', 'Ambrel,North Lakes,1989'),
+                                      ('Ambrel,North Lakes,1990', 'Ambrle,North Lakes,1990')])
+def test_second_reading_reads_the_source_file_again(tmp_path, old, new):
+    """The source changes after the first reading. A second reading of the first copy in memory would miss it."""
+    workspace = copy_fixture(tmp_path)
+    changed = []
+
+    def on_event(event, arguments):
+        if (event == 'open' and is_write(arguments) and not changed
+                and workspace.packages in event_path(arguments).parents):
+            workspace.edit('sources/river-office/annual.csv', old, new)
+            changed.append(True)
+
+    with watching(on_event):
+        result = workspace.build('effective-females')
+    assert changed and result.code == 1, result.text
+    assert not list(workspace.packages.iterdir())
+
+
+# --- Installation -----------------------------------------------------------------------------------------------------
+
+def test_new_package_must_be_new_and_outside(tmp_path):
+    workspace = copy_fixture(tmp_path)
+    old = tmp_path / 'packages/old'
+    old.mkdir()
+    (old / 'keep.txt').write_text('keep', encoding='utf-8')
+    before = {path: path.read_bytes() for path in workspace.folder.rglob('*') if path.is_file()}
+    for target in (old, workspace.path('new'), workspace.path('sources/river-office/new')):
+        assert workspace.build('harvest', target).code == 1
+        assert target == old or not target.exists()
+    assert [path.name for path in old.iterdir()] == ['keep.txt']
+    assert {path: path.read_bytes() for path in workspace.folder.rglob('*') if path.is_file()} == before
+
+
+def test_new_package_must_be_outside_a_source_folder_elsewhere(tmp_path):
+    """The folder of a source can be absolute, so it can be outside the workspace."""
+    workspace = copy_fixture(tmp_path)
+    outside = tmp_path / 'elsewhere'
+    shutil.move(workspace.path('sources/catch-book'), outside)
+    workspace.edit('sources.toml', 'folder = "sources/catch-book"', f'folder = "{outside}"')
+    assert_passes(workspace.build('harvest'))
+    result = workspace.build('harvest', outside / 'new')
+    assert result.code == 1, result.text
+    assert sorted(path.name for path in outside.iterdir()) == ['book.txt', 'catch.csv']
+
+
+def test_temporary_folder_is_private_and_goes_away(tmp_path, monkeypatch):
+    """At the time of the rename all files exist. That is the last moment at which a temporary file can be seen."""
+    workspace = copy_fixture(tmp_path)
+    work, temporary = tmp_path / 'here', tmp_path / 'tmp'
+    work.mkdir()
+    temporary.mkdir()
+    monkeypatch.chdir(work)
+    monkeypatch.setenv('TMPDIR', str(temporary))
+    monkeypatch.setattr(tempfile, 'tempdir', str(temporary))
+    target = workspace.packages / 'effective-females'
+    seen = []
+
+    def on_event(event, arguments):
+        if event == 'os.rename' and Path(os.fsdecode(arguments[1])) == target:
+            inside = Path(os.fsdecode(arguments[0])).relative_to(workspace.packages)
+            seen.append(stat.S_IMODE((workspace.packages / inside.parts[0]).stat().st_mode))
+            for place in (workspace.packages, work, temporary):
+                for path in place.rglob('*'):
+                    if path.is_file():
+                        assert_nothing_closed(path, path.read_bytes())
+
+    with watching(on_event):
+        assert_passes(workspace.build('effective-females'))
+    assert seen == [0o700]
+    assert [path.name for path in workspace.packages.iterdir()] == ['effective-females']
+    assert not list(work.iterdir()) and not list(temporary.iterdir())
+
+
+def test_two_folders_give_the_same_bytes(tmp_path, packages):
+    workspace = copy_fixture(tmp_path / 'another/much longer/place')
+    for name, package in packages.items():
+        assert assert_passes(workspace.build(name)).package.files() == package.files()
+
+
+def test_command_line_in_a_new_process(tmp_path, packages):
+    """`python -m question_package`, with another hash seed, time zone, locale and user, gives the same bytes."""
+    workspace = copy_fixture(tmp_path)
+    blocked = tmp_path / 'blocked'
+    blocked.mkdir()
+    (blocked / 'sitecustomize.py').write_text(
+        'import socket\ndef refuse(*arguments, **options):\n    raise SystemExit("the test has no network")\n'
+        'socket.socket.connect = socket.getaddrinfo = refuse\n', encoding='utf-8')
+    paths = [str(blocked), str(ROOT / 'python/src'), os.environ.get('PYTHONPATH', '')]
+    environment = os.environ | {'PYTHONPATH': os.pathsep.join(filter(None, paths)), 'PYTHONHASHSEED': '7',
+                                'TZ': 'Pacific/Auckland', 'LC_ALL': 'C', 'USER': 'invented-user',
+                                'LOGNAME': 'invented-user', 'PYTHONDONTWRITEBYTECODE': '1'}
+
+    def run(*arguments):
+        return subprocess.run([sys.executable, '-m', 'question_package', *map(str, arguments), '--vocabulary',
+                               'snapshot'], cwd=ROOT, env=environment, capture_output=True, encoding='utf-8')
+
+    target = tmp_path / 'packages/new'
+    done = run('build', workspace.folder, 'recruits-per-spawner', target, '--trusted-holds-sha256', workspace.digest)
+    assert done.returncode == 0, done.stderr
+    assert Package(target).files() == packages['recruits-per-spawner'].files()
+    fault = run('check', workspace.folder, '--trusted-holds-sha256', 'f' * 64)
+    assert fault.returncode == 1
+    assert fault.stderr == 'question package: holds.toml is not the approved file\n'
+
+
+def test_no_file_has_a_time_a_user_or_a_path_of_this_machine(packages, fixture_workspace):
+    places = [str(fixture_workspace.folder), str(fixture_workspace.packages), str(ROOT), str(Path.home())]
+    for name, package in packages.items():
+        for path, content in package.files().items():
+            text = content.decode('utf-8')
+            assert not any(place in text for place in places), (name, path)
+            assert date.today().isoformat() not in text and not re.search(r'\b\d\d:\d\d:\d\d\b', text), (name, path)
+
+
+def test_main_vocabulary_without_a_network_stops(tmp_path, network):  # noqa: F811
+    """The build must not use the snapshot in silence. The network is blocked, so `git ls-remote` fails here."""
+    workspace = copy_fixture(tmp_path)
+    code, _, err = workspace.run('build', 'harvest', workspace.packages / 'harvest', vocabulary='main')
+    assert network, 'the program did not ask for the main branch'
+    network.clear()
+    assert code == 1 and err.startswith('question package: ')
+    assert not list(workspace.packages.iterdir())
+
+
+@pytest.mark.parametrize('arguments', [['build', 'harvest'], ['build'], []])
+def test_build_needs_one_question_and_one_new_path(tmp_path, arguments):
+    """There is no build of all questions, and no default place that could hold an older package."""
+    workspace = copy_fixture(tmp_path)
+    code, _, _ = run_main([*arguments[:1], workspace.folder, *arguments[1:], '--trusted-holds-sha256',
+                           workspace.digest, '--vocabulary', 'snapshot'])
+    assert code != 0 and not list(workspace.packages.iterdir())

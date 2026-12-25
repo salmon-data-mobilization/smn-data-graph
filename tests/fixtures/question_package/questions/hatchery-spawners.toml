@@ -1,0 +1,22 @@
+id = "hatchery-spawners"
+ask = "How many spawners of hatchery origin did each sockeye stock have in each year?"
+
+[[need]]
+name = "hatchery_spawners"
+property = "abundance"
+stage = "spawner"
+level = "stock"
+sex = "any"
+adjustment = "any"
+origin = "hatchery"
+scale = "any"
+made_by = "any"
+maturity = "any"
+statistic = "total"
+year_basis = "any"
+unit = "fish"
+species = ["sockeye"]
+
+[expect]
+use = []
+none = "No source in this folder counts the spawners of hatchery origin alone."

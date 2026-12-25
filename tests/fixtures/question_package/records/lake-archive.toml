@@ -1,0 +1,16 @@
+source = "lake-archive"
+authority = "Lake-Archive-group"
+
+[[record]]
+id = "escapement"
+table = "broods"
+column = "Escapement"
+row = "one value for this group and year"
+means = { property = "abundance", stage = "spawner", level = "stock", sex = "female", adjustment = "effective", origin = "?", scale = "?", made_by = "?", maturity = "?", statistic = "total", year_basis = "spawning", unit = "fish" }
+keys = { population = "Group", year = "BroodYear", species = "=sockeye" }
+upstream = ["river-office"]
+warnings = ["The column name says escapement, but the numbers are effective females."]
+evidence = [
+  { for = ["stage", "sex", "adjustment", "unit", "statistic"], says = "effective female spawners, in fish, summed over the season", in = "readme", at = "field Escapement" },
+  { for = ["year_basis"], says = "the year in which these females spawned", in = "readme", at = "field BroodYear" },
+]

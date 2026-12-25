@@ -1,0 +1,6 @@
+Catch Book: catch of sockeye by area. All text and numbers here are invented for tests.
+
+Commercial: fish that the commercial fishery caught in the year.
+Sport: fish that the sport fishery caught in the year.
+Total: fish that all fisheries caught in the year, the sum of commercial and sport.
+All numbers are absolute season totals in fish, for both sexes, all origins and all ages.

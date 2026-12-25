@@ -1,0 +1,18 @@
+# The label of this source is wrong for one stock: its Corvane numbers are effective females.
+# The number test must find this. The record repeats the label of the source.
+source = "coast-digest"
+authority = "Coast-Digest-population"
+
+[[record]]
+id = "spawners"
+table = "spawners"
+column = "Spawners"
+row = "one value for this population and year"
+means = { property = "abundance", stage = "spawner", level = "stock", sex = "both", adjustment = "none", origin = "all", scale = "absolute", made_by = "?", maturity = "adults", statistic = "total", year_basis = "spawning", unit = "fish" }
+keys = { population = "Population", year = "Year", species = "=sockeye" }
+upstream = ["?"]
+evidence = [
+  { for = ["stage", "sex", "adjustment", "origin", "maturity", "statistic", "unit"], says = "total adult spawners of both sexes and every origin, in fish, with no correction", in = "notes", at = "field Spawners" },
+  { for = ["scale"], says = "The digest gives absolute numbers", in = "notes", at = "last line" },
+  { for = ["year_basis"], says = "the year in which the fish spawned", in = "notes", at = "field Year" },
+]

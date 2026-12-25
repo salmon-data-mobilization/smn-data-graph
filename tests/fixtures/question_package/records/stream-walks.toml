@@ -1,0 +1,38 @@
+source = "stream-walks"
+authority = "Stream-Walks-stream"
+
+[[record]]
+id = "adults"
+table = "streams"
+column = "Adults"
+row = "one value for this stream and year"
+means = { property = "abundance", stage = "spawner", level = "stream", sex = "both", adjustment = "none", origin = "all", scale = "=Type", made_by = "=Method", maturity = "adults", statistic = "total", year_basis = "survey", unit = "fish" }
+keys = { population = "Stream", year = "Year", species = "Species", flag = "Remarks" }
+upstream = ["?"]
+evidence = [
+  { for = ["stage", "sex", "adjustment", "origin", "maturity", "statistic", "unit"], says = "adult spawners of both sexes and all origins, the season total in fish, with no correction", in = "guide", at = "field Adults" },
+  { for = ["year_basis"], says = "Year: the year of the survey.", in = "guide", at = "field Year" },
+  { for = ["scale"], says = "1 is an absolute number, 3 is a relative index, U is not known", in = "guide", at = "field Type" },
+  { for = ["made_by"], says = "fence means that each fish was counted, walk means that a count was expanded", in = "guide", at = "field Method" },
+]
+[record.codes.scale]
+1 = "absolute"
+3 = "relative"
+U = "?"
+[record.codes.made_by]
+fence = "counted"
+walk = "expanded"
+boat = "!one person judged the number from a boat"
+
+[[record]]
+id = "effective-females"
+table = "streams"
+column = "EffFemales"
+row = "one value for this stream and year"
+means = { property = "abundance", stage = "spawner", level = "stream", sex = "female", adjustment = "effective", origin = "?", scale = "?", made_by = "?", maturity = "?", statistic = "total", year_basis = "survey", unit = "fish" }
+keys = { population = "Stream", year = "Year", species = "Species" }
+upstream = ["?"]
+evidence = [
+  { for = ["stage", "sex", "adjustment", "statistic", "unit"], says = "effective female spawners in the stream, the season total in fish", in = "guide", at = "field EffFemales" },
+  { for = ["year_basis"], says = "Year: the year of the survey.", in = "guide", at = "field Year" },
+]

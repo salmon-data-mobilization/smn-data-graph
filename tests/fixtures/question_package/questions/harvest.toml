@@ -1,0 +1,22 @@
+id = "harvest"
+ask = "How many sockeye did the fisheries catch in each area and year?"
+
+[[need]]
+name = "harvest"
+property = "catch"
+stage = "catch"
+level = "area"
+sex = "any"
+origin = "any"
+scale = "any"
+made_by = "any"
+maturity = "any"
+statistic = "total"
+fishery = "any"
+year_basis = "catch"
+unit = "fish"
+species = ["sockeye"]
+
+[expect]
+use = ["catch-book/total", "catch-book/commercial", "catch-book/sport"]
+no_near_miss = "No other source in this folder prints a catch."

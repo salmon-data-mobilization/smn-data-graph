@@ -1,0 +1,8 @@
+Stream Walks: guide to the table. All text and numbers here are invented for tests.
+
+Adults: adult spawners of both sexes and all origins, the season total in fish, with no correction.
+EffFemales: effective female spawners in the stream, the season total in fish.
+Year: the year of the survey.
+Type: 1 is an absolute number, 3 is a relative index, U is not known.
+Method: fence means that each fish was counted, walk means that a count was expanded for the whole stream.
+Method: boat means that one person judged the number from a boat.
