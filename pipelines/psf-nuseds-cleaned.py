@@ -188,7 +188,7 @@ CUBE_COLS = [
 
 SPAWNER_COLS = {  # columns given term gcdfo:SpawnerAbundance, with extra constraint gaps
     "NATURAL_ADULT_SPAWNERS": ["adult life stage", "natural (in-river) spawning, excludes broodstock removals"],
-    "NATURAL_JACK_SPAWNERS": ["jack (precocious male) life stage", "natural (in-river) spawning, excludes broodstock removals"],
+    "NATURAL_JACK_SPAWNERS": ["jack (precocious male) maturity class", "natural (in-river) spawning, excludes broodstock removals"],
     "NATURAL_SPAWNERS_TOTAL": ["natural (in-river) spawning, excludes broodstock removals"],
     "Spawners": ["PSF-derived: NATURAL_SPAWNERS_TOTAL or sum of components"],
     "MAX_ESTIMATE": [],
@@ -368,7 +368,7 @@ def build_dict(spec, table: str, psf_meta: dict) -> pd.DataFrame:
     sa = (df.column_name.isin(SPAWNER_COLS.keys()) if table == MAIN_T else df.column_name.eq("spawner_abundance"))
     df.loc[sa, ["term_iri", "term_type", "property_iri", "entity_iri", "constraint_iri"]] = [
         NS["gcdfo"] + "SpawnerAbundance", "owl_class", NS["smn"] + "Abundance",
-        NS["smn"] + "SalmonIndividual", NS["smn"] + "SpawnerStageContext"]
+        NS["smn"] + "SalmonGroup", NS["smn"] + "SpawnerStageContext"]
     if table == MAIN_T:
         df.loc[df.column_name == "SPECIES", ["term_iri", "term_type"]] = ["http://rs.tdwg.org/dwc/terms/scientificName", "property"]
     return df
@@ -379,7 +379,7 @@ def decompositions(dict_df: pd.DataFrame) -> pd.DataFrame:
     gcdfo_v = "gcdfo main @ GitHub (owl:versionInfo 0.0.9)"
     for _, r in dict_df.loc[dict_df.term_iri == NS["gcdfo"] + "SpawnerAbundance"].iterrows():
         comps = [("property", "matched", NS["smn"] + "Abundance", "Abundance", ""),
-                 ("entity", "matched", NS["smn"] + "SalmonIndividual", "Salmon individual", ""),
+                 ("entity", "matched", NS["smn"] + "SalmonGroup", "Salmon group", "Each value counts a group of salmon, not one fish."),
                  ("constraint", "matched", NS["smn"] + "SpawnerStageContext", "Spawner stage context", "")]
         extra = SPAWNER_COLS.get(r.column_name, [])
         for g in extra:
