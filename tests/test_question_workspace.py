@@ -74,7 +74,7 @@ def test_check_lists_all_faults(workspace):
 # --- Files of the workspace -------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('name', ['meanings.toml', 'notes.csv', 'records/extra.csv', 'questions/extra.csv',
-                                  'records/nowhere.toml'])
+                                  'records/nowhere.toml', 'records/other.TOML', 'questions/other.Csv'])
 def test_unknown_file_is_a_fault(workspace, name):
     """A workspace cannot bring its own closed list, and a file that is not read must not look as if it counts."""
     workspace.write(name, '[sex]\nunknown_sex = "x"\n')

@@ -5,7 +5,8 @@
 
 Both take --vocabulary main (the default) or --vocabulary snapshot.
 
-Exit 0: done, or refused as the question expects (`none`). Exit 1: a fault, printed on standard error. Exit 2: refused.
+Exit 0: done, or refused as the question expects (`none`). Exit 1: a fault, printed on standard error. Exit 2:
+refused (`build` only).
 A refusal installs nothing.
 """
 

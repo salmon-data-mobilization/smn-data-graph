@@ -91,7 +91,8 @@ def examine(ws):
     accepted, expected = set(), set()
     for q in ws.questions.values():
         for need, records in needs_of(ws, q):
-            accepted |= {record['id'] for record in records if not judge(ws, need, record)}
+            fits = {record['id'] for record in records if not judge(ws, need, record)}
+            accepted |= fits or {record['id'] for record in records}  # a refusal needs the reason of each record
         for item in q['expect'].get('refuse', []):
             expected.add(item['record'])
             if refuse_need(ws, q, item) is None:
@@ -169,7 +170,7 @@ def number_test(ws):
             rows = rows[(rows['group'] == '') & ~rows['species'].isin(['?', 'other']) & rows['population'].notna()]
             parts.append(rows.assign(record=name, x=rows['number'].astype(float), place=rows.index))
     names, contradicted = {}, {}
-    ws.twins = dict(names=names, contradicted=contradicted, tested=set())
+    ws.twins = dict(names=names, contradicted=contradicted, tested=set(), against={})
     if not parts:
         return ws.twins
     data = pd.concat(parts, ignore_index=True)
@@ -264,6 +265,7 @@ def contradictions(ws, data, series, years, contradicted):
             facets = ', '.join(differ[sa, sb])
             text = f'contradicted: {record} | {population} prints the same numbers with another {facets}'
             contradicted.setdefault(tuple(series.loc[sa]), []).append(text)
+            ws.twins['against'].setdefault(a['id'], set()).add(f'{record} ({facets})')
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -309,21 +311,22 @@ def apply_overlap(ws, question, d):
     """
     d['also_counted_in'] = [[] for _ in range(len(d))]
     selected = d[d['group'] == '']
-    too_small, inside = set(), []  # rows of a key whose parts are larger than the whole; rows inside a whole
+    # Rows of a key whose parts are larger than the whole; rows inside a whole; for each whole the rows of each record
+    # that are its parts under any rule, because two parts with two names need two rules.
+    too_small, inside, added = set(), [], {}
     for rule in ws.rules:
-        wholes = by_key(named_rows(rule, rule['whole'], selected[selected['record'] == rule['whole']]), rule['on'])
+        whole = named_rows(rule, rule['whole'], selected[selected['record'] == rule['whole']])
+        wholes, sides, met = by_key(whole, rule['on']), [whole], set()
         mark = rule.get('partly') or question.get('overlap') == 'mark'
         for name in rule['part']:
             part = named_rows(rule, name, selected[selected['record'] == name])
-            for column in rule['on']:
-                for i in part.index[part[column].isna()]:
-                    d.at[i, 'also_counted_in'].append(f'not known: blank {column}')
+            sides.append(part)
             for key, rows in by_key(part, rule['on']).items():
                 if key not in wholes:
                     continue
-                too_large = d.loc[rows, 'value'].sum() > d.loc[wholes[key], 'value'].sum() * (1 + TOLERANCE)
-                if too_large and not rule.get('partly'):
-                    too_small |= {*rows, *wholes[key]}
+                met |= {*rows, *wholes[key]}
+                if not rule.get('partly'):
+                    added.setdefault((name, *wholes[key]), set()).update(rows)
                 if mark:
                     for i in rows:
                         d.at[i, 'also_counted_in'].append(rule['whole'])
@@ -331,6 +334,16 @@ def apply_overlap(ws, question, d):
                         d.at[i, 'also_counted_in'].append(name)
                 else:
                     inside.append((rows, wholes[key]))
+        both = pd.concat(sides)
+        for column in rule['on']:
+            # A species that no row states is no gap: the rows then meet by the other keys.
+            silent = both[column].eq('?')
+            for i in both.index[both[column].isna() | (silent & ~silent.all())]:
+                if i not in met:
+                    d.at[i, 'also_counted_in'].append(f'not known: blank {column}')
+    for (_, *whole), rows in added.items():
+        if d.loc[sorted(rows), 'value'].sum() > d.loc[whole, 'value'].sum() * (1 + TOLERANCE):
+            too_small |= {*rows, *whole}
     # A part goes out only if its whole stays: a whole that one part disproves is no reason to lose the other parts.
     d.loc[[i for rows, whole in inside if not too_small & {*whole} for i in rows], 'group'] = 'inside a whole'
     d.loc[sorted(too_small), 'group'] = 'parts larger than their whole'
@@ -368,6 +381,7 @@ def select_need(ws, question, need, records):
             mine = d[d['record'] == entry['record']]
             groups = Counter(g.split(':')[0] for g in mine['group'])
             entry.update({g.replace(' ', '_'): groups.get(g, 0) for g in GROUPS}, refused=0)
+            entry['against'] = sorted(twins['against'].get(entry['record'], ())) if groups.get('contradicted') else []
             entry['verdict'] = 'accepted' if groups.get('used') else 'accepted, but no row is used'
             require(sum(groups.values()) == entry['open_rows'], f'{entry["record"]}: the groups of rows do not add up')
         entry['digest'] = record_digest(ws, ws.records[entry['record']])
@@ -466,4 +480,6 @@ def verdict_lines(result):
         for d in found['decisions']:
             counts = {group: d.get(group.replace(' ', '_')) for group in GROUPS}
             rows = ', '.join(f'{group} {n}' for group, n in counts.items() if n)
-            yield f'{name}: {d["record"]}: {d["verdict"]}: {d["reason"] or rows}; digest {d["digest"]}; {d["review"]}'
+            other = f'; same numbers with another meaning: {", ".join(d["against"])}' if d.get('against') else ''
+            yield (f'{name}: {d["record"]}: {d["verdict"]}: {d["reason"] or rows}; digest {d["digest"]}; '
+                   f'{d["review"]}{other}')

@@ -396,6 +396,49 @@ def test_population_with_a_copy_does_not_also_say_that_no_copy_was_found(tmp_pat
         'beta/count | P (12 of 12 years)', 'no copy found'}
 
 
+def test_populations_csv_names_the_parts_that_nobody_compared(tmp_path):
+    """`no copy found` stood for a population of which only one of three age classes could be tested."""
+    values = {'4': numbers(20001), '3': [3 + step for step in range(12)], '5': [3001, 4001] * 6, '': [7] * 12}
+    rows = [['P', year, age, value] for age, one in values.items() for _, year, value in series('P', one)]
+    rows += [['Q', year, '3', value] for _, year, value in series('Q', values['3'])]
+    made = source(rows, record(keys={'part': 'age'}), columns=('pop', 'year', 'age', 'n'))
+    small = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
+    package = assert_passes(small.build('all')).package
+    assert package.population('alpha/count', 'P')[7] == 'no copy found; not testable: 3, 5, rows without a part'
+    assert package.population('alpha/count', 'Q')[7] == 'not testable'
+
+
+def test_species_that_the_source_does_not_state_has_the_same_words_in_every_file(tmp_path):
+    """`units.csv` said that both sides state all, and had a bare `?`. The tables of the needs said `not_stated`."""
+    silent = {'species': '?'}
+    records = [record(keys=silent), record('young', base=RECRUITS, column='m', keys=silent, sex='?')]
+    made = source([['P', 1990, 41, 81], ['P', 1991, 42, '']], *records, columns=('pop', 'year', 'n', 'm'))
+    join = {'left': 'spawners', 'right': 'recruits', 'assumption': 'Parents and children.'}
+    ask = question('pair', [need('spawners'), need('recruits', base=RECRUITS)], ['alpha/count'], join=join)
+    package = assert_passes(make_workspace(tmp_path, {'alpha': made}, [ask]).build('pair')).package
+    unit, = package.table('units')
+    assert (unit['species'], unit['spawners_not_stated'], unit['recruits_not_stated']) == (
+        'not_stated', 'species', 'sex; species')
+    assert {row['species'] for row in package.table('spawners')} == {'not_stated'}
+    assert {row['species'] for row in package.provenance('populations.csv')} == {'not_stated'}
+    assert {row['species'] for row in package.provenance('left_out.csv') if row['population']} == {'not_stated'}
+
+
+def test_joined_table_says_that_a_number_is_only_a_part(tmp_path):
+    """All spawners of one river stood beside the recruits of one age class, and no cell of the row said it."""
+    rows = [['A', 1990, 41, 81, ''], ['B', 1990, 42, '', 82]]
+    records = [record(), record('young', base=RECRUITS, column='m'),
+               record('four', base=RECRUITS, column='o', keys={'part': '=age 4'})]
+    made = source(rows, *records, columns=('pop', 'year', 'n', 'm', 'o'))
+    join = {'left': 'spawners', 'right': 'recruits', 'assumption': 'Parents and children.'}
+    ask = question('pair', [need('spawners'), need('recruits', base=RECRUITS)], ['alpha/young'], join=join)
+    package = assert_passes(make_workspace(tmp_path, {'alpha': made}, [ask]).build('pair')).package
+    units = package.table('units')
+    assert {row['population']: row.get('recruits_part') for row in units} == {'A': '', 'B': 'age 4'}
+    assert 'spawners_part' not in units[0], 'no spawner number is a part'
+    assert package.column('units', 'recruits_part')['column_role'] == 'attribute'
+
+
 def test_copy_is_named_one_time_also_if_its_name_has_a_semicolon(tmp_path):
     """Two parts of a population have a copy in the same series."""
     values = numbers(20001)
@@ -593,6 +636,18 @@ def test_reading_sheet_counts_the_populations_of_each_source_and_compares_their_
     gaps = {'alpha': source(series('Bear', [41, 42, 43], first=1990) + series('Elk', [51, 52], first=1990))}
     text = assert_passes(make_workspace(tmp_path / 'gaps', gaps, [ask]).build('steady')).package.readme
     assert 'alpha: 1990s: 2.' in text and 'The set of populations changes over time.' in text
+
+
+def test_reading_sheet_counts_two_species_in_one_river_as_two_populations(tmp_path):
+    """populations.csv had four rows, and the sheet said `2 populations` and no word about the pink that stopped."""
+    rows = [[name, year, kind, 41 + step] for kind, last in (('sockeye', 2003), ('pink', 1995))
+            for name in ('Bear', 'Elk') for step, year in enumerate(range(1990, last))]
+    made = source(rows, record(keys={'species': 'fish'}), columns=('pop', 'year', 'fish', 'n'))
+    workspace = make_workspace(tmp_path, {'alpha': made}, [question('all', [need()], ['alpha/count'])])
+    package = assert_passes(workspace.build('all')).package
+    assert len(package.provenance('populations.csv')) == 4
+    assert '36 rows, 4 populations' in package.readme and 'alpha: 1990s: 4; 2000s: 2.' in package.readme
+    assert 'The set of populations changes over time.' in package.readme
 
 
 def test_reading_sheet_has_each_count_in_the_line_that_says_what_it_counts(packages):

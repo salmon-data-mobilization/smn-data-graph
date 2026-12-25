@@ -119,7 +119,8 @@ def known_files(ws):
               if f.suffix.lower() in ('.toml', '.csv') and not (f.name in TOP and f.is_file())]
     for folder in ('records', 'questions'):
         faults += [f'{folder}/{f.name}: only .toml files of this kind go here'
-                   for f in sorted((ws.path / folder).glob('*.csv'))]
+                   for f in sorted((ws.path / folder).glob('*'))
+                   if f.suffix.lower() in ('.toml', '.csv') and f.suffix != '.toml']
         faults += [f'{folder}/{f.name}: the file name is the id: lower-case letters, digits and hyphens'
                    for f in sorted((ws.path / folder).glob('*.toml')) if not re.fullmatch(NAME, f.stem)]
     require(not faults, '\n'.join(faults))

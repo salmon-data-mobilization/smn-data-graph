@@ -67,7 +67,8 @@ TEXT = dict(
     also_counted_in='Other records that count the same fish as this row, or none. Do not add such rows. "not known": a '
     'key of an overlap rule is blank.',
     same_numbers_as=f'Other series that print the same numbers. "{NO_COPY}" does not show that the evidence is '
-    f'independent. The words also stand where the test could not run: see "not testable" in populations.csv.',
+    f'independent. The words also stand where the test could not run: see "not testable" in populations.csv. '
+    'Only years in which both numbers are above 20 are counted.',
     source_flag='A flag or comment that the source prints for this row.',
     source_table='The table of the source.',
     source_column='The column of the source table.',
@@ -164,12 +165,15 @@ def units_table(result):
     for i, j in result['pairs']:
         a, b = left.loc[i], right.loc[j]
         row = dict(unit_id=f'{a["row_id"]}+{b["row_id"]}', authority=a['authority'], population=a['population'],
-                   species=a['species'], year=a['year'])
+                   species=shown(a['species']), year=a['year'])
         for name, side, facets in ((join['left'], a, left), (join['right'], b, right)):
             unknown = [c[2:] for c in facets.columns if c.startswith('m_') and side[c] == '?']
+            unknown += ['species'] if side['species'] == '?' else []
             row |= {name: side['value'], f'{name}_row_id': side['row_id'], f'{name}_source': side['source'],
                     f'{name}_not_stated': '; '.join(unknown) or 'none',
                     f'{name}_flag': None if blank(side['flag']) else side['flag']}
+            if facets['part'].notna().any():
+                row[f'{name}_part'] = None if blank(side['part']) else side['part']
         rows.append(row)
     t = pd.DataFrame(rows).sort_values('unit_id').reset_index(drop=True)
     t['year'] = t['year'].astype('Int64')
@@ -212,7 +216,7 @@ def value_terms(ws, found):
                                          for f in {*LIMITS, *says} & values.keys() for v in values[f])
     if not fits:
         nearest = f' The nearest term, {measure["term"]}, does not mean the same: do not join on it.' if measure else ''
-        text = f'{NO_TERM if measure else NO_MEASURE} It is: {text}{nearest}'
+        text = f'{NO_TERM if measure or len(values["stage"]) > 1 else NO_MEASURE} It is: {text}{nearest}'
         return dict(cells, column_role='attribute', column_description=text)
     single = {f: m[f].get(v[0], {}) for f, v in values.items() if len(v) == 1}
     terms = {f: entry['term'] for f, entry in single.items() if entry.get('fit') == 'same'}
@@ -325,7 +329,7 @@ def left_out(ws, result):
 
     def add(need, record, population, species, reason, rows):
         population = '' if blank(population) else population
-        out.append([need, record, population, species, reason, len(rows), ranges(rows['year'])])
+        out.append([need, record, population, shown(species), reason, len(rows), ranges(rows['year'])])
 
     for name, found in result['needs'].items():
         rest = found['rows'][found['rows']['group'] != 'used']
@@ -356,10 +360,13 @@ def populations(ws, result):
         for (record, population, species), part in found['used'].groupby(POPULATION, dropna=False):
             series = {(record, population, p, species) for p in part['part'].fillna('')}
             copies = sorted({copy for one in series for copy in ws.twins['names'].get(one, [])})
+            # Age classes with few fish are often not testable: the cell names them, or it would say too much.
+            blind = sorted(one[2] or 'rows without a part' for one in series - tested - {*ws.twins['names']})
             out.append(dict(
-                need=name, record=record, population='' if blank(population) else population, species=species,
+                need=name, record=record, population='' if blank(population) else population, species=shown(species),
                 first_year=int(part['year'].min()), last_year=int(part['year'].max()), years=part['year'].nunique(),
-                copies_found='; '.join(copies) or (NO_COPY if series & tested else 'not testable'),
+                copies_found=('; '.join(copies) or (NO_COPY if series & tested else 'not testable'))
+                + (f'; not testable: {", ".join(blind)}' if 0 < len(blind) < len(series) else ''),
                 changes_between_years=changes_between_years(part, facets_of(ws, found))))
     return sorted(out, key=lambda row: [str(row[key]) for key in ('need', 'record', 'population', 'species')])
 
@@ -567,6 +574,9 @@ def top(counter, limit=8):
 def table_sheet(ws, found, table):
     """The part of the reading sheet for the table of one need."""
     used, cells = found['used'], found['terms']
+    # Two species in one river are two populations, as in populations.csv.
+    names = zip(used['population'], used['species'], strict=True)
+    used = used.assign(population=[None if blank(name) else (name, species) for name, species in names])
 
     def rows_of_each(facet):
         """Rows for each value, in the word that the table has, or in the words of the source if no list has them."""

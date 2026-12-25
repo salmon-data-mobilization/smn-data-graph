@@ -11,7 +11,7 @@ python -m question_package check WORKSPACE [QUESTION] --trusted-holds-sha256 DIG
 python -m question_package build WORKSPACE QUESTION NEW_PACKAGE --trusted-holds-sha256 DIGEST
 ```
 
-`check` lists the faults in a workspace: the first one of each record, rule and question. With a question it also prints each record with its verdict, the reasons, its digest and its review state, and the same digest and state for the overlap rules and the join. `build` runs the same checks first, tests the expectations of the question, and then writes the package to a new folder. Neither command prints a source value. The exit status is 0 for success, 1 for a fault and 2 for a refusal. A refusal that the question expects gives 0.
+`check` lists the faults in a workspace: the first one of each record, rule and question. Run it again after a repair: some faults are listed only when nothing else is wrong. With a question it also prints each record with its verdict, the reasons, its digest and its review state, and the same digest and state for the overlap rules and the join. `build` runs the same checks first, tests the expectations of the question, and then writes the package to a new folder. Neither command prints a source value. The exit status is 0 for success, 1 for a fault and, from `build` only, 2 for a refusal. A refusal that the question expects gives 0.
 
 The program reads the salmon vocabularies (smn and gcdfo) from their `main` branches and records the commits in the package. `--vocabulary snapshot` uses the pinned copies in `competency/snapshots/` and needs no network.
 
@@ -54,11 +54,11 @@ A part that has no sense for a stage, for example the maturity of smolts, is `"?
 
 A spawner count takes the year basis `spawning`, `return` or `survey`, never `brood`. The shared term for brood year means the year in which the *parents* of the counted fish spawned.
 
-`keys` says where the population, year and species of a row stand, and if you want them the region, the part (for example an age class) and a flag. A key is the name of a column, `"=words"` for a fixed text, `"?"` if the source does not state it, or `"sql:EXPRESSION"`, for example `"sql:left(Season, 4)"`. A row without a year is never used, and the package counts it.
+`keys` says where the population, year and species of a row stand, and if you want them the region, the part (for example an age class) and a flag. A key is the name of a column, `"=words"` for a fixed text, `"?"` if the source does not state it, or `"sql:EXPRESSION"`, for example `"sql:left(Season, 4)"`. An expression can use only the functions in `FUNCTIONS` of [`question_package/sources.py`](../question_package/sources.py), and it cannot calculate. A row without a year is never used, and the package counts it.
 
 `where` picks the rows that the record is about. The package does not count the other rows, so compare the number of rows with the source. `leave_out` takes out rows that a person should not use, with a sentence `why`, and the package counts them. For both, text is compared as text: `Bear` is not `BEAR`. If a cell that a condition reads is blank, `where` stops the program and `leave_out` keeps the row. Write `coalesce` or `is null` to say what a blank cell means.
 
-The program reads CSV files as the publisher made them. A workbook, a file with a title above its header, or a file that is not UTF-8 or latin-1 needs a CSV copy first. Say in `publisher_file` where the original is. A cell that prints `NA`, `N/A`, `ND`, `null` or `.`, in capital or small letters, counts as blank in every column, also for a hold.
+The program reads CSV files as the publisher made them. A workbook, a file with a title above its header, or a file that is not UTF-8 or latin-1 needs a CSV copy first. Say in `publisher_file` where the original is. A cell that prints `NA`, `N/A`, `ND`, `null` or `.`, in capital or small letters, counts as blank in every column, also for a hold. Any other mark in the number column, for example `-` or `<5`, stops the program: take these rows out with `leave_out`.
 
 A document is plain text, HTML or XML. For a PDF or Word file, make a text copy and name the original in `citation`.
 
@@ -80,24 +80,24 @@ Before you open a column, think about what it gives together with others. For fi
 
 ### Overlap rules
 
-A rule in `relations.toml` says that the fish of one record (`part`) are also counted in another (`whole`), and on which keys the rows meet. Without a mark, the program keeps the whole and leaves the part out. If a part has another name than its whole, `population` names the part and `whole_population` the whole.
+A rule in `relations.toml` says that the fish of one record (`part`) are also counted in another (`whole`), and on which keys the rows meet. Without a mark, the program keeps the whole and leaves the part out. If a part has another name than its whole, `population` names the part and `whole_population` the whole, and `on` does not have `population`.
 
 - Rules are not chained. If A is in B and B is in C, also write that A is in C. If not, a year without B shows A and C with no mark.
-- If the parts of one record add up to more than their whole (by more than 0.5%), one of the numbers is wrong. The whole and these parts are left out as "parts larger than their whole", also with `overlap = "mark"`. A rule with `partly = true` does not test this.
-- The program does not compare the year bases of a rule. Do not use `year` if one record has the brood year and the other the return year.
+- If the parts of one record, under all rules for this whole, add up to more than the whole (by more than 0.5%), one of the numbers is wrong. The whole and these parts are left out as "parts larger than their whole", also with `overlap = "mark"`. A rule with `partly = true` does not test this.
+- The program does not compare the year bases of a rule. If one record has the brood year and the other the return year, leave `year` out of `on` and write `partly = true`: without it, the program compares the sums of all years, and leaves out all years of the part.
 - A whole is one record. If a source divides the total over several records, use `partly = true`, which keeps both sides and marks them. If not, the part is compared with only a piece of its whole, and good rows are left out.
 
 ### Question
 
-Each need has one unit. A question can also say `overlap = "mark"` (keep the parts beside their total and mark them) and can join two of its tables by authority, population, species and year, inside one source. `same_source = false` also pairs rows of two sources.
+Each need has one unit. A question can also say `overlap = "mark"` (keep the parts beside their total and mark them) and can join two of its tables by authority, population, species and year, inside one source. `same_source = false` also pairs rows of two sources, if their record files give the same `authority` (who defines the population names).
 
-`[expect]` names at least one record that must answer the question (`use`) and the nearest one that must not (`refuse`), with all the parts of the meaning that stop it. `check WORKSPACE QUESTION` prints these parts. If no record comes near, write `no_near_miss` and why. If you expect that no source can answer, write `use = []`, and `none` and why. A build that breaks an expectation stops. This is the competency test for the records of the question.
+`[expect]` names at least one record that must answer the question (`use`) and the nearest one that must not (`refuse`), with all the parts of the meaning that stop it. If two needs have the property of this record, add `need = "NAME"`, or the first one is tested. `check WORKSPACE QUESTION` prints these parts. If no record comes near, write `no_near_miss` and why. If you expect that no source can answer, write `use = []`, and `none` and why. A build that breaks an expectation stops. This is the competency test for the records of the question.
 
 ### Reviews
 
 ```csv
 kind,id,sha256,test,test_output_sha256,author_family,reviewer,reviewer_family,verdict,date
-record,river-office/recruits,DIGEST,recruits-per-spawner,SHA-256 OF THE OUTPUT OF check,claude,gpt-x,gpt,accept,2030-01-02
+record,river-office/recruits,DIGEST,recruits-per-spawner,SHA-256 OF THE OUTPUT OF check BEFORE THIS ROW,claude,gpt-x,gpt,accept,2030-01-02
 ```
 
 `kind` is `record`, `within` (an overlap rule), `join` or `package` (the reading by a person, with `person` as `reviewer_family`), and `verdict` is `accept` or `reject`. A row is bound to a digest, so a change to a record sends it back to "changed after review". `check WORKSPACE QUESTION` prints the digest of each record, rule and join. A review of a join also covers the two needs that it joins. A review of an overlap rule covers the rule only: each record has its own review. The state is shown and stops nothing: a rejected record is still used, and the package says "rejected".
@@ -106,7 +106,7 @@ The reading of a package is bound to `data_review_sha256` in its `build.json`, w
 
 ## What a package contains
 
-`data/` has one table for each need of the question, and the joined table `units` if there is a join. Each row has the number as printed, the number in the unit of the question, and the source table, column and record. The header of a source file counts as record 1. Other columns say what the source does not state, which other record also counts these fish, and which other record prints the same numbers. `units` has the two numbers with their row ids, sources, flags and what is not stated. The marks for overlap and for equal numbers are only in the tables of the two needs.
+`data/` has one table for each need of the question, and the joined table `units` if there is a join. Each row has the number as printed, the number in the unit of the question, and the source table, column and record. The header of a source file counts as record 1. Other columns say what the source does not state, which other record also counts these fish, and which other record prints the same numbers. `units` has the two numbers with their row ids, sources, parts, flags and what is not stated. The marks for overlap and for equal numbers are only in the tables of the two needs.
 
 `README.md` is the reading sheet. `reproducibility/provenance/` holds the question, the records, the sources with their digests, the decision for each record, what is left out and why, the years and copies for each population, the build record and a small graph of links (`links.nq`) without numbers.
 
@@ -114,21 +114,23 @@ A number column gets a shared term only if the term says all that the numbers me
 
 ### The number test
 
-If two sources print the same numbers for one species under different meanings, both are left out and a person must decide. The program does not say which one is wrong. This test is for abundance, catch and recruits. It needs:
+If two sources print the same numbers for one species under different meanings, both are left out and a person must decide. The program does not say which one is wrong. This test is for abundance, catch and recruits. Only years in which both numbers are above 20 count, also in the counts that the package prints. The test needs:
 
 - ten or more equal years with another meaning, and nine of ten of the shared years equal (equal is a difference of 0.5% or less);
-- five different numbers above 20, and three that are not multiples of 50. A series that cannot pass this is "not testable" in `populations.csv`: nobody has compared it.
+- five different numbers, and three that are not multiples of 50. A series that cannot pass this is "not testable" in `populations.csv`: nobody has compared it.
 
 The test does not compare the scale, the level or how the numbers were made. These are also no contradiction, because two correct sources can agree there:
 
 - spawners, run and returning adults;
 - fish with and without jacks;
-- all and effective fish of one sex;
-- two names for the year, if both sources count the same stage, the stage is not recruits and none of the years is the brood year;
+- all and effective fish, if the sex is the same;
+- two names for the year, if both sources count the same stage or two stages of the first item, the stage is not recruits and none of the years is the brood year;
 - a meaning that is not stated or not in the closed list;
 - a source that prints the numbers under both meanings.
 
-In these cases the rows stay, and from five equal years the package names the other source. Rows of two species are never compared.
+In these cases the rows stay, and the package names the other source if five or more years, and at least half of the shared years, are equal. A smaller part gives "no copy found". Rows of two species are never compared.
+
+All fish and natural-origin fish, or all catch and the catch of one fishery, stay a contradiction, although both can be right for a stock without hatchery fish or a place with one fishery. If a person finds that both are right, take the record of one source out of the workspace: the numbers are the same.
 
 ## What the program cannot find
 
