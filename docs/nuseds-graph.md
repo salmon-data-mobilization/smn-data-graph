@@ -46,4 +46,6 @@ The test ignores the order of rows and of the parts that ` | ` joins in one cell
 
 **Its addresses are provisional.** IRIs under `https://w3id.org/salmon-demo-corpus/` identify things in the graph. They do not open in a browser.
 
+**To cite the graph, give the address of the file at the commit that you used**, `https://github.com/salmon-data-mobilization/smn-data-graph/blob/<commit>/graph/psf-nuseds-cleaned.trig`, because the file has no version number and changes with each build.
+
 **It is not a cohort release view.** Its counts have no `sosa:observedProperty`, so the [competency questions](competency.md) about observations return no row from it. The question `group-abundance` is about variables and does find the abundance variables in the file alone, because they name `smn:Abundance` and `smn:SalmonGroup` themselves. Use the [saved queries](../queries/psf-nuseds-cleaned/).
