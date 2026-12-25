@@ -67,6 +67,7 @@ def run():
     mutate('class refused as the object', qid, '[ sh:zeroOrOnePath rdf:type ]', 'rdf:type', 'shape')
     mutate('one fish or a place taken for a group', qid, 'smn:SalmonGroup', 'smn:Entity')
     mutate('one fish taken for a group', qid, 'sh:hasValue smn:SalmonGroup', 'sh:hasValue smn:Entity', 'shape')
+    mutate('group with two types answered twice', qid, 'SELECT DISTINCT', 'SELECT')
     mutate('one fish not checked', qid, ', smn:SalmonIndividual)', ')', 'shape')
     mutate('length checked as an abundance', qid, 'iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance ; ', '', 'shape')
     for qid, q in questions.items():

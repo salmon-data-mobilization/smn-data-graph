@@ -3,9 +3,9 @@ answer_subject = "item"
 kind = "meaning"
 status = "active"
 question = "Which variables give the abundance of a group of salmon, and which group does each one name?"
-decision = "Find counts of salmon before comparing their scope, stage or method. A variable about one fish, a length and a count of habitat units are not counts of a group. A shared object of interest does not make two counts comparable."
+decision = "Find abundances of salmon groups before comparing their scope, stage, scale, estimate class or method. A variable about one fish, a length and an abundance of habitat units are not abundances of a salmon group. A shared object of interest does not make two abundances comparable."
 query = '''
-SELECT ?item ?group WHERE {
+SELECT DISTINCT ?item ?group WHERE {
   ?item iadopt:hasProperty/rdf:type?/rdfs:subClassOf* smn:Abundance ; iadopt:hasObjectOfInterest ?group .
   ?group rdf:type?/rdfs:subClassOf* smn:SalmonGroup .
 }
@@ -15,7 +15,7 @@ smn:SalmonGroup rdfs:subClassOf smn:Entity . smn:SalmonIndividual rdfs:subClassO
 smn:SalmonPopulationGroup rdfs:subClassOf smn:SalmonGroup .
 ex:spawners iadopt:hasProperty smn:Abundance ; iadopt:hasObjectOfInterest smn:SalmonGroup ; iadopt:hasConstraint smn:SpawnerStageContext .
 ex:populationSpawners iadopt:hasProperty smn:Abundance ; iadopt:hasObjectOfInterest smn:SalmonPopulationGroup ; iadopt:hasConstraint smn:SpawnerStageContext .
-ex:SurveyAbundance rdfs:subClassOf smn:Abundance . ex:quantity a ex:SurveyAbundance . ex:creekFish a smn:SalmonPopulationGroup .
+ex:SurveyAbundance rdfs:subClassOf smn:Abundance . ex:quantity a ex:SurveyAbundance . ex:creekFish a smn:SalmonPopulationGroup, ex:CreekGroup . ex:CreekGroup rdfs:subClassOf smn:SalmonGroup .
 ex:describedSpawners iadopt:hasProperty ex:quantity ; iadopt:hasObjectOfInterest ex:creekFish ; iadopt:hasConstraint smn:SpawnerStageContext .
 # The nearest near miss: it differs from ex:spawners only in the object of interest.
 ex:oneFish iadopt:hasProperty smn:Abundance ; iadopt:hasObjectOfInterest smn:SalmonIndividual ; iadopt:hasConstraint smn:SpawnerStageContext .

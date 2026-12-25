@@ -35,8 +35,9 @@ SUBCLASS_VIEW = '''<urn:toy:unit> <http://www.w3.org/1999/02/22-rdf-syntax-ns#ty
 <urn:toy:{item}> <http://www.w3.org/ns/sosa/hasSimpleResult> "0.4"^^<http://www.w3.org/2001/XMLSchema#decimal> <urn:toy:g> .
 ''' for item, v, group, feature in [('assignment', 'v', 'unit', 'fish'), ('near', 'w', 'habitat', 'fish'),
                                    ('pooled', 'v', 'unit', 'population')]) + ''.join(f'''<urn:toy:{v}> <https://w3id.org/iadopt/ont/hasProperty> <https://w3id.org/smn/Abundance> <urn:toy:g> .
-<urn:toy:{v}> <https://w3id.org/iadopt/ont/hasObjectOfInterest> <https://w3id.org/smn/{entity}> <urn:toy:g> .
-''' for v, entity in [('groupCount', 'SalmonPopulationGroup'), ('fishCount', 'SalmonIndividual'), ('populationCount', 'Population')])
+<urn:toy:{v}> <https://w3id.org/iadopt/ont/hasObjectOfInterest> <https://w3id.org/{entity}> <urn:toy:g> .
+''' for v, entity in [('groupCount', 'smn/SalmonPopulationGroup'), ('fishCount', 'smn/SalmonIndividual'),
+                    ('populationCount', 'smn/Population'), ('unitCount', 'gcdfo/salmon#ConservationUnit')])
 
 
 def cli(view, output, cwd=ROOT.parent):
@@ -131,7 +132,8 @@ def test_class_hierarchy(tmp_path):
          'resultPath': ['http://www.w3.org/ns/sosa/observedProperty', 'https://w3id.org/iadopt/ont/hasContextObject']}]
     groups = questions.pop('group-abundance')
     assert groups['rows'] == [['<urn:toy:groupCount>', '<https://w3id.org/smn/SalmonPopulationGroup>']]
-    # smn does not put smn:Population under smn:SalmonGroup, so populationCount is neither found nor checked.
+    # Neither ontology puts smn:Population or gcdfo:ConservationUnit under smn:SalmonGroup, so
+    # populationCount and unitCount are neither found nor checked.
     assert groups['conforming'] == ['<urn:toy:groupCount>'] and groups['failing'] == ['<urn:toy:fishCount>']
     assert {key: (q['rows'], q['targeted']) for key, q in questions.items() if q['rows'] or q['targeted']} == {}
 
