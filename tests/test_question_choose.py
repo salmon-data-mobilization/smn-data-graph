@@ -689,6 +689,7 @@ NO_TERM = {
     'worded': ({'sex': '!males seen from the air'}, 'sex'), 'wild': ({'origin': 'natural'}, 'origin'),
     'eggs': ({'adjustment': 'effective'}, 'adjustment'), 'age': ({'maturity': '?'}, 'maturity'),
     'jacks': ({'maturity': 'all'}, 'maturity'), 'index': ({'scale': 'relative'}, 'scale'),
+    'peak': ({'statistic': 'peak'}, 'statistic'), 'unsaid': ({'statistic': '?'}, 'statistic'),
 }
 
 
@@ -712,10 +713,12 @@ def terms(tmp_path_factory, network):  # noqa: F811
     sources['sport'] = source([['P', 1951, 403]], record(base=CATCH, fishery='sport'))
     sources['young'] = source([['P', 1950, 404]], record(base=RECRUITS))
     sources['basis'] = source([['P', 1952, 405]], record(made_by='modelled', year_basis='survey'))
-    sources['mean'] = source([['P', 1953, 406]], record(made_by='modelled', year_basis='return', statistic='mean'))
+    sources['later'] = source([['P', 1953, 406]], record(made_by='modelled', year_basis='return'))
+    sources['sum'] = source([['P', 1954, 407]], record(level='area'))
+    sources['mean'] = source([['P', 1955, 408]], record(level='area', statistic='mean'))
     needs += [need('plain', made_by='counted'), need('caught', base=CATCH, fishery='all'),
               need('sport', base=CATCH, fishery='sport'), need('all_catch', base=CATCH), need('young', base=RECRUITS),
-              need('mixed', made_by='modelled')]
+              need('mixed', made_by='modelled'), need('statistics', level='area')]
     ask = question('terms', needs, [f'{name}/count' for name in ('plain', 'caught', 'sport', 'young', 'basis')])
     return assert_passes(make_workspace(tmp_path_factory.mktemp('terms'), sources, [ask]).build('terms')).package
 
@@ -753,12 +756,26 @@ def test_value_has_no_shared_term_if_a_limit_is_missing(terms, name, missing):
 
 
 def test_only_a_constant_meaning_goes_into_the_term_cells(terms):
-    """The need `mixed` has two year bases and two statistics. Both are columns, and no cell claims one of them."""
+    """The need `mixed` has two year bases. They are a column, and no cell claims one of them."""
     column = terms.column('mixed', 'value')
     assert SMN + 'SpawnerStageContext' in column['constraint_iri']
-    assert 'YearBasis' not in column['constraint_iri'] and column['statistical_modifier_iri'] == ''
-    rows = {(row['year_basis'], row['statistic']) for row in terms.table('mixed')}
-    assert rows == {('survey', 'total'), ('return', 'mean')}
+    assert 'YearBasis' not in column['constraint_iri']
+    assert column['statistical_modifier_iri'] == SMN + 'TotalStatisticalModifier'
+    assert {row['year_basis'] for row in terms.table('mixed')} == {'survey', 'return'}
+
+
+def test_two_statistics_in_one_column_give_no_term(terms):
+    """A mean of counts is not the number of spawners, so a column with totals and means gets no shared term."""
+    column = terms.column('statistics', 'value')
+    assert column['column_role'] == 'attribute' and [column[cell] for cell in TERM_CELLS] == [''] * 6
+    assert 'statistic: mean' in column['column_description']
+    assert {row['statistic'] for row in terms.table('statistics')} == {'total', 'mean'}
+
+
+def test_recruits_with_jacks_are_not_called_adult(terms):
+    """The term for recruits is written for adults and jacks together, so its text must not say adult."""
+    assert terms.column('young', 'value')['column_description'] == (
+        'Number of recruits that one brood year produced, in fish.')
 
 
 def test_no_cell_has_a_wider_or_an_invented_term(terms):

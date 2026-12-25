@@ -307,8 +307,8 @@ LENGTH = {'property': 'length', 'stage': 'returning_adult', 'level': 'stock', 's
           'statistic': 'mean', 'length_type': 'fork', 'year_basis': 'return', 'unit': 'mm'}
 WEIGHT = {'property': 'weight', 'stage': 'catch', 'level': 'stock', 'sex': 'both', 'origin': 'all',
           'statistic': 'mean', 'year_basis': 'catch', 'unit': 'kg'}
-SHARE = {'property': 'hatchery_proportion', 'stage': 'spawner', 'level': 'stock', 'scale': 'absolute',
-         'made_by': 'counted', 'statistic': 'proportion', 'year_basis': 'return', 'unit': 'proportion'}
+SHARE = {'property': 'hatchery_proportion', 'stage': 'spawner', 'level': 'stock', 'made_by': 'counted',
+         'statistic': 'proportion', 'year_basis': 'return', 'unit': 'proportion'}
 
 WORDS = 'All words here are invented.\nThis table gives the meaning of each column.\n'
 

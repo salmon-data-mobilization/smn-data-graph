@@ -222,6 +222,22 @@ def test_codes_have_the_shared_term_or_none(packages):
     assert all(row['code_label'].strip() for row in packages['stream-spawners'].metadata('codes'))
 
 
+def test_labels_of_maturity_name_jills_and_released_fish_are_not_called_hatchery_fish(tmp_path):
+    """Some sources count early females (jills) with the jacks. Fish that were released can be of natural origin."""
+    rows = [['P', 1990 + step, code, 41 + step] for step, code in enumerate('ajt')]
+    ages = record(maturity='=age', codes={'maturity': {'a': 'adults', 'j': 'jacks', 't': 'all'}})
+    releases = {'property': 'releases', 'stage': 'smolt', 'level': 'stock', 'origin': 'natural',
+                'statistic': 'total', 'year_basis': 'release', 'unit': 'fish'}
+    sources = {'alpha': source(rows, ages, columns=('pop', 'year', 'age', 'n')),
+               'beta': source([['P', 1990, 51]], record(base=releases))}
+    ask = question('all', [need(), need('young', base=releases)], ['alpha/count', 'beta/count'])
+    package = assert_passes(make_workspace(tmp_path, sources, [ask]).build('all')).package
+    assert {code: row['code_label'] for code, row in package.codes('fish', 'maturity').items()} == {
+        'adults': 'adults without jacks and jills', 'jacks': 'jacks and jills only',
+        'all': 'adults, jacks and jills together'}
+    assert 'number of fish that were released, in fish' in package.column('young', 'value')['column_description']
+
+
 def test_dataset_table_states_what_the_package_is(packages):
     females, = packages['effective-females'].metadata('dataset')
     assert (females['temporal_start'], females['temporal_end']) == ('1990', '2001')  # 2002 is closed
