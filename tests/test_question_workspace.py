@@ -205,7 +205,7 @@ def test_table_with_a_hold_is_no_document_of_another_source(tmp_path, case, word
     assert 'the quote' not in result.text
 
 
-@pytest.mark.parametrize('fault', ['unknown key', 'tables as a list'])
+@pytest.mark.parametrize('fault', ['unknown key', 'tables as a list', 'hard link'])
 @pytest.mark.parametrize('words', ['Closed Creek', 'Closed Crick'], ids=['right', 'wrong'])
 def test_new_edition_of_a_table_is_no_document_if_its_source_has_a_fault(tmp_path, words, fault):
     """The bytes are not the pinned ones, so only the path in sources.toml says that the file is a table."""
@@ -216,15 +216,18 @@ def test_new_edition_of_a_table_is_no_document_if_its_source_has_a_fault(tmp_pat
     table = workspace.path('sources/alpha/t.csv')
     table.write_text(table.read_text(encoding='utf-8') + 'New Creek,1991,42\n', encoding='utf-8')
     data = tomllib.loads(workspace.read('sources.toml'))
-    if fault == 'unknown key':
-        data['alpha']['unknown'] = 'x'
-    else:
+    if fault == 'tables as a list':
         data['alpha']['tables'] = [*data['alpha']['tables'].values()]
+    else:
+        data['alpha']['unknown'] = 'x'
+    if fault == 'hard link':
+        workspace.path('sources/beta/copy.txt').hardlink_to(table)
     data['beta']['folder'] = 'sources'
     for kind in ('tables', 'documents'):
         for entry in data['beta'][kind].values():
             entry['file'] = f'beta/{entry["file"]}'
-    data['beta']['documents']['leak'] = {'file': 'alpha/t.csv', 'sha256': sha256(table.read_bytes())}
+    data['beta']['documents']['leak'] = {'file': 'beta/copy.txt' if fault == 'hard link' else 'alpha/t.csv',
+                                         'sha256': sha256(table.read_bytes())}
     write_toml(workspace.path('sources.toml'), data)
     result = workspace.check()
     assert_fault(result, "source 'beta': documents.leak: a file that is a table of a source cannot be a document")
@@ -311,6 +314,17 @@ def test_file_that_the_workspace_has_as_a_link_is_no_file_of_a_publisher(tmp_pat
     data['a']['documents'] = {'words': {'file': f'approved/{real.name}', 'sha256': sha256(real.read_bytes())}}
     write_toml(workspace.path('sources.toml'), data)
     assert_fault(workspace.check(), "source 'a'", 'words', 'a file of this workspace is no file of a publisher')
+
+
+@pytest.mark.parametrize('file', ['holds.toml', 'records/a.toml', 'questions/all.toml'])
+def test_hard_link_to_a_file_of_the_workspace_is_no_file_of_a_publisher(tmp_path, file):
+    """A second name of holds.toml in the folder of a source has another path, and the quote test then read it."""
+    workspace = make_workspace(tmp_path, {'a': source([['P', 1990, 41]])}, [question('all', [need()], ['a/count'])])
+    workspace.path('sources/a/copy.txt').hardlink_to(workspace.path(file))
+    data = tomllib.loads(workspace.read('sources.toml'))
+    data['a']['documents']['copy'] = {'file': 'copy.txt', 'sha256': sha256(workspace.path(file).read_bytes())}
+    write_toml(workspace.path('sources.toml'), data)
+    assert_fault(workspace.check(), "source 'a'", 'copy', 'a file of this workspace is no file of a publisher')
 
 
 @pytest.mark.parametrize('key', ['folder', 'file'])
@@ -1083,6 +1097,38 @@ def test_cell_of_more_than_100000_characters_is_a_fault(tmp_path):
 def test_fault_in_relations_toml(workspace, old, new, words):
     """A rule that matches nothing let 329 double counted rows into an earlier table."""
     assert_fault(plant(workspace, 'relations.toml', old, new), 'relations.toml', *words)
+
+
+@pytest.mark.parametrize('file, path, value, words', [
+    ('sources.toml', ['a', 'documents'], 1.5, ["source 'a'", 'documents: expected a table']),
+    ('records/a.toml', ['record', 1, 'table'], ['t'], ["record 'sport'", 'table: expected text']),
+    ('records/a.toml', ['record', 1, 'column'], ['m'], ["record 'sport'", 'column: expected text']),
+    ('records/a.toml', ['record', 1, 'means', 'property'], ['catch'], ["record 'sport'", 'property']),
+    ('records/a.toml', ['record', 1, 'evidence', 0, 'for'], [['stage']], ["record 'sport'", 'for lists facets']),
+    ('records/a.toml', ['record', 1, 'evidence', 0, 'in'], ['words'], ["record 'sport'", 'in: expected text']),
+    ('records/a.toml', ['record', 1, 'upstream'], [' '], ["record 'sport'", 'upstream lists']),
+    ('relations.toml', ['within'], 5, ['expected one [[within]]']),
+    ('relations.toml', ['within', 0, 'part'], [['a/sport']], ['rule 1', 'part is a list of record ids']),
+    ('relations.toml', ['within', 0, 'on'], [['year']], ['rule 1', 'on a list from']),
+    ('relations.toml', ['within', 0, 'whole'], ['a/total'], ['rule 1', 'whole: expected text']),
+    ('questions/all.toml', ['need', 0, 'property'], ['catch'], ['a need has one property']),
+    ('questions/all.toml', ['need', 0, 'sex'], [['both']], ["need 'fish'", 'sex has a value']),
+], ids=['documents', 'table', 'column', 'property', 'for', 'in', 'upstream', 'within', 'part', 'on', 'whole', 'need',
+        'facet'])
+def test_value_of_a_wrong_form_is_a_fault_with_its_place(tmp_path, file, path, value, words):
+    """A list in place of a text ended as `unexpected TypeError`, with no file and no key."""
+    records = [record('total', base=CATCH), record('sport', base=CATCH, column='m')]
+    within = {'part': ['a/sport'], 'whole': 'a/total', 'on': ['population', 'year'], 'why': 'A test.'}
+    made = {'a': source([['P', 1990, 41, 12]], *records, columns=('pop', 'year', 'n', 'm'))}
+    workspace = make_workspace(tmp_path, made, [question('all', [need(base=CATCH)], ['a/total'])], [within])
+    assert_passes(workspace.check())
+    data = tomllib.loads(workspace.read(file))
+    place = data
+    for step in path[:-1]:
+        place = place[step]
+    place[path[-1]] = value
+    write_toml(workspace.path(file), data)
+    assert_fault(workspace.check(), file, *words)
 
 
 def test_circle_of_rules_is_a_fault(workspace):

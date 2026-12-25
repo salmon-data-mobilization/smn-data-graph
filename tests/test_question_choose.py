@@ -1490,6 +1490,22 @@ def test_total_of_another_stock_does_not_hide_a_blank_key_between_two_tables(tmp
                          'have a blank key of this rule. For them the program cannot tell.')
 
 
+def test_blank_total_in_the_table_of_the_part_does_not_hide_a_blank_key(tmp_path):
+    """The part and a total beside it had no population name. The two blanks were one key, and the sentence went."""
+    rows = [['', 1990, 'wild', 90, ''], ['', 1990, 'wild', '', 10], ['Bear', 1990, 'farm', 100, ''],
+            ['Hart', 1991, 'none', 200, 20]]  # the rule must meet a row, or it stops the program
+    codes = {'sex': {'wild': 'female', 'farm': 'male', 'none': 'both'}}
+    records = [record(name, base=CATCH, column=name, fishery=fishery, sex='=kind', codes=codes)
+               for name, fishery in (('total', 'all'), ('sport', 'sport'))]
+    made = {'book': source(rows, *records, columns=('pop', 'year', 'kind', 'total', 'sport'))}
+    needs = [need('wild', base=CATCH, sex='female'), need('farm', base=CATCH, sex='male')]
+    ask = question('catch', needs, ['book/total', 'book/sport'])
+    package = assert_passes(make_workspace(tmp_path, made, [ask], [rule('sport', 'total')]).build('catch')).package
+    line, = rule_lines(package)
+    assert line.endswith(': total has sport. Some rows of book/sport in table wild, or of book/total in table farm, '
+                         'have a blank key of this rule. For them the program cannot tell.')
+
+
 def test_two_numbers_of_one_row_without_a_species_meet_between_two_tables(tmp_path):
     """The source does not say which species the row is about, but it is one row, so both numbers are about it."""
     records = [record(name, base=CATCH, column=name, fishery=fishery, keys={'species': 'fish'})
@@ -1590,6 +1606,17 @@ def test_population_of_the_whole_that_has_no_row_is_a_fault(tmp_path):
     workspace = book(tmp_path, rows, [within], names=('total', 'part'), use=['book/total', 'book/part'])
     assert_fault(workspace.check(), 'relations.toml', 'rule 1', "'book/part' [North Arm]", "'book/total' [Lak]",
                  'share no row', 'that a record leaves out')
+
+
+def test_rule_that_meets_only_in_rows_of_a_species_outside_the_list_is_a_fault(tmp_path):
+    """No question can use such a row, so the rule marked nothing, and check said nothing."""
+    rows = [['P', 1990, 'mixed', 100, 60], ['P', 1991, 'pink', 100, ''], ['P', 1992, 'pink', '', 60]]
+    records = [record(name, base=CATCH, column=name, keys={'species': 'fish'},
+                      codes={'species': {'mixed': 'other', 'pink': 'pink'}}) for name in ('total', 'middle')]
+    made = {'book': source(rows, *records, columns=('pop', 'year', 'fish', 'total', 'middle'))}
+    ask = question('catch', [need(base=CATCH)], ['book/total', 'book/middle'])
+    assert_fault(make_workspace(tmp_path, made, [ask], [rule('middle', 'total')]).check(), 'relations.toml', 'rule 1',
+                 'share no row')
 
 
 def test_rule_whose_rows_meet_only_by_a_blank_key_is_a_fault_that_names_this_cause(tmp_path):

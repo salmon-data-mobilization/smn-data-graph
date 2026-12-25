@@ -146,9 +146,13 @@ def species_keys(ws, rule, part, rows):
 
 
 def rule_keys(ws, rule, part, name):
-    """The keys of the good rows of one record, for the columns that a rule compares. A blank key never matches."""
+    """The keys of the good rows of one record, for the columns that a rule compares. A blank key never matches.
+
+    No question can use a row of another species than those of the closed list, so a rule never marks one.
+    """
     rows = ws.records[name]['_']['rows']
-    rows = species_keys(ws, rule, part, named_rows(rule, name, rows[rows['group'] == '']))
+    rows = rows[(rows['group'] == '') & rows['species'].ne('other')]
+    rows = species_keys(ws, rule, part, named_rows(rule, name, rows))
     return set(rows.dropna(subset=rule['on'])[rule['on']].itertuples(index=False, name=None))
 
 

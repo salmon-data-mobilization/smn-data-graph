@@ -641,7 +641,8 @@ def two_tables(ws, result, rule):
             both = {key for key in mine & others if None not in key}
             if both - own:
                 meet.append(part)
-            rest = mine - own
+            # Two blank keys are no pair: a blank whole in its own table does not say that a row of the part has a mark.
+            rest = mine - {key for key in own if None not in key}
             dark = {key for key in (rest | others) - both if any(map(unknown_key, rule['on'], key))}
             if rest and others and dark:
                 unknown.append(part)
@@ -658,8 +659,6 @@ def two_tables(ws, result, rule):
 def table_sheet(ws, found, table):
     """The part of the reading sheet for the table of one need."""
     used, cells = found['used'], found['terms']
-    blanks = {key: test.any() for key, test in (('population', used['population'].isna()),
-                                               ('species', used['species'].eq('?')))}
     # Two species in one river are two populations, as in populations.csv.
     names = zip(used['population'], used['species'], strict=True)
     used = used.assign(population=[None if blank(name) else (name, species) for name, species in names])
@@ -728,13 +727,16 @@ def table_sheet(ws, found, table):
               for source, part in decades.nunique().groupby(level='source')]
     out.append('Populations in each decade, for each source (two sources can name the same fish): '
                + '. '.join(counts) + '.')
-    if blanks['species']:
+    if used['species'].eq('?').any():
         out.append('In each number of populations, a species that the source does not state counts as one more '
                    'species.')
     by_year = used.groupby(['source', 'year'])['population'].agg(lambda part: frozenset(part.dropna()))
-    if by_year.groupby(level='source').nunique().gt(1).any():
-        not_known = ', or is not known in some years' if any(blanks.values()) else ''
-        out.append(f'The set of populations changes over time{not_known}. '
+    changes = by_year.groupby(level='source').nunique().gt(1).any()
+    years = used.groupby('source')['year'].transform('nunique')
+    dark = ((used['population'].isna() | used['species'].eq('?')) & years.gt(1)).any()
+    said = [words for test, words in ((changes, 'changes over time'), (dark, 'is not known in some years')) if test]
+    if said:
+        out.append(f'The set of populations {", or ".join(said)}. '
                    'Do not add or average over populations by year without a fixed set.')
     if 'source_flag' in table:
         flags = Counter(flag if len(flag) <= 80 else f'{flag[:80]}…' for flag in table['source_flag'].dropna())

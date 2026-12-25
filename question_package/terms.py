@@ -85,6 +85,11 @@ def text(value, where):
     return value
 
 
+def texts(value):
+    """True for a list of one text or more, none of them blank. Only a text can be looked up in a closed list."""
+    return isinstance(value, list) and bool(value) and all(isinstance(item, str) and item.strip() for item in value)
+
+
 sha256_bytes = det.sha256_bytes
 
 

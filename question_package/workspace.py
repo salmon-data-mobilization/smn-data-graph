@@ -14,7 +14,7 @@ import pandas as pd
 from question_package import sources
 from question_package.sources import ROW, TOP, blank
 from question_package.terms import (FACETS, Fault, Vocabulary, check_keys, check_terms, det, load_meanings, read_toml,
-                                    require, sha256_bytes, text)
+                                    require, sha256_bytes, text, texts)
 
 RECORD_KEYS = {'id', 'table', 'column', 'where', 'row', 'means', 'keys', 'codes', 'leave_out', 'upstream', 'warnings',
                'evidence'}
@@ -199,17 +199,14 @@ def load_record(ws, file, data, raw):
     check_keys(raw, RECORD_KEYS, where, RECORD_KEYS - {'where', 'codes', 'leave_out', 'warnings'})
     record = dict(raw, id=f'{data["source"]}/{raw["id"]}', source=data['source'], authority=data['authority'])
     require(record['id'] not in ws.records, f'{where}: the id occurs two times')
+    for key in ('table', 'column', 'row'):
+        text(record[key], f'{where}: {key}')
     table = ws.tables.get(f'{record["source"]}/{record["table"]}')
     require(table or (record['source'], record['table']) not in ws.pins, f'{where}: its table cannot be used')
     require(table, f"{where}: holds.toml does not name the table '{record['table']}', so no record can read it")
     require(record['column'] in table.header, f"{where}: the table has no column '{record['column']}'")
-    text(record['row'], f'{where}: row')
-    require(isinstance(record['upstream'], list) and record['upstream']
-            and all(isinstance(u, str) and u.strip() for u in record['upstream']),
-            f'{where}: upstream lists the known origins of the numbers, or is ["?"]')
-    require(isinstance(record.get('warnings', []), list)
-            and all(isinstance(w, str) and w.strip() for w in record.get('warnings', [])),
-            f'{where}: warnings is a list of sentences')
+    require(texts(record['upstream']), f'{where}: upstream lists the known origins of the numbers, or is ["?"]')
+    require(record.get('warnings', []) == [] or texts(record['warnings']), f'{where}: warnings is a list of sentences')
     by_row = check_means(ws, record, table, where)
     filters, key_columns = set(), set(by_row.values())  # the columns that the filters and the keys read
     if 'where' in record:
@@ -239,7 +236,7 @@ def load_record(ws, file, data, raw):
 def check_means(ws, record, table, where):
     """Every facet that applies is given, and no other. Return the facets that vary by row, with their columns."""
     means, m = record['means'], ws.meanings
-    require(isinstance(means, dict) and means.get('property') in m['property'],
+    require(isinstance(means, dict) and texts([means.get('property')]) and means['property'] in m['property'],
             f'{where}: means: property must be a value of the closed list')
     applies = ['property', *m['applies'][means['property']]]
     check_keys(means, applies, f'{where}: means', applies)
@@ -434,10 +431,11 @@ def check_evidence(ws, record):
     where, means, quoted = record['_']['where'], record['means'], set()
     for n, item in enumerate(record['evidence']):
         place = f'{where}: evidence {n + 1}'
-        require(isinstance(item['for'], list) and item['for'] and set(item['for']) <= set(means),
+        require(texts(item['for']) and set(item['for']) <= set(means),
                 f'{place}: for lists facets of this record')
         says = plain(text(item['says'], f'{place}: says'))
         text(item['at'], f'{place}: at')
+        text(item['in'], f'{place}: in')
         require(item['in'] in ws.sources[record['source']]['documents'],
                 f'{place}: in must name a document of the source in sources.toml')
         require('[agent]' not in says.lower() and 'missing metadata' not in says.lower(),
@@ -548,6 +546,7 @@ def load_rules(ws):
         return
     data = sources.parse_toml(data, 'relations.toml')
     check_keys(data, {'within'}, 'relations.toml', {'within'})
+    require(isinstance(data['within'], list), 'relations.toml: within: expected one [[within]] or more')
     faults = []
     for n, rule in enumerate(data['within']):
         where = f'relations.toml: rule {n + 1}'
@@ -555,8 +554,8 @@ def load_rules(ws):
             needed = {'part', 'whole', 'on', 'why'}
             check_keys(rule, {*needed, 'population', 'whole_population', 'partly'}, where, needed)
             text(rule['why'], f'{where}: why')
-            require(isinstance(rule['part'], list) and rule['part'] and isinstance(rule['on'], list) and rule['on']
-                    and set(rule['on']) <= set(ON),
+            text(rule['whole'], f'{where}: whole')
+            require(texts(rule['part']) and texts(rule['on']) and set(rule['on']) <= set(ON),
                     f'{where}: part is a list of record ids, and on a list from {", ".join(ON)}')
             for name in (*rule['part'], rule['whole']):
                 require(name in ws.records, f"{where}: there is no record '{name}'")
@@ -594,7 +593,7 @@ def load_question(ws, file):
     require(isinstance(q['need'], list) and q['need'], f'{where}: expected one [[need]] or more')
     names = []
     for need in q['need']:
-        require(isinstance(need, dict) and need.get('property') in m['property'],
+        require(isinstance(need, dict) and texts([need.get('property')]) and need['property'] in m['property'],
                 f'{where}: a need has one property of the closed list')
         place = f"{where}: need '{need.get('name')}'"
         require(re.fullmatch('[a-z][a-z0-9_]*', str(need.get('name'))) and need['name'] not in (*TAKEN, *names),
@@ -609,7 +608,7 @@ def load_question(ws, file):
                 require(facet not in ('stage', 'unit'), f'{place}: {facet} cannot be "any"')
                 continue
             wanted = need[facet] = [wanted] if isinstance(wanted, str) else wanted
-            require(isinstance(wanted, list) and wanted and len(set(wanted)) == len(wanted)
+            require(texts(wanted) and len(set(wanted)) == len(wanted)
                     and all(v in m[facet] or (v == '?' and facet not in ('unit', 'species')) for v in wanted),
                     f'{place}: {facet} has a value that is not in the closed list')
         require(len(need['unit']) == 1, f'{place}: a need has exactly one unit; the program converts into it')

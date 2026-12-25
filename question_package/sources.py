@@ -178,12 +178,16 @@ def read_sources(workspace):
     return data
 
 
+def one_of(path, files):
+    """True if a file is one of some files, also under another name: through a link, or as a hard link."""
+    return any(file.is_file() and path.samefile(file) for file in files)
+
+
 def own_file(workspace, path):
     """True for a file that the program reads as a part of the workspace, for example holds.toml or a record file."""
-    path, folders = path.resolve(), [workspace / part for part in ('records', 'questions')]
+    folders = [workspace / part for part in ('records', 'questions')]
     read = [*(workspace / name for name in TOP), *(file for folder in folders for file in folder.glob('*.toml'))]
-    # Such a file can be a link to a file in another folder.
-    return path.parent in [folder.resolve() for folder in folders] or path in [file.resolve() for file in read]
+    return path.resolve().parent in [folder.resolve() for folder in folders] or one_of(path, read)
 
 
 def table_files(workspace, source):
@@ -202,6 +206,7 @@ def locate_source(workspace, name, source):
     check_keys(source, SOURCE_KEYS, where, SOURCE_KEYS - {'documents'})
     source['folder'] = (workspace / text(source['folder'], f'{where}: folder')).resolve()
     require(isinstance(source['tables'], dict) and source['tables'], f'{where}: expected one table or more')
+    require(isinstance(source.get('documents', {}), dict), f'{where}: documents: expected a table for each document')
     for kind, keys in (('tables', {'file', 'publisher_file'}), ('documents', {'file', 'sha256'})):
         for item, entry in source.setdefault(kind, {}).items():
             check_keys(entry, keys, f'{where}: {kind}.{item}', keys)
@@ -415,6 +420,6 @@ def read_document(source_id, source, name, table_files, pinned):
     data = entry['path'].read_bytes()
     where = f"sources.toml: source '{source_id}': documents.{name}"
     require(sha256_bytes(data) == entry['sha256'], f'{where}: the file is not the one that sources.toml pins')
-    require(entry['sha256'] not in pinned and entry['path'].resolve() not in table_files,
+    require(entry['sha256'] not in pinned and not one_of(entry['path'], table_files),
             f'{where}: a file that is a table of a source cannot be a document')
     return decode(data)[0]

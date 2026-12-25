@@ -655,6 +655,21 @@ def test_number_of_populations_says_what_is_not_known(tmp_path, silent):
     assert (', or is not known in some years. ' in line) == (silent != 'nothing')
 
 
+@pytest.mark.parametrize('silent, years', [('nothing', 2), ('population', 2), ('species', 2), ('population', 1)])
+def test_set_of_populations_that_nobody_knows_is_in_the_sheet(tmp_path, silent, years):
+    """Each year had the same known name and one row without a name, which can be another population each year."""
+    pop, fish = '' if silent == 'population' else 'Elk', '' if silent == 'species' else 'pink'
+    rows = [row for step in range(years) for row in (['Bear', 1990 + step, 'pink', 101 + step],
+                                                     [pop, 1990 + step, fish, 205 + step])]
+    made = source(rows, record(keys={'species': 'fish'}), columns=('pop', 'year', 'fish', 'n'))
+    package = assert_passes(make_workspace(tmp_path, {'a': made}, [question('all', [need()], ['a/count'])])
+                            .build('all')).package
+    said = ('The set of populations is not known in some years. Do not add or average over populations by year without '
+            'a fixed set.')
+    found = [line for line in package.readme.splitlines() if line.startswith('The set of populations')]
+    assert found == ([said] if silent != 'nothing' and years > 1 else [])
+
+
 def test_two_records_of_one_cell_name_each_other(tmp_path):
     """One record gave the brood year and the other the return year of one number. Both rows said `no copy found`."""
     rows = [['Bear', 1990 + step, 1994 + step, value] for step, value in enumerate(numbers(500))]
