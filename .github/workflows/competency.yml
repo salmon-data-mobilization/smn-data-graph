@@ -1,10 +1,10 @@
 name: Competency register
 on:
   pull_request:
-    paths: ['competency/**', '.github/workflows/competency.yml']
+    paths: ['competency/**', 'graph/**', '.github/workflows/competency.yml']
   push:
     branches: [main]
-    paths: ['competency/**', '.github/workflows/competency.yml']
+    paths: ['competency/**', 'graph/**', '.github/workflows/competency.yml']
 permissions:
   contents: read
 jobs:
