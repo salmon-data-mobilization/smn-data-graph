@@ -14,6 +14,6 @@
   "populations": 6184,
   "cube_observations": 26141,
   "graph_file": "graph/psf-nuseds-cleaned.trig",
-  "graph_file_bytes": 17255550,
+  "graph_file_bytes": 17255992,
   "parquet_bytes": 6581214
 }

@@ -317023,7 +317023,7 @@ corpus:graph\/psf-nuseds-cleaned\/metadata {
 		def:columnRole "measurement" ;
 		def:hasGap id:gap\/psf-nuseds-cleaned\/variable-total-broodstock-removals ;
 		def:semanticStatus "gap" .
-	corpus:dataset\/psf-nuseds-cleaned\/table\/nuseds_cuid_streamid\/column\/TOTAL_RETURN_TO_RIVER dcterms:description "[agent] Total fish returning to the river (spawners + removals)." ;
+	corpus:dataset\/psf-nuseds-cleaned\/table\/nuseds_cuid_streamid\/column\/TOTAL_RETURN_TO_RIVER dcterms:description "DFO NuSEDS data dictionary: \"The complete accounting of sexually maturing fish that have returned to the freshwater environment. Total return to river = natural spawners + artificial spawners (e.g. hatchery broodstock) + other removals (harvest, ESSR) + unspecified returns. Historic estimates prior to 2001 were labeled Unspecified Returns. It is unknown whether this estimate includes only adults or both adults and jacks, or whether it refers to the total return to the river or just a portion of it.\"" ;
 		<http://qudt.org/schema/qudt/unit> unit:INDIV ;
 		a csvw:Column ;
 		csvw:datatype "number" ;
@@ -317424,7 +317424,7 @@ corpus:graph\/psf-nuseds-cleaned\/provenance {
 	corpus:activity\/psf-nuseds-cleaned\/build a prov:Activity ;
 		rdfs:comment "Ontology files used: {\"gcdfo\": {\"url\": \"https://raw.githubusercontent.com/dfo-pacific-science/dfo-salmon-ontology/9c05ffab76e89102b155fc48ab00ff8f34338ef1/ontology/dfo-salmon.ttl\", \"path\": \"data/raw/_vocab/gcdfo.ttl\", \"sha256\": \"e7ffcad08fd4043078bfa8ed02fcd72d114b9e0519d14e7f4edbada0a02d721a\"}, \"smn\": {\"url\": \"https://raw.githubusercontent.com/salmon-data-mobilization/salmon-domain-ontology/df2ff25246f8f18b90f1c975f063e5aace570faa/salmon-domain-ontology.ttl\", \"path\": \"data/raw/_vocab/smn.ttl\", \"sha256\": \"c5234232049b747bb4e7059f98fca711270c4db00f111e24d139cf5a41ba84c6\"}}" ;
 		rdfs:label "salmon-demo-corpus pipeline build of psf-nuseds-cleaned" ;
-		prov:endedAtTime "2026-12-25T09:19:42Z"^^xsd:dateTime ;
+		prov:endedAtTime "2026-12-25T10:12:32Z"^^xsd:dateTime ;
 		prov:used <https://doi.org/10.5281/zenodo.19959144> , <https://w3id.org/gcdfo/salmon> , corpus:distribution\/psf-nuseds-cleaned\/source-csv , <https://w3id.org/smn> ;
 		prov:wasAssociatedWith corpus:agent\/software\/metasalmonpy-0.6.1 .
 	corpus:agent\/software\/metasalmonpy-0.6.1 a prov:SoftwareAgent ;
